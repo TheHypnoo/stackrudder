@@ -1,0 +1,80 @@
+package pilot
+
+import (
+	"fmt"
+	"io"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/TheHypnoo/stackrudder/internal/adapters/claude"
+	"github.com/TheHypnoo/stackrudder/internal/adapters/codex"
+	"github.com/TheHypnoo/stackrudder/internal/replay"
+)
+
+// Evidence describes the final response, not whether its reasoning is correct.
+type Evidence struct {
+	Answer       bool                `json:"answer_present"`
+	Citations    *bool               `json:"citations_present,omitempty"`
+	Measurements replay.Measurements `json:"measurements"`
+}
+
+func Audit(task, provider string, in io.Reader) (Evidence, error) {
+	var result Evidence
+	var text string
+	switch provider {
+	case "codex":
+		o, err := codex.Observe(in)
+		if err != nil {
+			return result, err
+		}
+		text, result.Measurements = o.Message, o.Measurements
+	case "claude":
+		o, err := claude.Observe(in)
+		if err != nil {
+			return result, err
+		}
+		text, result.Measurements = o.Message, o.Measurements
+	default:
+		return result, fmt.Errorf("expected codex or claude")
+	}
+	result.Answer = strings.TrimSpace(text) != ""
+	var cited bool
+	switch task {
+	case "lookup":
+		cited = cites(text, "queue.go", "Ready", source)
+	case "trace":
+		cited = cites(text, "ledger.go", "Apply", ledger) && cites(text, "rules.go", "canDebit", rules)
+	case "feature", "bug", "batch", "retry":
+		return result, nil
+	default:
+		return Evidence{}, fmt.Errorf("unknown pilot task")
+	}
+	result.Citations = &cited
+	return result, nil
+}
+
+// Match file:line or Markdown file#Lline references inside the named fixture function.
+func cites(text, file, name, src string) bool {
+	if !regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`).MatchString(text) {
+		return false
+	}
+	start, end := 0, 0
+	for i, line := range strings.Split(src, "\n") {
+		if strings.HasPrefix(line, "func ") && strings.Contains(line, " "+name+"(") {
+			start = i + 1
+		}
+		if start > 0 && line == "}" {
+			end = i + 1
+			break
+		}
+	}
+	re := regexp.MustCompile(`(?:^|[^[:alnum:]_.-])` + regexp.QuoteMeta(file) + `(?::|#L)([0-9]+)\b`)
+	for _, m := range re.FindAllStringSubmatch(text, -1) {
+		n, err := strconv.Atoi(m[1])
+		if err == nil && start > 0 && n >= start && n <= end {
+			return true
+		}
+	}
+	return false
+}

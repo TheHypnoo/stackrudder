@@ -90,6 +90,20 @@ Submit one array of three matched trials per task to [compare](evaluation.md).
 
 ## Advanced matched matrices
 
+### Offline evidence check
+
+Run `stackrudder pilot audit lookup codex < events.jsonl` or
+`stackrudder pilot audit trace claude < worker.jsonl` on a single process.
+The output contains counters and flags, never the answer. A valid stream
+can still have a missing answer or citations. Check the flags, not just
+the exit code. For lookup and trace, the final answer must name the
+relevant functions and cite their fixture paths with a starting line inside
+each function (`file.go:12` or `file.go#L12`). This does not prove that the
+agent read the files or interpreted them correctly. Edit tasks still need
+independent tests and a change inventory.
+
+### Prepare the advanced tasks
+
 Use four new directories: one per provider (`codex` or `claude`) and mode
 (`direct` or `orchestrated`). These are plans, not permission to spend.
 For example:

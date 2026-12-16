@@ -28,6 +28,23 @@ excluding Git metadata. Claude Code with Gentle AI produced two extra
 files per task: .atl/skill-registry.md and .atl/.skill-registry.cache.json.
 These are tooling artifacts, not incorrect answers.
 
+## Offline follow-up
+
+Replaying the 18 captures through `pilot audit` found a final answer in
+every case. Five of six lookups had the expected source citation. The
+exception was the unsuccessful Codex StackRudder lookup. This is a useful
+failure signal, not proof that the other five explanations were correct.
+
+| Gentle AI minus native | Cache reads | Non-read input | Output | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Codex | +667,347 | +84,405 | +1,038 | +752,790 |
+| Claude Code | +229,876 | +104,141 | +257 | +334,274 |
+
+Cache reads accounted for 88.6% and 68.8% of the respective token
+differences. This does not identify a particular hook, prompt or tool as
+the cause. It also does not imply the same increase in cost. Compare
+non-read input separately and keep the number of model turns visible.
+
 ## Scope and limitations
 
 - Source: 69a10e2. Rotated client order, isolated Git roots and profile

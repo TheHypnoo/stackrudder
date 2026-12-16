@@ -17,11 +17,13 @@ func Prepare(p policy.Plan) orchestration.Invocation {
 }
 
 type Observation struct {
+	Message string `json:"-"`
 	replay.Measurements
 	Model string
 }
 
 type event struct {
+	Result        json.RawMessage `json:"result"`
 	Type, Subtype string
 	Error         *bool                      `json:"is_error"`
 	Duration      *uint32                    `json:"duration_ms"`
@@ -72,6 +74,12 @@ func Observe(in io.Reader) (Observation, error) {
 				return Observation{}, fmt.Errorf("unsuccessful Claude result")
 			}
 			done = true
+			// Structured output can carry valid usage without a prose answer.
+			if len(e.Result) > 0 && e.Result[0] == '"' {
+				if err := json.Unmarshal(e.Result, &o.Message); err != nil {
+					return Observation{}, fmt.Errorf("invalid Claude result text")
+				}
+			}
 			for model := range e.Models {
 				if model == "" || o.Model != "" && o.Model != model {
 					return Observation{}, fmt.Errorf("inconsistent Claude model usage")
