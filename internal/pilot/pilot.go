@@ -4,13 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
-	"slices"
 	"strings"
 
-	"github.com/TheHypnoo/stackrudder/internal/adapters/codex"
 	"github.com/TheHypnoo/stackrudder/internal/policy"
 	"github.com/TheHypnoo/stackrudder/internal/replay"
 )
@@ -60,7 +57,7 @@ func Build(dir, model, effort string, create bool) ([]string, error) {
 				return nil, err
 			}
 			files[slot+"/request.json"] = string(raw) + "\n"
-			files[slot+"/prompt.txt"] = r.Objective + "\n" + r.Controls.Checks + "\nWork directly without delegation. Do not publish or install anything.\n"
+			files[slot+"/prompt.txt"] = baseline(r)
 			for name, data := range src {
 				files[slot+"/work/"+name] = data
 			}
@@ -159,22 +156,4 @@ func verify(root *os.Root, files map[string]string, order []string) error {
 		return fmt.Errorf("missing file: %s", path)
 	}
 	return nil
-}
-
-// Collect normalizes a caller-attributed, single-turn capture. The stream
-// does not prove which environment or model actually ran.
-func Collect(kind, client, model, effort string, in io.Reader) (replay.Trial, error) {
-	var zero replay.Trial
-	if !slices.Contains(clients, client) {
-		return zero, fmt.Errorf("unknown pilot client")
-	}
-	r, _, err := scenario(kind, client, model, effort)
-	if err != nil {
-		return zero, err
-	}
-	o, err := codex.Observe(in)
-	if err != nil {
-		return zero, err
-	}
-	return replay.Trial{Client: client, Controls: r.Controls, Events: []replay.Event{{Kind: "launch", ID: r.ID, Model: model}}, Measurements: &o.Measurements}, nil
 }

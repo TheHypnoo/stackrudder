@@ -78,3 +78,36 @@ func TestPilotCollectProducesComparableTrials(t *testing.T) {
 		t.Fatal(out.String(), stderr.String())
 	}
 }
+
+func TestClaudePilot(t *testing.T) {
+	raw := `{"type":"assistant","message":{"model":"demo","content":[{"type":"text","text":"private"}]}}
+{"type":"result","subtype":"success","is_error":false,"usage":{"input_tokens":5,"cache_creation_input_tokens":1,"cache_read_input_tokens":2,"output_tokens":4}}`
+	var trials []json.RawMessage
+	for _, client := range []string{"native", "gentle_ai", "stackrudder"} {
+		for _, op := range []string{"plan", "collect"} {
+			var out, stderr bytes.Buffer
+			code := run([]string{"pilot", op, "lookup", client, "demo", "low", "--provider", "claude"}, bytes.NewBufferString(raw), &out, &stderr)
+			if code != 0 || stderr.Len() != 0 || bytes.Contains(out.Bytes(), []byte("private")) {
+				t.Fatalf("%d: %s %s", code, &out, &stderr)
+			}
+			if op == "plan" {
+				if !bytes.Contains(out.Bytes(), []byte(`"claude","--print"`)) {
+					t.Fatal(out.String())
+				}
+			} else {
+				trials = append(trials, out.Bytes())
+			}
+		}
+	}
+	check := func(want int) {
+		data, _ := json.Marshal(trials)
+		var out, stderr bytes.Buffer
+		code := run([]string{"compare"}, bytes.NewReader(data), &out, &stderr)
+		if code != want || code == 0 && (!bytes.Contains(out.Bytes(), []byte(`"model_evidence_complete":true`)) || bytes.Count(out.Bytes(), []byte(`"total_tokens":12`)) != 3) || code != 0 && out.Len() != 0 {
+			t.Fatal(code, out.String(), stderr.String())
+		}
+	}
+	check(0)
+	trials[0] = bytes.Replace(trials[0], []byte(`"provider":"claude"`), []byte(`"provider":"codex"`), 1)
+	check(1)
+}

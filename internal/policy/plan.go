@@ -20,6 +20,9 @@ type Plan struct {
 
 func Resolve(r Request) (Plan, error) {
 	c := r.Controls
+	if c.Provider != "" && c.Provider != "codex" {
+		return Plan{}, fmt.Errorf("non-Codex requests require the matching pilot adapter")
+	}
 	for _, s := range []string{r.ID, r.Objective, c.Task, c.Snapshot, c.Model, c.Checks} {
 		if strings.TrimSpace(s) == "" {
 			return Plan{}, fmt.Errorf("launch_id, objective, task, snapshot, model and checks are required")

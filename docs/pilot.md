@@ -1,6 +1,8 @@
 # Fixed-model pilot
 
-The pilot compares three configurations of **Codex**, not three providers.
+The pilot compares three configurations within **one provider at a time**.
+Run separate matrices for Codex and Claude Code. Never pool token counts
+across providers. The original commands default to Codex.
 Treat the nine cells as a feasibility check, not a significance test.
 
 ## Prepare and verify
@@ -46,7 +48,31 @@ effort, sandbox, task and checks. No optional helpers, extra approvals for
 agent runs, retries or automatic reviews are included in the nine launches.
 Stop if a configuration cannot honor the budget or equivalent safety.
 
-## Import
+## Provider-specific plans and imports
+
+```sh
+stackrudder pilot plan lookup stackrudder MODEL low --provider claude
+stackrudder pilot collect lookup stackrudder MODEL low --provider claude < capture.jsonl
+```
+
+These are offline commands. Plan prints an argument vector and stdin for the
+named CLI, not an isolation mechanism. It does not configure permissions or
+log in. Never evaluate the output as shell text. For Claude Code, use a
+separately approved, isolated session and [stream-json](https://code.claude.com/docs/en/headless).
+The built-in live runner remains Codex-only. Match a concrete model ID,
+not an alias. Native and Gentle AI get the same task prompt. StackRudder
+uses the task policy. No extra agents are needed to prepare plans.
+
+The Claude adapter counts successful final-result usage once, not repeated
+assistant usage. Cache reads are cached input; regular input plus cache
+writes are non-read input. This is a token count, not a billing formula.
+Missing measurements stay unknown. Claude tool counts are distinct tool-use
+requests, not confirmed completions. The final duration is provider-reported.
+The adapter rejects mixed-model evidence, unsuccessful or truncated streams,
+and data after the terminal result. An initialization message alone does
+not prove the executed model. Compare only like-for-like captures.
+
+## Codex import
 
 For a successful [single-turn Codex JSONL capture](https://developers.openai.com/codex/noninteractive/):
 

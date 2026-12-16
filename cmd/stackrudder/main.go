@@ -21,7 +21,8 @@ const usage = `Usage: stackrudder replay [--summary] < events.json
        stackrudder run (--live|--live-write) DIR WORKSPACE < request.json
        stackrudder route < workflow.json
        stackrudder pilot (prepare|verify) DIR MODEL EFFORT
-       stackrudder pilot collect TASK CLIENT MODEL EFFORT < events.jsonl
+       stackrudder pilot (plan|collect) TASK CLIENT MODEL EFFORT [--provider codex|claude]
+Plan prints an invocation only; collect reads JSONL from stdin.
        stackrudder observe < events.jsonl
        stackrudder session init-db DIR LIMIT
        stackrudder session history DIR
@@ -35,8 +36,18 @@ Read a JSON array of synthetic launches and responses; write a JSON report.
   --summary  Show evidence coverage and model mismatches instead of individual launches.`
 
 func run(args []string, in io.Reader, out, stderr io.Writer) int {
-	if len(args) == 6 && args[0] == "pilot" && args[1] == "collect" {
-		trial, err := pilot.Collect(args[2], args[3], args[4], args[5], in)
+	if (len(args) == 6 || len(args) == 8 && args[6] == "--provider") && args[0] == "pilot" && (args[1] == "collect" || args[1] == "plan") {
+		provider := "codex"
+		if len(args) == 8 {
+			provider = args[7]
+		}
+		var trial any
+		var err error
+		if args[1] == "plan" {
+			trial, err = pilot.Plan(args[2], args[3], args[4], args[5], provider)
+		} else {
+			trial, err = pilot.Collect(args[2], args[3], args[4], args[5], provider, in)
+		}
 		if err == nil {
 			err = json.NewEncoder(out).Encode(trial)
 		}
