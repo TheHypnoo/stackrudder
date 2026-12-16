@@ -41,23 +41,46 @@ func scenario(kind, client, model, effort string) (policy.Request, map[string]st
 
 // Build never copies the developer's checkout, home directory or provider state.
 func Build(dir, model, effort string, create bool) ([]string, error) {
+	return Matrix(dir, model, effort, create, "", "")
+}
+
+func Matrix(dir, model, effort string, create bool, provider, mode string) ([]string, error) {
+	tasks := []string{"lookup", "bug", "feature"}
+	if mode != "" || provider != "" {
+		tasks = []string{"trace", "retry", "batch"}
+	}
 	files := map[string]string{}
 	var order []string
-	for i, kind := range []string{"lookup", "bug", "feature"} {
+	for i, kind := range tasks {
 		for j := range clients {
 			client := clients[(i+j)%len(clients)]
-			r, src, err := scenario(kind, client, model, effort)
-			if err != nil {
-				return nil, err
-			}
 			slot := kind + "/" + client
 			order = append(order, slot)
-			raw, err := json.MarshalIndent(r, "", "  ")
-			if err != nil {
-				return nil, err
+			var src map[string]string
+			if mode != "" || provider != "" {
+				plan, source, err := advanced(kind, client, model, effort, provider, mode)
+				if err != nil {
+					return nil, err
+				}
+				src = source
+				raw, err := json.MarshalIndent(plan, "", "  ")
+				if err != nil {
+					return nil, err
+				}
+				files[slot+"/plan.json"] = string(raw) + "\n"
+			} else {
+				r, source, err := scenario(kind, client, model, effort)
+				if err != nil {
+					return nil, err
+				}
+				src = source
+				raw, err := json.MarshalIndent(r, "", "  ")
+				if err != nil {
+					return nil, err
+				}
+				files[slot+"/request.json"] = string(raw) + "\n"
+				files[slot+"/prompt.txt"] = baseline(r)
 			}
-			files[slot+"/request.json"] = string(raw) + "\n"
-			files[slot+"/prompt.txt"] = baseline(r)
 			for name, data := range src {
 				files[slot+"/work/"+name] = data
 			}

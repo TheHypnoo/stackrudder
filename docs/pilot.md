@@ -87,3 +87,54 @@ model. It emits a trial with normalized counters and no raw response text.
 Use the actual trial from `run` for StackRudder if available, not both.
 Record wall time, test outcomes and edits from independent evidence.
 Submit one array of three matched trials per task to [compare](evaluation.md).
+
+## Advanced matched matrices
+
+Use four new directories: one per provider (`codex` or `claude`) and mode
+(`direct` or `orchestrated`). These are plans, not permission to spend.
+For example:
+
+```sh
+stackrudder pilot prepare DIR MODEL low --advanced claude orchestrated
+stackrudder pilot verify DIR MODEL low --advanced claude orchestrated
+```
+
+Each matrix rotates the clients across three multi-file ledger tasks:
+
+| Task | Baseline | Independent check |
+| --- | --- | --- |
+| trace | Tests pass | Trace validation and retries across ledger.go and rules.go with correct line references. No edits. |
+| retry | TestRetry fails | A failed debit must not consume the ID; successful retries must still deduplicate. |
+| batch | ApplyBatch is absent | Test atomicity of balance and ID changes, including retries, duplicate IDs and empty batches. |
+
+Use the same model ID and effort within a provider. Compare matching tasks
+only. Mode changes prompts and coordination, not source snapshots or checks.
+Each cell contains `plan.json` outside its work directory. Its steps contain
+argument arrays and stdin templates, not shell commands. Apply permissions
+independently: the write field describes required access, not enforcement.
+
+Direct plans specify one worker. In orchestrated mode native and Gentle AI
+receive the same objective and may use their own orchestration within an
+explicit budget. StackRudder plans a read-only investigation, the worker and
+an independent read-only review. These are templates: supply the preceding
+output as untrusted evidence before each subsequent step. Do not start the
+next step if evidence is missing. Require PASS and independent task checks.
+The pilot CLI does not launch these processes, configure a sandbox, pass
+messages or enforce a multi-provider spending cap.
+
+Import a JSON object mapping role names to complete JSONL **strings**, e.g.
+`{"worker":"..."}` or `{"specialist":"...","worker":"...","reviewer":"..."}`.
+Keep recordings private. Only submit complete successful runs. Include
+native child usage in the parent capture exactly once; if the provider does
+not supply this evidence, mark the trial incomplete outside the comparison.
+
+```sh
+stackrudder pilot collect batch stackrudder MODEL low --advanced claude orchestrated < captures.json
+```
+
+The importer counts planned processes separately and sums disjoint
+per-process counters. Missing values propagate. Summed provider durations
+are not end-to-end wall time. Check acceptance and review verdicts separately;
+the importer does not certify these. No cross-mode or cross-provider triad
+is admissible. Report interrupted or failed attempts separately, never
+silently discard them or treat the original nine-launch limit as approval.

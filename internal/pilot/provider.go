@@ -51,7 +51,12 @@ func Collect(kind, client, model, effort, provider string, in io.Reader) (replay
 	if err != nil {
 		return zero, err
 	}
-	trial := replay.Trial{Client: client, Controls: r.Controls, Events: []replay.Event{{Kind: "launch", ID: r.ID, Model: model}}}
+	return capture(r.Controls, client, r.ID, provider, in)
+}
+
+func capture(controls replay.Controls, client, id, provider string, in io.Reader) (replay.Trial, error) {
+	var zero replay.Trial
+	trial := replay.Trial{Client: client, Controls: controls, Events: []replay.Event{{Kind: "launch", ID: id, Model: controls.Model}}}
 	switch provider {
 	case "codex":
 		o, err := codex.Observe(in)
@@ -67,7 +72,7 @@ func Collect(kind, client, model, effort, provider string, in io.Reader) (replay
 		trial.Controls.Provider = provider
 		trial.Measurements = &o.Measurements
 		if o.Model != "" {
-			trial.Events = append(trial.Events, replay.Event{Kind: "response", ID: r.ID, Model: o.Model})
+			trial.Events = append(trial.Events, replay.Event{Kind: "response", ID: id, Model: o.Model})
 		}
 	default:
 		return zero, fmt.Errorf("expected codex or claude")

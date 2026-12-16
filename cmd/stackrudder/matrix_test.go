@@ -1,0 +1,84 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestMatchedAdvancedMatrix(t *testing.T) {
+	for _, provider := range []string{"claude", "codex"} {
+		var snapshot string
+		for _, mode := range []string{"direct", "orchestrated"} {
+			root := filepath.Join(t.TempDir(), "matrix")
+			for _, action := range []string{"prepare", "verify"} {
+				var out, stderr bytes.Buffer
+				args := []string{"pilot", action, root, "demo", "low", "--advanced", provider, mode}
+				if code := run(args, nil, &out, &stderr); code != 0 || stderr.Len() != 0 || bytes.Count(out.Bytes(), []byte("/")) != 9 {
+					t.Fatalf("%d: %s %s", code, &out, &stderr)
+				}
+			}
+			for _, client := range []string{"native", "gentle_ai", "stackrudder"} {
+				raw, err := os.ReadFile(filepath.Join(root, "batch", client, "plan.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var plan struct {
+					Controls struct{ Mode, Provider, Snapshot string }
+					Steps    []struct {
+						Role  string
+						Argv  []string
+						Write bool
+					}
+				}
+				if err := json.Unmarshal(raw, &plan); err != nil {
+					t.Fatal(err)
+				}
+				if snapshot == "" {
+					snapshot = plan.Controls.Snapshot
+				}
+				if plan.Controls.Snapshot != snapshot || snapshot == "" || plan.Controls.Provider != provider || plan.Controls.Mode != mode {
+					t.Fatal(plan.Controls)
+				}
+				n := 1
+				if mode == "orchestrated" && client == "stackrudder" {
+					n = 3
+				}
+				if len(plan.Steps) != n || plan.Steps[0].Argv[0] != provider || n == 3 && (plan.Steps[0].Write || !plan.Steps[1].Write || plan.Steps[2].Write) {
+					t.Fatal(plan.Steps)
+				}
+			}
+		}
+	}
+}
+
+func TestAdvancedCaptureRequiresEveryStep(t *testing.T) {
+	raw := `{"type":"result","subtype":"success","is_error":false,"modelUsage":{"demo":{}},"usage":{"input_tokens":10,"cache_creation_input_tokens":1,"cache_read_input_tokens":3,"output_tokens":4}}`
+	var trials []json.RawMessage
+	for _, client := range []string{"native", "gentle_ai", "stackrudder"} {
+		streams := map[string]string{"worker": raw}
+		args := []string{"pilot", "collect", "batch", client, "demo", "low", "--advanced", "claude", "orchestrated"}
+		if client == "stackrudder" {
+			data, _ := json.Marshal(streams)
+			var out, stderr bytes.Buffer
+			if run(args, bytes.NewReader(data), &out, &stderr) != 1 || out.Len() != 0 {
+				t.Fatal("missing helpers accepted")
+			}
+			streams["reviewer"] = raw
+			streams["specialist"] = raw
+		}
+		data, _ := json.Marshal(streams)
+		var out, stderr bytes.Buffer
+		if run(args, bytes.NewReader(data), &out, &stderr) != 0 {
+			t.Fatal(stderr.String())
+		}
+		trials = append(trials, out.Bytes())
+	}
+	data, _ := json.Marshal(trials)
+	var out, stderr bytes.Buffer
+	if run([]string{"compare"}, bytes.NewReader(data), &out, &stderr) != 0 || !bytes.Contains(out.Bytes(), []byte(`"total_tokens":54`)) || !bytes.Contains(out.Bytes(), []byte(`"launches":3`)) {
+		t.Fatal(out.String(), stderr.String())
+	}
+}

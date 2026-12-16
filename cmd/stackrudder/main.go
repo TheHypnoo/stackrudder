@@ -20,8 +20,9 @@ const usage = `Usage: stackrudder replay [--summary] < events.json
        stackrudder session status DIR
        stackrudder run (--live|--live-write) DIR WORKSPACE < request.json
        stackrudder route < workflow.json
-       stackrudder pilot (prepare|verify) DIR MODEL EFFORT
+       stackrudder pilot (prepare|verify) DIR MODEL EFFORT [--advanced PROVIDER MODE]
        stackrudder pilot (plan|collect) TASK CLIENT MODEL EFFORT [--provider codex|claude]
+       stackrudder pilot collect TASK CLIENT MODEL EFFORT --advanced PROVIDER MODE < captures.json
 Plan prints an invocation only; collect reads JSONL from stdin.
        stackrudder observe < events.jsonl
        stackrudder session init-db DIR LIMIT
@@ -36,6 +37,17 @@ Read a JSON array of synthetic launches and responses; write a JSON report.
   --summary  Show evidence coverage and model mismatches instead of individual launches.`
 
 func run(args []string, in io.Reader, out, stderr io.Writer) int {
+	if len(args) == 9 && args[0] == "pilot" && args[1] == "collect" && args[6] == "--advanced" {
+		trial, err := pilot.CollectAdvanced(args[2], args[3], args[4], args[5], args[7], args[8], in)
+		if err == nil {
+			err = json.NewEncoder(out).Encode(trial)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "pilot:", err)
+			return 1
+		}
+		return 0
+	}
 	if (len(args) == 6 || len(args) == 8 && args[6] == "--provider") && args[0] == "pilot" && (args[1] == "collect" || args[1] == "plan") {
 		provider := "codex"
 		if len(args) == 8 {
@@ -57,8 +69,16 @@ func run(args []string, in io.Reader, out, stderr io.Writer) int {
 		}
 		return 0
 	}
-	if len(args) == 5 && args[0] == "pilot" && (args[1] == "prepare" || args[1] == "verify") {
-		order, err := pilot.Build(args[2], args[3], args[4], args[1] == "prepare")
+	if (len(args) == 5 || len(args) == 8 && args[5] == "--advanced") && args[0] == "pilot" && (args[1] == "prepare" || args[1] == "verify") {
+		var provider, mode string
+		if len(args) == 8 {
+			provider, mode = args[6], args[7]
+			if provider == "" || mode == "" {
+				fmt.Fprintln(stderr, usage)
+				return 2
+			}
+		}
+		order, err := pilot.Matrix(args[2], args[3], args[4], args[1] == "prepare", provider, mode)
 		if err == nil {
 			err = json.NewEncoder(out).Encode(order)
 		}

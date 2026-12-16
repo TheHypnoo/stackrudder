@@ -6,6 +6,7 @@ import (
 )
 
 type Controls struct {
+	Mode     string `json:"mode,omitempty"`
 	Provider string `json:"provider,omitempty"`
 	Task     string `json:"task"`
 	Snapshot string `json:"snapshot"`
