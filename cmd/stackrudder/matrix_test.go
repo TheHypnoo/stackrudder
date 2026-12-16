@@ -100,3 +100,19 @@ func TestForecastCountsProcessesNotCells(t *testing.T) {
 		}
 	}
 }
+
+func TestPlannedCaptureCountDiagnostic(t *testing.T) {
+	for _, tc := range []struct{ mode, input string }{
+		{"direct", `{"worker":"capture","reviewer":"capture"}`},
+		{"orchestrated", `{"worker":"capture","specialist":"capture"}`},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			var out, stderr bytes.Buffer
+			args := []string{"pilot", "collect", "batch", "stackrudder", "demo", "low", "--advanced", "claude", tc.mode}
+			code := run(args, bytes.NewBufferString(tc.input), &out, &stderr)
+			if code != 1 || out.Len() != 0 || stderr.String() != "pilot: expected exactly one capture per planned step\n" {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, out.String(), stderr.String())
+			}
+		})
+	}
+}

@@ -42,6 +42,11 @@ func readCaptures(in io.Reader) (map[string]string, error) {
 }
 
 func captureRoles(plan MatrixPlan, client, mode string, raw map[string]string) ([]string, error) {
+	const countError = "expected exactly one capture per planned step"
+	// Direct mode had a fixed count diagnostic before budgets were introduced.
+	if mode == "direct" && len(raw) != len(plan.Steps) {
+		return nil, fmt.Errorf(countError)
+	}
 	if raw["worker"] == "" {
 		return nil, fmt.Errorf("missing worker capture")
 	}
@@ -69,7 +74,7 @@ func captureRoles(plan MatrixPlan, client, mode string, raw map[string]string) (
 		}
 	}
 	if len(roles) != len(raw) {
-		return nil, fmt.Errorf("expected one capture per planned step")
+		return nil, fmt.Errorf(countError)
 	}
 	return roles, nil
 }
