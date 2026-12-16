@@ -15,6 +15,7 @@ import (
 
 // Evidence describes the final response, not whether its reasoning is correct.
 type Evidence struct {
+	Gate         *policy.Verdict     `json:"gate,omitempty"`
 	Review       *policy.Verdict     `json:"review,omitempty"`
 	Answer       bool                `json:"answer_present"`
 	Citations    *bool               `json:"citations_present,omitempty"`
@@ -83,4 +84,44 @@ func cites(text, file, name, src string) bool {
 		}
 	}
 	return false
+}
+
+// AuditReview keeps the reviewer claim separate from the evaluator's decision.
+// The caller supplies the test status independently of the untrusted capture.
+func AuditReview(provider, tests string, in io.Reader) (Evidence, error) {
+	var result Evidence
+	if tests != "passed" && tests != "failed" && tests != "missing" {
+		return result, fmt.Errorf("expected passed, failed or missing test status")
+	}
+	var text string
+	switch provider {
+	case "codex":
+		o, err := codex.ObserveReview(in)
+		if err != nil {
+			return result, err
+		}
+		text, result.Measurements = o.Message, o.Measurements
+	case "claude":
+		o, err := claude.ObserveReview(in)
+		if err != nil {
+			return result, err
+		}
+		text, result.Measurements = o.Message, o.Measurements
+	default:
+		return result, fmt.Errorf("expected codex or claude")
+	}
+	result.Answer = strings.TrimSpace(text) != ""
+	v := policy.StructuredVerdict(text)
+	if !result.Answer {
+		v = policy.Verdict{Kind: "invalid_format"}
+	}
+	result.Review = &v
+	gate := v
+	if tests == "failed" {
+		gate = policy.Verdict{Kind: "defect", Reason: "test_failure"}
+	} else if tests == "missing" && v.Kind == "pass" {
+		gate = policy.Verdict{Kind: "insufficient_evidence", Reason: "tests"}
+	}
+	result.Gate = &gate
+	return result, nil
 }

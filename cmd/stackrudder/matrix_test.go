@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/TheHypnoo/stackrudder/internal/policy"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -42,7 +44,7 @@ func TestMatchedAdvancedMatrix(t *testing.T) {
 				}
 				expectedMode := "direct"
 				if mode == "orchestrated" {
-					expectedMode = "adaptive-v4"
+					expectedMode = "adaptive-v5"
 				}
 				if plan.Controls.Snapshot != snapshot || snapshot == "" || plan.Controls.Provider != provider || plan.Controls.Mode != expectedMode {
 					t.Fatal(plan.Controls)
@@ -128,5 +130,53 @@ func TestPilotHandoffBoundsEncodedMessage(t *testing.T) {
 	}
 	if code != 0 || stderr.Len() != 0 || json.Unmarshal(out.Bytes(), &got) != nil || !got.Clipped || len(got.Evidence) > 4096 || !bytes.Contains(got.Evidence, []byte("head")) || !bytes.Contains(got.Evidence, []byte("tail")) {
 		t.Fatalf("exit %d, bytes %d, clipped %t", code, len(got.Evidence), got.Clipped)
+	}
+}
+
+func TestV5ReviewersUseTheSameSchema(t *testing.T) {
+	for _, provider := range []string{"codex", "claude"} {
+		root := filepath.Join(t.TempDir(), "matrix")
+		var out, stderr bytes.Buffer
+		if run([]string{"pilot", "prepare", root, "demo", "low", "--advanced", provider, "orchestrated"}, nil, &out, &stderr) != 0 {
+			t.Fatal(stderr.String())
+		}
+		base := filepath.Join(root, "batch", "stackrudder")
+		data, err := os.ReadFile(base + "/plan.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var p struct {
+			Steps []struct {
+				Role  string
+				Argv  []string
+				Write bool
+			}
+		}
+		if err := json.Unmarshal(data, &p); err != nil || len(p.Steps) != 2 || p.Steps[1].Write {
+			t.Fatal(p, err)
+		}
+		args := p.Steps[1].Argv
+		flag := "--json-schema"
+		if provider == "codex" {
+			flag = "--output-schema"
+		}
+		index := slices.Index(args, flag)
+		if index < 0 || index+1 >= len(args) || slices.Contains(p.Steps[0].Argv, flag) {
+			t.Fatal(args)
+		}
+		schema := args[index+1]
+		if provider == "codex" {
+			if schema != "../review.schema.json" {
+				t.Fatal(schema)
+			}
+			raw, err := os.ReadFile(filepath.Join(base, "work", schema))
+			if err != nil {
+				t.Fatal(err)
+			}
+			schema = string(raw)
+		}
+		if schema != policy.ReviewSchema || !json.Valid([]byte(schema)) {
+			t.Fatal("different review schema")
+		}
 	}
 }

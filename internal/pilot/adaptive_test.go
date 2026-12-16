@@ -23,7 +23,7 @@ func TestMatchedAdaptiveRouting(t *testing.T) {
 				if client == "native" {
 					reference = p
 				}
-				if p.Controls != reference.Controls || p.MaxAttempts != 3 || p.Controls.Mode != "adaptive-v4" || p.HandoffLimit != 4096 {
+				if p.Controls != reference.Controls || p.MaxAttempts != 3 || p.Controls.Mode != "adaptive-v5" || p.HandoffLimit != 4096 {
 					t.Fatal(p.Controls, p.MaxAttempts)
 				}
 				if client != "stackrudder" {
@@ -86,7 +86,7 @@ func TestCaptureRespectsSelectedProtocol(t *testing.T) {
 
 func TestReviewProtocolVersionsStaySeparate(t *testing.T) {
 	const raw = `{"worker":"{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false}","reviewer":"{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false}"}`
-	for mode, want := range map[string]string{"adaptive-v3": "adaptive-v3", "orchestrated": "adaptive-v4"} {
+	for mode, want := range map[string]string{"adaptive-v3": "adaptive-v3", "adaptive-v4": "adaptive-v4", "orchestrated": "adaptive-v5"} {
 		trial, err := CollectAdvanced("batch", "stackrudder", "demo", "low", "claude", mode, strings.NewReader(raw))
 		if err != nil || trial.Controls.Mode != want || len(trial.Events) != 2 {
 			t.Errorf("%s: %v %v", mode, trial.Controls, err)

@@ -51,10 +51,10 @@ func Collect(kind, client, model, effort, provider string, in io.Reader) (replay
 	if err != nil {
 		return zero, err
 	}
-	return capture(r.Controls, client, r.ID, provider, in)
+	return capture(r.Controls, client, r.ID, provider, false, in)
 }
 
-func capture(controls replay.Controls, client, id, provider string, in io.Reader) (replay.Trial, error) {
+func capture(controls replay.Controls, client, id, provider string, reviewer bool, in io.Reader) (replay.Trial, error) {
 	var zero replay.Trial
 	trial := replay.Trial{Client: client, Controls: controls, Events: []replay.Event{{Kind: "launch", ID: id, Model: controls.Model}}}
 	switch provider {
@@ -65,7 +65,11 @@ func capture(controls replay.Controls, client, id, provider string, in io.Reader
 		}
 		trial.Measurements = &o.Measurements
 	case "claude":
-		o, err := claude.Observe(in)
+		observe := claude.Observe
+		if controls.Mode == "adaptive-v5" && reviewer {
+			observe = claude.ObserveReview
+		}
+		o, err := observe(in)
 		if err != nil {
 			return zero, err
 		}

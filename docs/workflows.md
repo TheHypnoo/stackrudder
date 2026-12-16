@@ -103,7 +103,7 @@ its model and effort. No fallback or automatic upgrade is allowed.
 | Input | Effect |
 | --- | --- |
 | `specialist` | First run a read-only investigation. Supply its evidence to the worker. |
-| `reviewer` | Start a fresh read-only agent after the worker. Only an exact `PASS` after trimming whitespace passes. |
+| `reviewer` | Start a fresh read-only agent after the worker. Only a valid v5 pass verdict can approve. |
 | `risk: "high"` | Require an explicit reviewer or reject the plan. Default risk is `normal`. |
 
 Helpers receive the objective and acceptance checks. The reviewer also
@@ -112,16 +112,28 @@ review verdict is not a deterministic acceptance test or proof of quality.
 
 ### Review diagnostics
 
-Only exact `PASS` after trimming outer whitespace approves a result. A negative
-reply must be one line with a code, a colon, a space and supporting text:
+New reviews use one JSON object. The three fields below are required.
+No extra keys, duplicate fields, blank evidence, prose or Markdown wrappers
+are accepted. A plain PASS is valid only in the historical v4 audit.
 
-| Reply | Recorded kind | Allowed codes |
-| --- | --- | --- |
-| `DEFECT regression: duplicate debit consumed funds` | `defect` | test_failure, regression, scope, behavior |
-| `INSUFFICIENT tests: no test evidence available` | `insufficient_evidence` | tests, context, access |
-| `FAIL` | `unexplained` | none |
-| Empty answer | `insufficient_evidence` | empty |
-| Other text, including prose plus PASS | `invalid_format` | none |
+```json
+{"kind":"defect","reason":"regression","evidence":"A failed batch leaves the balance reduced."}
+```
+
+| Kind | Allowed reason |
+| --- | --- |
+| `pass` | `none` |
+| `defect` | `test_failure`, `regression`, `scope`, `behavior` |
+| `insufficient_evidence` | `tests`, `context`, `access` |
+
+The worker owns the change. Go checks the declared local files before
+review, stops on failure and tells the reviewer how many checks passed.
+The reviewer inspects the checkout without rerunning tests. A syntax check
+is not a suite result, and a worker's assertion is not evaluator evidence.
+Required but unavailable test proof calls for insufficient evidence. The
+workflow does not infer a test requirement by parsing free text, or execute
+a shell command supplied there. For external test receipts see
+[review audit](pilot.md#v5-review-audit).
 
 These are reviewer reports, not independently proven facts. A rejection
 returns a nonzero exit and no answer on stdout. The diagnostic and SQLite

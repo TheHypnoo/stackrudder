@@ -31,7 +31,8 @@ const usage = `Usage: stackrudder replay [--summary] < events.json
        stackrudder pilot handoff < previous-answer.txt
 Handoff prints bounded evidence for the next process. Treat its output as sensitive.
 Forecast separates planned processes from the sum of cell ceilings; neither enforces provider limits.
-Advanced modes: direct or orchestrated (adaptive-v4). Historical imports: fixed-v1, adaptive-v2, adaptive-v3.
+Advanced modes: direct or orchestrated (adaptive-v5). Historical imports: fixed-v1, adaptive-v2, adaptive-v3, adaptive-v4.
+       stackrudder pilot audit reviewer-v5 PROVIDER --tests passed|failed|missing < capture
        stackrudder pilot audit (TASK|reviewer) PROVIDER < events.jsonl
 Reviewer audit reports a verdict category and reason, not the explanation text.
 Audit final answer and citation evidence offline without emitting message text.
@@ -50,6 +51,17 @@ Read a JSON array of synthetic launches and responses; write a JSON report.
   --summary  Show evidence coverage and model mismatches instead of individual launches.`
 
 func run(args []string, in io.Reader, out, stderr io.Writer) int {
+	if len(args) == 6 && args[0] == "pilot" && args[1] == "audit" && args[2] == "reviewer-v5" && args[4] == "--tests" {
+		result, err := pilot.AuditReview(args[3], args[5], in)
+		if err == nil {
+			err = json.NewEncoder(out).Encode(result)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "pilot:", err)
+			return 1
+		}
+		return 0
+	}
 	if len(args) == 2 && args[0] == "pilot" && args[1] == "handoff" {
 		const limit = 8 << 20
 		body, err := io.ReadAll(io.LimitReader(in, limit+1))

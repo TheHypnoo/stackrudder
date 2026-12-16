@@ -62,3 +62,35 @@ func TestReviewAuditSanitizesBothProviders(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewV5UsesStructuredEvidence(t *testing.T) {
+	const pass = `{"kind":"pass","reason":"none","evidence":"sensitive-marker"}`
+	for _, tc := range []struct{ provider, raw, tests, want string }{
+		{"claude", `{"type":"result","subtype":"success","is_error":false,"result":"FAIL","structured_output":` + pass + `}`, "passed", "pass"},
+		{"claude", `{"type":"result","subtype":"success","is_error":false,"result":"PASS"}`, "passed", "invalid_format"},
+		{"claude", `{"type":"result","subtype":"success","is_error":false,"structured_output":` + pass + `}`, "failed", "defect"},
+		{"claude", `{"type":"result","subtype":"success","is_error":false,"structured_output":` + pass + `}`, "missing", "insufficient_evidence"},
+		{"codex", `{"type":"turn.started"}
+{"type":"item.completed","item":{"type":"agent_message","text":"{\"kind\":\"pass\",\"reason\":\"none\",\"evidence\":\"ok\"}"}}
+{"type":"turn.completed"}`, "passed", "pass"},
+	} {
+		var out, stderr bytes.Buffer
+		code := run([]string{"pilot", "audit", "reviewer-v5", tc.provider, "--tests", tc.tests}, strings.NewReader(tc.raw), &out, &stderr)
+		var got struct{ Gate struct{ Kind string } }
+		if code != 0 || stderr.Len() != 0 || json.Unmarshal(out.Bytes(), &got) != nil || got.Gate.Kind != tc.want || strings.Contains(out.String(), "sensitive-marker") {
+			t.Errorf("%s %s: %d %q %q", tc.provider, tc.tests, code, &out, &stderr)
+		}
+	}
+}
+
+func TestReviewV5CannotUseAnEarlierMessage(t *testing.T) {
+	raw := `{"type":"turn.started"}
+{"type":"item.completed","item":{"type":"agent_message","text":"{\"kind\":\"pass\",\"reason\":\"none\",\"evidence\":\"premature\"}"}}
+{"type":"item.completed","item":{"type":"agent_message","text":{"bad":true}}}
+{"type":"turn.completed"}`
+	var out, stderr bytes.Buffer
+	code := run([]string{"pilot", "audit", "reviewer-v5", "codex", "--tests", "passed"}, strings.NewReader(raw), &out, &stderr)
+	if code == 0 && strings.Contains(out.String(), `"kind":"pass"`) {
+		t.Fatal(out.String())
+	}
+}

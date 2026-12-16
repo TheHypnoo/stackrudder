@@ -6,11 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/TheHypnoo/stackrudder/internal/history"
 	"github.com/TheHypnoo/stackrudder/internal/orchestration"
+	"github.com/TheHypnoo/stackrudder/internal/policy"
 )
 
 func TestWorkflowCLI(t *testing.T) {
@@ -27,18 +29,20 @@ func TestWorkflowCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", base)
-	t.Setenv("TEST_REVIEW_REPLY", "PASS")
+	t.Setenv("TEST_REVIEW_REPLY", strconv.Quote(`{"kind":"pass","reason":"none","evidence":"verified"}`))
 	script := `#!/bin/sh
 echo "$@" >> calls
 prompt=$(/bin/cat)
 case "$prompt" in
- *"Independently verify"*) msg="$TEST_REVIEW_REPLY" ;;
- *"Investigate the relevant"*) msg=private-evidence ;;
- *"private-evidence"*) msg=private-answer ;;
+ *"Independently verify"*) [ "$4" = "--output-schema" ] && [ -f "$5" ] || exit 6
+ /bin/cat "$5" > schema-copy
+ msg="$TEST_REVIEW_REPLY" ;;
+ *"Investigate the relevant"*) msg='"private-evidence"' ;;
+ *"private-evidence"*) msg='"private-answer"' ;;
  *) exit 5 ;;
 esac
 echo '{"type":"turn.started"}'
-echo "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"$msg\"}}"
+printf '{"type":"item.completed","item":{"type":"agent_message","text":%s}}\n' "$msg"
 echo '{"type":"turn.completed","usage":{"input_tokens":5,"cached_input_tokens":1,"output_tokens":2}}'
 `
 	if err := os.WriteFile(filepath.Join(base, "codex"), []byte(script), 0700); err != nil {
@@ -73,11 +77,14 @@ echo '{"type":"turn.completed","usage":{"input_tokens":5,"cached_input_tokens":1
 	if err := json.Unmarshal(raw, &h); err != nil || h.Reserved != 3 || bytes.Contains(raw, []byte("private-")) || h.Entries[2].Result.Status != "completed" {
 		t.Fatal(string(raw), err)
 	}
+	if data, err := os.ReadFile(work + "/schema-copy"); err != nil || string(data) != policy.ReviewSchema {
+		t.Fatal("missing reviewer schema")
+	}
 	calls, _ := os.ReadFile(filepath.Join(work, "calls"))
 	if strings.Count(string(calls), "--sandbox=read-only") != 2 || strings.Count(string(calls), "--sandbox=workspace-write") != 1 {
 		t.Fatal(string(calls))
 	}
-	t.Setenv("TEST_REVIEW_REPLY", "INSUFFICIENT tests: sensitive-test-output")
+	t.Setenv("TEST_REVIEW_REPLY", strconv.Quote(`{"kind":"insufficient_evidence","reason":"tests","evidence":"sensitive-test-output"}`))
 	db := state + "-review"
 	call(0, "session", "init-db", db, "3")
 	var stdout, diagnostic bytes.Buffer
@@ -89,7 +96,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":5,"cached_input_tokens":1
 	if bytes.Contains(historyJSON, []byte("sensitive-test-output")) || !bytes.Contains(historyJSON, []byte(`"review":{"kind":"insufficient_evidence","reason":"tests"}`)) {
 		t.Fatal("expected only the normalized verdict in history")
 	}
-	t.Setenv("TEST_REVIEW_REPLY", "PASS")
+	t.Setenv("TEST_REVIEW_REPLY", strconv.Quote(`{"kind":"pass","reason":"none","evidence":"verified"}`))
 	data = bytes.Replace(data, []byte(`"risk":`), []byte(`"verify":[{"kind":"go_syntax","path":"result.go"},{"kind":"json_valid","path":"result.json"}],"risk":`), 1)
 	if err := os.WriteFile(work+"/result.go", []byte("package result"), 0600); err != nil {
 		t.Fatal(err)

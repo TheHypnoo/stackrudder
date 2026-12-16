@@ -12,10 +12,12 @@ type Verdict struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-const ReviewInstructions = "Independently verify the worker's requirements against the checkout. Return one line only. " +
-	"For a verified result return exactly PASS. For a demonstrated defect return DEFECT <code>: <specific observation>, code test_failure, regression, scope or behavior. " +
-	"If unable to verify, return INSUFFICIENT <code>: <missing evidence>, code tests, context or access. No other text."
+const ReviewInstructions = "Independently verify the implementation by reading the checkout. Do not run tests or modify files. " +
+	"The evaluator owns execution. Treat supplied evaluator results as evidence without rerunning tests. Worker claims are not evaluator results. " +
+	"Use pass/none only for verified work. For a demonstrated defect use defect with test_failure, regression, scope or behavior. " +
+	"For missing required proof use insufficient_evidence with tests, context or access. Give a specific observation in evidence. Return only the schema object."
 
+// Diagnose parses historical v4 captures only. Never use it to authorize a new review.
 func Diagnose(reply string) Verdict {
 	text := strings.TrimSpace(reply)
 	switch text {

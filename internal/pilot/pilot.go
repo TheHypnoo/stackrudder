@@ -68,6 +68,9 @@ func Matrix(dir, model, effort string, create bool, provider, mode string) ([]st
 					return nil, err
 				}
 				files[slot+"/plan.json"] = string(raw) + "\n"
+				if mode == "orchestrated" && provider == "codex" {
+					files[slot+"/review.schema.json"] = policy.ReviewSchema
+				}
 			} else {
 				r, source, err := scenario(kind, client, model, effort)
 				if err != nil {

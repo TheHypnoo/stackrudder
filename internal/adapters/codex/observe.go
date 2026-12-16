@@ -13,6 +13,7 @@ type Observation struct {
 }
 
 type items struct {
+	strictReview                 bool
 	calls, threads               map[string]bool
 	message                      string
 	missingCalls, missingThreads bool
@@ -65,7 +66,15 @@ func (s *items) record(raw []byte) {
 // Observe counts completed tool items, not starts or model requests.
 // A transcript without any tool evidence does not establish a zero count.
 func Observe(in io.Reader) (Observation, error) {
-	s := items{calls: map[string]bool{}, threads: map[string]bool{}}
+	return observe(in, false)
+}
+
+func ObserveReview(in io.Reader) (Observation, error) {
+	return observe(in, true)
+}
+
+func observe(in io.Reader, strict bool) (Observation, error) {
+	s := items{calls: map[string]bool{}, threads: map[string]bool{}, strictReview: strict}
 	m, err := readTurn(in, &s)
 	if err != nil {
 		return Observation{}, err

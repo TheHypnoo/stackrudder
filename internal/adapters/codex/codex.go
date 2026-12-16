@@ -51,6 +51,10 @@ func readTurn(in io.Reader, observed *items) (replay.Measurements, error) {
 			started = true
 		case "item.started", "item.updated", "item.completed":
 			if observed != nil && e.Type == "item.completed" {
+				// A malformed final item must not leave a previous PASS in force.
+				if observed.strictReview {
+					observed.message = ""
+				}
 				observed.record(scanner.Bytes())
 			}
 			if !started {

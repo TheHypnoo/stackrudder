@@ -67,7 +67,7 @@ func advanced(task, client, model, effort, provider, mode string) (MatrixPlan, m
 	plan.Controls = r.Controls
 	plan.Controls.Provider, plan.Controls.Mode = provider, mode
 	if mode == "orchestrated" {
-		plan.Controls.Mode = "adaptive-v4"
+		plan.Controls.Mode = "adaptive-v5"
 		plan.HandoffLimit = orchestration.HandoffLimit
 		plan.MaxAttempts = adaptiveLimit
 		if client == "stackrudder" {
@@ -95,8 +95,14 @@ func advanced(task, client, model, effort, provider, mode string) (MatrixPlan, m
 		var inv orchestration.Invocation
 		if provider == "claude" {
 			inv = claude.Prepare(p)
+			if s.Role == "reviewer" {
+				inv = claude.PrepareReview(p)
+			}
 		} else {
 			inv = (codex.Terminal{}).Prepare(p)
+			if s.Role == "reviewer" {
+				inv = codex.WithReviewSchema(inv, "../review.schema.json")
+			}
 		}
 		plan.Steps = append(plan.Steps, Invocation{s.Role, s.Write, inv})
 	}
@@ -112,7 +118,7 @@ func CollectAdvanced(task, client, model, effort, provider, mode string, in io.R
 	planMode := mode
 	if mode == "fixed-v1" {
 		planMode = "direct"
-	} else if mode == "adaptive-v2" || mode == "adaptive-v3" {
+	} else if mode == "adaptive-v2" || mode == "adaptive-v3" || mode == "adaptive-v4" {
 		planMode = "orchestrated"
 	}
 	plan, _, err := advanced(task, client, model, effort, provider, planMode)
@@ -121,7 +127,7 @@ func CollectAdvanced(task, client, model, effort, provider, mode string, in io.R
 	}
 	if mode == "fixed-v1" {
 		plan.Controls.Mode = "orchestrated"
-	} else if mode == "adaptive-v2" || mode == "adaptive-v3" {
+	} else if mode == "adaptive-v2" || mode == "adaptive-v3" || mode == "adaptive-v4" {
 		plan.Controls.Mode = mode
 		mode = "orchestrated"
 		// The v2 batch protocol always included an initial investigation.
@@ -143,7 +149,7 @@ func CollectAdvanced(task, client, model, effort, provider, mode string, in io.R
 		if stream == "" {
 			return zero, fmt.Errorf("missing %s capture", role)
 		}
-		part, err := capture(plan.Controls, client, task+"-"+client+"-"+role, provider, strings.NewReader(stream))
+		part, err := capture(plan.Controls, client, task+"-"+client+"-"+role, provider, role == "reviewer", strings.NewReader(stream))
 		if err != nil {
 			return zero, fmt.Errorf("%s: %w", role, err)
 		}

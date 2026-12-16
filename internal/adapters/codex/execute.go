@@ -153,6 +153,22 @@ func StepExecutor(work string) orchestration.ExecuteStep {
 	return func(ctx context.Context, s policy.Step) (replay.Measurements, string, error) {
 		var zero replay.Measurements
 		inv := (Terminal{}).Prepare(policy.Plan{Prompt: s.Prompt, Model: s.Model, Effort: s.Effort})
+		if s.Role == "reviewer" {
+			f, err := os.CreateTemp("", "stackrudder-review-*.json")
+			if err != nil {
+				return zero, "", err
+			}
+			defer os.Remove(f.Name())
+			_, writeErr := f.WriteString(policy.ReviewSchema)
+			closeErr := f.Close()
+			if writeErr != nil {
+				return zero, "", writeErr
+			}
+			if closeErr != nil {
+				return zero, "", closeErr
+			}
+			inv = WithReviewSchema(inv, f.Name())
+		}
 		proc, err := process(ctx, inv, work, s.Write)
 		if err != nil {
 			return zero, "", err
@@ -160,7 +176,11 @@ func StepExecutor(work string) orchestration.ExecuteStep {
 		if err := proc.run(ctx); err != nil {
 			return zero, "", err
 		}
-		obs, err := Observe(&proc.stream.data)
+		observe := Observe
+		if s.Role == "reviewer" {
+			observe = ObserveReview
+		}
+		obs, err := observe(&proc.stream.data)
 		return obs.Measurements, obs.Message, err
 	}
 }

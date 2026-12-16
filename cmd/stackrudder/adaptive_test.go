@@ -57,7 +57,7 @@ func TestSessionBudgetRemovesOnlyOptionalExploration(t *testing.T) {
 	script := `#!/bin/sh
 echo "$@" >> calls
 echo '{"type":"turn.started"}'
-echo '{"type":"item.completed","item":{"type":"agent_message","text":"PASS"}}'
+printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{\"kind\":\"pass\",\"reason\":\"none\",\"evidence\":\"verified\"}"}}'
 echo '{"type":"turn.completed"}'
 `
 	if err := os.WriteFile(base+"/codex", []byte(script), 0700); err != nil {

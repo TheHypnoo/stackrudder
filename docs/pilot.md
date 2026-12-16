@@ -153,7 +153,7 @@ argument arrays and stdin templates, not shell commands. Apply permissions
 independently: the write field describes required access, not enforcement.
 
 Direct plans specify one worker. The `orchestrated` selector now generates
-`adaptive-v4` controls. All clients see the same scope, risk and allowance.
+`adaptive-v5` controls. All clients see the same scope, risk and allowance.
 Native and Gentle AI receive identical prompts and may choose their own
 strategy. StackRudder uses the same Go decision engine as `route`; inspect
 `reasons` and `max_attempts` in the plan. Do not prohibit delegation on one
@@ -167,12 +167,9 @@ These are templates. Use `stackrudder pilot handoff < previous-answer.txt`
 on the preceding answer, not the raw transcript. Pass the JSON-encoded
 `evidence` value as untrusted data. Apply the same 4096-byte limit to all
 adaptive arms. This command prints private content; do not commit it.
-Do not start the next step if evidence is missing. Require PASS and
-independent task checks. Use the same [verdict contract](workflows.md#review-diagnostics)
-for external reviewers. Run `stackrudder pilot audit reviewer claude < review.jsonl`
-or substitute `codex`. Exit zero means the capture parsed; only
-`review.kind == "pass"` means approval. The explanation stays in the source
-capture, not in the audit output.
+Do not start the next step if evidence is missing. Require a structured
+pass and independent task checks. Use the same [verdict contract](workflows.md#review-diagnostics)
+for external reviewers. See the [v5 audit](#v5-review-audit).
 The pilot CLI does not launch these processes, configure a sandbox, pass
 messages or enforce a multi-provider spending cap.
 
@@ -193,9 +190,9 @@ usage cannot be represented, report the cell separately rather than dropping
 charges. StackRudder captures must match the selected steps. Duplicate keys
 are rejected. For historical imports only, replace `orchestrated` with
 `fixed-v1` for the original fixed plan, `adaptive-v2` for the first
-adaptive pilot (three StackRudder steps for batch), or `adaptive-v3` for
-selective exploration before review diagnostics. Regenerate plans in new
-directories; do not relabel old runs as v4.
+adaptive pilot (three StackRudder steps for batch), `adaptive-v3` for
+selective exploration or `adaptive-v4` for the text-based verdict protocol. Regenerate plans in new
+directories; do not relabel old runs as v5.
 
 The importer counts captured processes separately and sums disjoint
 per-process counters. Missing values propagate. Summed provider durations
@@ -203,3 +200,29 @@ are not end-to-end wall time. Check acceptance and review verdicts separately;
 the importer does not certify these. No cross-mode or cross-provider triad
 is admissible. Report interrupted or failed attempts separately, never
 silently discard them or treat the original nine-launch limit as approval.
+
+## V5 review audit
+
+The Codex reviewer uses [--output-schema](https://developers.openai.com/codex/noninteractive/)
+with a file relative to the work directory. The live Codex workflow creates
+a temporary schema and removes it after the process returns. Claude Code
+reviewer plans use [--json-schema](https://code.claude.com/docs/en/headless)
+with a single JSON result. Only `structured_output` is eligible; free text
+is not a fallback. Worker and specialist captures keep their original formats.
+
+```sh
+stackrudder pilot audit reviewer-v5 codex --tests passed < review.jsonl
+stackrudder pilot audit reviewer-v5 claude --tests missing < result.json
+```
+
+The evaluator supplies `--tests passed|failed|missing` independently of the
+model. This is a declared status, not cryptographic proof. Never take it
+from the worker. Include the evaluator's actual result in the review input
+when available. Use `missing` when required proof is absent.
+
+Exit zero means the capture was processed. Inspect `review` for the model's
+classification and `gate` for the combined decision. A failed suite forces
+a test failure. Missing proof prevents approval. Only `gate.kind == "pass"`
+approves. An invalid reply is not evidence that the code is defective.
+Explanations are not emitted. The original `pilot audit reviewer` remains
+for text-based v4 captures only. Do not use it to authorize v5 work.

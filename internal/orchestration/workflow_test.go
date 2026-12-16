@@ -101,7 +101,7 @@ func TestAdaptiveHandoffBoundsContextButPreservesAnswer(t *testing.T) {
 		if len(s.Prompt) > 5000 || !strings.Contains(s.Prompt, "changed ledger.go") || !strings.Contains(s.Prompt, "tail-evidence") || !strings.Contains(s.Prompt, "omitted") || strings.Contains(s.Prompt, "�") {
 			t.Errorf("invalid handoff: %d bytes", len(s.Prompt))
 		}
-		return replay.Measurements{}, "PASS", nil
+		return replay.Measurements{}, `{"kind":"pass","reason":"none","evidence":"verified"}`, nil
 	}
 	report, err := orchestration.Run(context.Background(), w, &memoryLog{}, execute, nil)
 	if err != nil || report.Answer != answer || len(report.Results) != 2 {
@@ -112,10 +112,11 @@ func TestAdaptiveHandoffBoundsContextButPreservesAnswer(t *testing.T) {
 func TestReviewDiagnosisOnlyPassApproves(t *testing.T) {
 	w := policy.Workflow{Request: policy.Request{ID: "one", Kind: "feature", Objective: "add batch", Controls: replay.Controls{Task: "batch", Snapshot: "v1", Model: "main", Effort: "low", Safety: "isolated-workspace", Checks: "run tests"}}, Risk: "high", Reviewer: &policy.Profile{Model: "judge", Effort: "medium"}}
 	for _, tc := range []struct{ reply, kind, reason, status string }{
-		{" PASS\n", "pass", "", "completed"},
-		{"FAIL", "unexplained", "", "rejected"},
-		{"DEFECT regression: private-marker", "defect", "regression", "rejected"},
-		{"INSUFFICIENT tests: private-marker", "insufficient_evidence", "tests", "rejected"},
+		{`{"kind":"pass","reason":"none","evidence":"verified"}`, "pass", "", "completed"},
+		{"PASS", "invalid_format", "", "rejected"},
+		{"FAIL", "invalid_format", "", "rejected"},
+		{`{"kind":"defect","reason":"regression","evidence":"private-marker"}`, "defect", "regression", "rejected"},
+		{`{"kind":"insufficient_evidence","reason":"tests","evidence":"private-marker"}`, "insufficient_evidence", "tests", "rejected"},
 		{"", "insufficient_evidence", "empty", "missing_evidence"},
 		{"explanation\nPASS", "invalid_format", "", "rejected"},
 		{"DEFECT regression: ", "invalid_format", "", "rejected"},
@@ -142,5 +143,23 @@ func TestReviewDiagnosisOnlyPassApproves(t *testing.T) {
 				t.Fatal("leaked reviewer output")
 			}
 		})
+	}
+}
+
+func TestReviewerSeesEvaluatorReceipt(t *testing.T) {
+	w := policy.Workflow{Request: policy.Request{ID: "one", Kind: "feature", Objective: "add batch", Controls: replay.Controls{Task: "batch", Snapshot: "v1", Model: "demo", Effort: "low", Safety: "isolated-workspace", Checks: "Run tests"}}, Risk: "high", Reviewer: &policy.Profile{Model: "judge", Effort: "medium"}, Verify: []policy.Check{{Kind: "go_syntax", Path: "ledger.go"}}}
+	execute := func(_ context.Context, s policy.Step) (replay.Measurements, string, error) {
+		if s.Role == "worker" {
+			return replay.Measurements{}, "tests passed according to worker", nil
+		}
+		if !strings.Contains(s.Prompt, "Evaluator: 1 local syntax check(s) passed") || !strings.Contains(s.Prompt, "Do not run tests") {
+			t.Error("missing independent evidence or role separation")
+		}
+		return replay.Measurements{}, `{"kind":"insufficient_evidence","reason":"tests","evidence":"missing external result"}`, nil
+	}
+	log := &memoryLog{}
+	_, err := orchestration.Run(context.Background(), w, log, execute, func(context.Context, []policy.Check) bool { return true })
+	if err == nil || len(log.results) != 2 || log.results[1].Review.Reason != "tests" {
+		t.Fatal(log, err)
 	}
 }
