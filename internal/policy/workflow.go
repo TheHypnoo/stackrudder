@@ -8,6 +8,7 @@ import (
 // Workflow names every permitted model. A helper is never selected by price
 // or inferred from a missing worker profile.
 type Workflow struct {
+	Adaptive *Routing `json:"adaptive,omitempty"`
 	Request
 	Verify     []Check  `json:"verify,omitempty"`
 	Risk       string   `json:"risk,omitempty"`
@@ -32,11 +33,18 @@ type Step struct {
 	Prompt string `json:"-"`
 }
 
-func Route(w Workflow) ([]Step, error) {
-	for _, check := range w.Verify {
+func ValidateChecks(checks []Check) error {
+	for _, check := range checks {
 		if !filepath.IsLocal(check.Path) || (check.Kind != "go_syntax" && check.Kind != "json_valid") {
-			return nil, fmt.Errorf("expected a local go_syntax or json_valid check")
+			return fmt.Errorf("expected a local go_syntax or json_valid check")
 		}
+	}
+	return nil
+}
+
+func expand(w Workflow) ([]Step, error) {
+	if err := ValidateChecks(w.Verify); err != nil {
+		return nil, err
 	}
 	p, err := Resolve(w.Request)
 	if err != nil {

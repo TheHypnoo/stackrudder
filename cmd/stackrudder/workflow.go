@@ -22,26 +22,42 @@ func workflow(args []string, in io.Reader, out io.Writer) error {
 		}
 		return json.NewEncoder(out).Encode(o.Measurements)
 	}
-	var w policy.Workflow
 	dec := json.NewDecoder(in)
 	dec.DisallowUnknownFields()
+	if args[0] == "check" {
+		var checks []policy.Check
+		if err := dec.Decode(&checks); err != nil {
+			return err
+		}
+		if _, err := dec.Token(); err != io.EOF || len(checks) == 0 {
+			return fmt.Errorf("expected one nonempty check array")
+		}
+		if err := policy.ValidateChecks(checks); err != nil {
+			return err
+		}
+		if !localChecks(args[1])(context.Background(), checks) {
+			return fmt.Errorf("local validation failed")
+		}
+		return json.NewEncoder(out).Encode(map[string]int{"attempts": 0, "passed": len(checks)})
+	}
+	var w policy.Workflow
 	if err := dec.Decode(&w); err != nil {
 		return err
 	}
 	if _, err := dec.Token(); err != io.EOF {
 		return fmt.Errorf("expected a single workflow")
 	}
-	steps, err := policy.Route(w)
+	decision, err := policy.Decide(w)
 	if err != nil {
 		return err
 	}
 	enc := json.NewEncoder(out)
 	if args[0] == "route" {
 		return enc.Encode(struct {
-			Attempts int            `json:"attempts"`
-			Steps    []policy.Step  `json:"steps"`
-			Checks   []policy.Check `json:"verify,omitempty"`
-		}{len(steps), steps, w.Verify})
+			Attempts int `json:"attempts"`
+			policy.Decision
+			Checks []policy.Check `json:"verify,omitempty"`
+		}{len(decision.Steps), decision, w.Verify})
 	}
 	if (args[1] == "--live-write") != (w.Controls.Safety == "isolated-workspace") {
 		return fmt.Errorf("lookup requires --live; bug and feature require --live-write")
@@ -55,7 +71,18 @@ func workflow(args []string, in io.Reader, out io.Writer) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	report, err := orchestration.Run(ctx, w, history.Store{Dir: dir}, codex.StepExecutor(work), localChecks(work))
+	store := history.Store{Dir: dir}
+	if w.Adaptive != nil {
+		remaining, err := store.Remaining(ctx)
+		if err != nil {
+			return err
+		}
+		if remaining == 0 {
+			return fmt.Errorf("workflow budget exhausted")
+		}
+		w.Adaptive.MaxAttempts = min(w.Adaptive.MaxAttempts, remaining)
+	}
+	report, err := orchestration.Run(ctx, w, store, codex.StepExecutor(work), localChecks(work))
 	if err != nil {
 		return err
 	}

@@ -1,7 +1,45 @@
 # Workflows
 
-## Plan before spending
+## Start with the smallest sufficient action
 
+For file syntax alone, skip the model and the ledger:
+
+```sh
+printf '[{"kind":"go_syntax","path":"internal/policy/plan.go"}]' | stackrudder check .
+stackrudder route < examples/terminal/adaptive.json
+```
+
+`check` uses the same restricted parsers as post-worker verification.
+It requires a nonempty check array, returns zero attempts on success and a
+nonzero exit on failure. Syntax checks do not establish behavioral correctness.
+
+## Adaptive decisions
+
+With an `adaptive` object, profiles represent capacity, not instructions to
+launch. The route and successful workflow reports include decision reasons.
+Supply `complexity` and a positive `max_attempts`. These are explicit inputs;
+the engine does not infer a risk level or model price from free text.
+
+1. A worker is required. At high risk a reviewer is mandatory, even if a
+   specialist would fit instead. Missing review capacity blocks execution.
+2. A bounded, normal-risk task can use an explicitly configured
+   `bounded_worker` model and effort. Otherwise the worker uses the request
+   profile. No silent upgrades.
+3. Optional `adaptive.evidence` is a caller-provided object with `task`,
+   `snapshot` and a summary of at most 4096 bytes. A nonblank summary with
+   matching task and snapshot is passed as untrusted data only to the worker.
+   The caller must attest the snapshot. No automatic cross-session lookup.
+4. A specialist runs only for broad work without matching evidence, when
+   configured and affordable after required steps. Normal-risk work does not
+   start a reviewer. Verification checks are never dropped to meet a budget.
+
+The offline preview knows only the declared ceiling. Before live dispatch
+the CLI caps it at the remaining SQLite capacity. The atomic reservation
+is authoritative; losing a race fails without launching or retrying.
+
+## Explicit workflows
+
+Omit `adaptive` to request every named step as before.
 Run `stackrudder route < examples/terminal/workflow.json` offline. The
 example uses placeholder models. Use the same input for planning and
 execution. The CLI recomputes the plan rather than trusting supplied steps.

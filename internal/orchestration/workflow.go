@@ -20,6 +20,7 @@ type Result struct {
 	Measurements replay.Measurements `json:"measurements"`
 }
 type Report struct {
+	Reasons []string `json:"reasons,omitempty"`
 	Results []Result `json:"steps"`
 	Answer  string   `json:"answer"`
 }
@@ -37,10 +38,12 @@ func Run(ctx context.Context, w policy.Workflow, log Ledger, execute ExecuteStep
 	if len(w.Verify) > 0 && verify == nil {
 		return report, fmt.Errorf("local verifier unavailable")
 	}
-	steps, err := policy.Route(w)
+	decision, err := policy.Decide(w)
 	if err != nil {
 		return report, err
 	}
+	steps := decision.Steps
+	report.Reasons = decision.Reasons
 	if err := ctx.Err(); err != nil {
 		return report, err
 	}

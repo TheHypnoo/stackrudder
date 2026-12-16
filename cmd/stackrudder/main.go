@@ -20,6 +20,7 @@ const usage = `Usage: stackrudder replay [--summary] < events.json
        stackrudder session status DIR
        stackrudder run (--live|--live-write) DIR WORKSPACE < request.json
        stackrudder route < workflow.json
+       stackrudder check WORKSPACE < checks.json
        stackrudder pilot (prepare|verify) DIR MODEL EFFORT [--advanced PROVIDER MODE]
        stackrudder pilot (plan|collect) TASK CLIENT MODEL EFFORT [--provider codex|claude]
        stackrudder pilot collect TASK CLIENT MODEL EFFORT --advanced PROVIDER MODE < captures.json
@@ -34,6 +35,7 @@ Plan prints an invocation only; collect reads JSONL from stdin.
        stackrudder workflow (--live|--live-write) DIR WORKSPACE < workflow.json
 Only run and workflow start Codex. Use --live for lookup or --live-write for edits.
 Route previews the workflow. Workflow reserves all steps in a SQLite session before launch.
+Check validates local files from a JSON array with no provider or session.
 Plan a terminal invocation without launching it, or collect one Codex turn.
 Compare three offline trials with matching controls; no agents are launched.
 Optional measurements show quality, token usage and StackRudder minus each baseline.
@@ -114,7 +116,7 @@ func run(args []string, in io.Reader, out, stderr io.Writer) int {
 		}
 		return 0
 	}
-	if (len(args) == 1 && (args[0] == "route" || args[0] == "observe")) || (len(args) == 4 && args[0] == "workflow" && (args[1] == "--live" || args[1] == "--live-write")) {
+	if (len(args) == 2 && args[0] == "check") || (len(args) == 1 && (args[0] == "route" || args[0] == "observe")) || (len(args) == 4 && args[0] == "workflow" && (args[1] == "--live" || args[1] == "--live-write")) {
 		if err := workflow(args, in, out); err != nil {
 			fmt.Fprintf(stderr, "%s: %v\n", args[0], err)
 			return 1

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -121,6 +122,20 @@ func (s Store) transition(ctx context.Context, q string) error {
 		return fmt.Errorf("no pending step")
 	}
 	return nil
+}
+
+// Remaining is a planning hint. Reserve still arbitrates competing launches
+// atomically; an outdated preview never authorizes overspending.
+func (s Store) Remaining(ctx context.Context) (int, error) {
+	out, err := s.sql(ctx, "rw", "SELECT cap - (SELECT count(*) FROM steps) FROM session;")
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("invalid session capacity")
+	}
+	return n, nil
 }
 
 func (s Store) Read() (History, error) {

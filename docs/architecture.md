@@ -50,6 +50,9 @@ Use a proportional, ODD-inspired workflow: understand the goal, inspect evidence
 
 ## Still open
 
+See the [routing audit](routing-audit.md) for what the engine decides,
+what the benchmark fixes and what remains unverified.
+
 Validate daemon recovery, transport and host-specific hook coverage before promising hard limits. Orca is an integration, never a prerequisite.
 
 Design references: [Shopify Roast](https://shopify.engineering/introducing-roast), [Stripe blueprints](https://stripe.dev/blog/minions-stripes-one-shot-end-to-end-coding-agents-part-2), [Orca orchestration](https://github.com/stablyai/orca/blob/v1.4.310/docs/site/content/docs/cli/orchestration.mdx).
