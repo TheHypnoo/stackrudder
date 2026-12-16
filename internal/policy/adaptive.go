@@ -9,10 +9,18 @@ import (
 // Routing makes helper profiles available, not mandatory. A nil Routing
 // preserves the original explicitly scripted workflow.
 type Routing struct {
-	Complexity    string    `json:"complexity"`
-	MaxAttempts   int       `json:"max_attempts"`
-	BoundedWorker *Profile  `json:"bounded_worker,omitempty"`
-	Evidence      *Evidence `json:"evidence,omitempty"`
+	ExplorationQuestion string          `json:"exploration_question,omitempty"`
+	SpecialistOptions   []PricedProfile `json:"specialist_options,omitempty"`
+	Complexity          string          `json:"complexity"`
+	MaxAttempts         int             `json:"max_attempts"`
+	BoundedWorker       *Profile        `json:"bounded_worker,omitempty"`
+	Evidence            *Evidence       `json:"evidence,omitempty"`
+}
+
+// Cost is a caller-defined relative estimate, not a provider price.
+type PricedProfile struct {
+	Profile
+	Cost uint32 `json:"cost"`
 }
 
 type Evidence struct {
@@ -76,15 +84,37 @@ func Decide(w Workflow) (Decision, error) {
 			reasons = append(reasons, "ignore_unmatched_evidence")
 		}
 	}
+	question := strings.TrimSpace(a.ExplorationQuestion)
 	switch {
 	case a.Complexity == "bounded" || handoff != "":
 		w.Specialist = nil
-	case w.Specialist == nil:
+	case question == "":
+		w.Specialist = nil
+		reasons = append(reasons, "worker_can_investigate")
+	case w.Specialist == nil && len(a.SpecialistOptions) == 0:
 		reasons = append(reasons, "no_specialist_profile")
 	case a.MaxAttempts == required:
 		w.Specialist = nil
 		reasons = append(reasons, "no_exploration_budget")
 	default:
+		if len(a.SpecialistOptions) > 0 {
+			best := a.SpecialistOptions[0]
+			for _, option := range a.SpecialistOptions {
+				if option.Cost == 0 {
+					return Decision{}, fmt.Errorf("positive specialist cost required")
+				}
+				req := w.Request
+				req.Controls.Model, req.Controls.Effort = option.Model, option.Effort
+				if _, err := Resolve(req); err != nil {
+					return Decision{}, fmt.Errorf("specialist option: %w", err)
+				}
+				if option.Cost < best.Cost {
+					best = option
+				}
+			}
+			w.Specialist = &best.Profile
+			reasons = append(reasons, "lowest_declared_cost")
+		}
 		reasons = append(reasons, "investigate")
 	}
 	steps, err := expand(w)
@@ -92,6 +122,9 @@ func Decide(w Workflow) (Decision, error) {
 		return Decision{}, err
 	}
 	for i, s := range steps {
+		if s.Role == "specialist" {
+			steps[i].Prompt += "\nInvestigate only this question: " + question
+		}
 		if s.Role == "worker" {
 			steps[i].Prompt += handoff
 		}

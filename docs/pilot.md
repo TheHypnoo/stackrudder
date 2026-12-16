@@ -116,8 +116,8 @@ Stop if equivalent limits cannot be enforced.
 | --- | --- | --- | ---: | ---: |
 | trace | Bounded lookup, normal | Worker | 12 | 24 |
 | retry | Bounded fix, normal | Worker | 12 | 24 |
-| batch | Broad change, high: rollback spans balances and IDs | Specialist, worker, reviewer | 16 | 24 |
-| All | | | 40 | 72 |
+| batch | Broad change, high: rollback spans balances and IDs | Worker, reviewer | 14 | 24 |
+| All | | | 38 | 72 |
 
 These are predeclared assumptions, not predictions of model behavior.
 Native and Gentle AI each start with one worker in adaptive mode. Count
@@ -153,14 +153,21 @@ argument arrays and stdin templates, not shell commands. Apply permissions
 independently: the write field describes required access, not enforcement.
 
 Direct plans specify one worker. The `orchestrated` selector now generates
-`adaptive-v2` controls. All clients see the same scope, risk and allowance.
+`adaptive-v3` controls. All clients see the same scope, risk and allowance.
 Native and Gentle AI receive identical prompts and may choose their own
 strategy. StackRudder uses the same Go decision engine as `route`; inspect
 `reasons` and `max_attempts` in the plan. Do not prohibit delegation on one
 arm while explicitly launching helpers on another. Log actual roles, any
 internal children and checks separately. A risk assessment is not a review.
-These are templates: supply the preceding
-output as untrusted evidence before each subsequent step. Do not start the
+The batch fixture has no separate exploration question. The worker can
+inspect the small source tree; high risk still requires review. Helpers use
+the fixed benchmark model, not workflow price preferences.
+
+These are templates. Use `stackrudder pilot handoff < previous-answer.txt`
+on the preceding answer, not the raw transcript. Pass the JSON-encoded
+`evidence` value as untrusted data. Apply the same 4096-byte limit to all
+adaptive arms. This command prints private content; do not commit it.
+Do not start the
 next step if evidence is missing. Require PASS and independent task checks.
 The pilot CLI does not launch these processes, configure a sandbox, pass
 messages or enforce a multi-provider spending cap.
@@ -180,9 +187,10 @@ specialist or reviewer, at most one per role. Do not count the same child
 both inside a parent and as an additional process. If the role layout or
 usage cannot be represented, report the cell separately rather than dropping
 charges. StackRudder captures must match the selected steps. Duplicate keys
-are rejected. Use `fixed-v1` instead of `orchestrated` only for importing
-historical fixed-plan captures. It preserves the old mode label, preventing
-accidental comparison with adaptive-v2.
+are rejected. For historical imports only, replace `orchestrated` with
+`fixed-v1` for the original fixed plan or `adaptive-v2` for the first
+adaptive pilot (three StackRudder steps for batch). Both keep their original
+labels. Regenerate plans in new directories; do not relabel old runs as v3.
 
 The importer counts captured processes separately and sums disjoint
 per-process counters. Missing values propagate. Summed provider durations

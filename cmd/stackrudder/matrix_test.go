@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -41,16 +42,16 @@ func TestMatchedAdvancedMatrix(t *testing.T) {
 				}
 				expectedMode := "direct"
 				if mode == "orchestrated" {
-					expectedMode = "adaptive-v2"
+					expectedMode = "adaptive-v3"
 				}
 				if plan.Controls.Snapshot != snapshot || snapshot == "" || plan.Controls.Provider != provider || plan.Controls.Mode != expectedMode {
 					t.Fatal(plan.Controls)
 				}
 				n := 1
 				if mode == "orchestrated" && client == "stackrudder" {
-					n = 3
+					n = 2
 				}
-				if len(plan.Steps) != n || plan.Steps[0].Argv[0] != provider || n == 3 && (plan.Steps[0].Write || !plan.Steps[1].Write || plan.Steps[2].Write) {
+				if len(plan.Steps) != n || plan.Steps[0].Argv[0] != provider || n == 2 && (!plan.Steps[0].Write || plan.Steps[1].Write) {
 					t.Fatal(plan.Steps)
 				}
 			}
@@ -71,7 +72,6 @@ func TestAdvancedCaptureRequiresEveryStep(t *testing.T) {
 				t.Fatal("missing helpers accepted")
 			}
 			streams["reviewer"] = raw
-			streams["specialist"] = raw
 		}
 		data, _ := json.Marshal(streams)
 		var out, stderr bytes.Buffer
@@ -82,7 +82,7 @@ func TestAdvancedCaptureRequiresEveryStep(t *testing.T) {
 	}
 	data, _ := json.Marshal(trials)
 	var out, stderr bytes.Buffer
-	if run([]string{"compare"}, bytes.NewReader(data), &out, &stderr) != 0 || !bytes.Contains(out.Bytes(), []byte(`"total_tokens":54`)) || !bytes.Contains(out.Bytes(), []byte(`"launches":3`)) {
+	if run([]string{"compare"}, bytes.NewReader(data), &out, &stderr) != 0 || !bytes.Contains(out.Bytes(), []byte(`"total_tokens":36`)) || !bytes.Contains(out.Bytes(), []byte(`"launches":2`)) {
 		t.Fatal(out.String(), stderr.String())
 	}
 }
@@ -91,7 +91,7 @@ func TestForecastCountsProcessesNotCells(t *testing.T) {
 	for _, tc := range []struct {
 		task                                 string
 		cells, direct, orchestrated, ceiling int
-	}{{"trace", 12, 6, 6, 24}, {"retry", 12, 6, 6, 24}, {"batch", 12, 6, 10, 24}, {"all", 36, 18, 22, 72}} {
+	}{{"trace", 12, 6, 6, 24}, {"retry", 12, 6, 6, 24}, {"batch", 12, 6, 8, 24}, {"all", 36, 18, 20, 72}} {
 		var out, stderr bytes.Buffer
 		code := run([]string{"pilot", "forecast", tc.task}, nil, &out, &stderr)
 		var got struct{ Cells, Direct, Orchestrated, Processes, Ceiling int }
@@ -104,7 +104,8 @@ func TestForecastCountsProcessesNotCells(t *testing.T) {
 func TestPlannedCaptureCountDiagnostic(t *testing.T) {
 	for _, tc := range []struct{ mode, input string }{
 		{"direct", `{"worker":"capture","reviewer":"capture"}`},
-		{"orchestrated", `{"worker":"capture","specialist":"capture"}`},
+		{"orchestrated", `{"worker":"capture"}`},
+		{"adaptive-v2", `{"worker":"capture","specialist":"capture"}`},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			var out, stderr bytes.Buffer
@@ -114,5 +115,18 @@ func TestPlannedCaptureCountDiagnostic(t *testing.T) {
 				t.Fatalf("exit %d, stdout %q, stderr %q", code, out.String(), stderr.String())
 			}
 		})
+	}
+}
+
+func TestPilotHandoffBoundsEncodedMessage(t *testing.T) {
+	var out, stderr bytes.Buffer
+	text := "head" + strings.Repeat("<&", 1500) + "tail"
+	code := run([]string{"pilot", "handoff"}, strings.NewReader(text), &out, &stderr)
+	var got struct {
+		Evidence json.RawMessage
+		Clipped  bool
+	}
+	if code != 0 || stderr.Len() != 0 || json.Unmarshal(out.Bytes(), &got) != nil || !got.Clipped || len(got.Evidence) > 4096 || !bytes.Contains(got.Evidence, []byte("head")) || !bytes.Contains(got.Evidence, []byte("tail")) {
+		t.Fatalf("exit %d, bytes %d, clipped %t", code, len(got.Evidence), got.Clipped)
 	}
 }

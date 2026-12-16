@@ -23,7 +23,7 @@ func TestMatchedAdaptiveRouting(t *testing.T) {
 				if client == "native" {
 					reference = p
 				}
-				if p.Controls != reference.Controls || p.MaxAttempts != 3 || p.Controls.Mode != "adaptive-v2" {
+				if p.Controls != reference.Controls || p.MaxAttempts != 3 || p.Controls.Mode != "adaptive-v3" || p.HandoffLimit != 4096 {
 					t.Fatal(p.Controls, p.MaxAttempts)
 				}
 				if client != "stackrudder" {
@@ -34,7 +34,7 @@ func TestMatchedAdaptiveRouting(t *testing.T) {
 					if len(p.Steps) != 1 || p.Steps[0].Role != "worker" || len(p.Reasons) == 0 {
 						t.Fatal(task, p)
 					}
-				} else if len(p.Steps) != 3 || p.Steps[0].Write || p.Steps[2].Write {
+				} else if len(p.Steps) != 2 || !p.Steps[0].Write || p.Steps[1].Role != "reviewer" || p.Steps[1].Write {
 					t.Fatal(p)
 				}
 				for _, s := range p.Steps {

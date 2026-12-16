@@ -21,10 +21,11 @@ type Invocation struct {
 	orchestration.Invocation
 }
 type MatrixPlan struct {
-	Controls    replay.Controls `json:"controls"`
-	MaxAttempts int             `json:"max_attempts"`
-	Reasons     []string        `json:"reasons,omitempty"`
-	Steps       []Invocation    `json:"steps"`
+	HandoffLimit int             `json:"handoff_limit_bytes,omitempty"`
+	Controls     replay.Controls `json:"controls"`
+	MaxAttempts  int             `json:"max_attempts"`
+	Reasons      []string        `json:"reasons,omitempty"`
+	Steps        []Invocation    `json:"steps"`
 }
 
 const adaptiveLimit = 3
@@ -66,7 +67,8 @@ func advanced(task, client, model, effort, provider, mode string) (MatrixPlan, m
 	plan.Controls = r.Controls
 	plan.Controls.Provider, plan.Controls.Mode = provider, mode
 	if mode == "orchestrated" {
-		plan.Controls.Mode = "adaptive-v2"
+		plan.Controls.Mode = "adaptive-v3"
+		plan.HandoffLimit = orchestration.HandoffLimit
 		plan.MaxAttempts = adaptiveLimit
 		if client == "stackrudder" {
 			profile := policy.Profile{Model: model, Effort: effort}
@@ -110,6 +112,8 @@ func CollectAdvanced(task, client, model, effort, provider, mode string, in io.R
 	planMode := mode
 	if mode == "fixed-v1" {
 		planMode = "direct"
+	} else if mode == "adaptive-v2" {
+		planMode = "orchestrated"
 	}
 	plan, _, err := advanced(task, client, model, effort, provider, planMode)
 	if err != nil {
@@ -117,6 +121,13 @@ func CollectAdvanced(task, client, model, effort, provider, mode string, in io.R
 	}
 	if mode == "fixed-v1" {
 		plan.Controls.Mode = "orchestrated"
+	} else if mode == "adaptive-v2" {
+		plan.Controls.Mode = mode
+		mode = "orchestrated"
+		// The v2 batch protocol always included an initial investigation.
+		if task == "batch" && client == "stackrudder" {
+			plan.Steps = []Invocation{{Role: "specialist"}, {Role: "worker"}, {Role: "reviewer"}}
+		}
 	}
 	raw, err := readCaptures(in)
 	if err != nil {

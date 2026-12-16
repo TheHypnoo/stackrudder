@@ -90,3 +90,21 @@ func TestCancellationCannotReturnFinalAnswer(t *testing.T) {
 		})
 	}
 }
+
+func TestAdaptiveHandoffBoundsContextButPreservesAnswer(t *testing.T) {
+	w := policy.Workflow{Request: policy.Request{ID: "one", Kind: "feature", Objective: "add batch", Controls: replay.Controls{Task: "batch", Snapshot: "v1", Model: "main", Effort: "low", Safety: "isolated-workspace", Checks: "run tests"}}, Risk: "high", Reviewer: &policy.Profile{Model: "judge", Effort: "medium"}, Adaptive: &policy.Routing{Complexity: "broad", MaxAttempts: 2}}
+	answer := "changed ledger.go " + strings.Repeat("á", 3000) + " tail-evidence"
+	execute := func(ctx context.Context, s policy.Step) (replay.Measurements, string, error) {
+		if s.Role == "worker" {
+			return replay.Measurements{}, answer, nil
+		}
+		if len(s.Prompt) > 5000 || !strings.Contains(s.Prompt, "changed ledger.go") || !strings.Contains(s.Prompt, "tail-evidence") || !strings.Contains(s.Prompt, "omitted") || strings.Contains(s.Prompt, "�") {
+			t.Errorf("invalid handoff: %d bytes", len(s.Prompt))
+		}
+		return replay.Measurements{}, "PASS", nil
+	}
+	report, err := orchestration.Run(context.Background(), w, &memoryLog{}, execute, nil)
+	if err != nil || report.Answer != answer || len(report.Results) != 2 {
+		t.Fatal(err)
+	}
+}

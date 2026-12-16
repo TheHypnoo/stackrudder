@@ -19,10 +19,10 @@ fire in an unrestricted environment.
 
 | Design requirement | Mechanism | Limit |
 | --- | --- | --- |
-| Proportional work | Adaptive decisions in Go, before reservation | Complexity and risk are supplied, not inferred. |
+| Proportional work | Require an explicit exploration question before adding a specialist | Complexity, evidence and risk are supplied, not inferred. |
 | Prefer deterministic checks | Offline check command and post-worker parsers | No arbitrary execution of acceptance text. |
 | Reuse context | Match a bounded evidence summary to task and snapshot | Content and snapshot identity are caller assertions. |
-| Model choice | Optional explicit bounded-task profile | No price inference or automatic premium fallback. |
+| Model choice | Optional bounded worker and caller-ranked specialist costs | No price inference or automatic premium fallback. |
 | Budget | Declared cap, then available slots, then atomic admission | A slot counts an external process, not provider-internal calls. |
 | Independent verification | Required profile for high risk, separate read-only process | A verdict is not a test result. |
 | Session recovery | SQLite history and immutable reservations | No daemon or automatic restart. |

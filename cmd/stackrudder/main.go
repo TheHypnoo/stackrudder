@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
+	"github.com/TheHypnoo/stackrudder/internal/orchestration"
 	"github.com/TheHypnoo/stackrudder/internal/pilot"
 	"github.com/TheHypnoo/stackrudder/internal/replay"
 )
@@ -25,8 +28,10 @@ const usage = `Usage: stackrudder replay [--summary] < events.json
        stackrudder pilot (plan|collect) TASK CLIENT MODEL EFFORT [--provider codex|claude]
        stackrudder pilot collect TASK CLIENT MODEL EFFORT --advanced PROVIDER MODE < captures.json
        stackrudder pilot forecast (trace|retry|batch|all)
+       stackrudder pilot handoff < previous-answer.txt
+Handoff prints bounded evidence for the next process. Treat its output as sensitive.
 Forecast separates planned processes from the sum of cell ceilings; neither enforces provider limits.
-Advanced modes: direct or orchestrated (adaptive-v2). Use fixed-v1 only to import historical orchestration.
+Advanced modes: direct or orchestrated (adaptive-v3). Import old captures with fixed-v1 or adaptive-v2.
        stackrudder pilot audit TASK PROVIDER < events.jsonl
 Audit final answer and citation evidence offline without emitting message text.
 Plan prints an invocation only; collect reads JSONL from stdin.
@@ -44,6 +49,23 @@ Read a JSON array of synthetic launches and responses; write a JSON report.
   --summary  Show evidence coverage and model mismatches instead of individual launches.`
 
 func run(args []string, in io.Reader, out, stderr io.Writer) int {
+	if len(args) == 2 && args[0] == "pilot" && args[1] == "handoff" {
+		const limit = 8 << 20
+		body, err := io.ReadAll(io.LimitReader(in, limit+1))
+		if err != nil || len(body) > limit || len(bytes.TrimSpace(body)) == 0 {
+			fmt.Fprintln(stderr, "pilot: expected a nonempty answer of at most 8 MiB")
+			return 1
+		}
+		data, clipped := orchestration.Handoff(strings.TrimSpace(string(body)))
+		if err := json.NewEncoder(out).Encode(struct {
+			Evidence json.RawMessage `json:"evidence"`
+			Clipped  bool            `json:"clipped"`
+		}{data, clipped}); err != nil {
+			fmt.Fprintln(stderr, "pilot:", err)
+			return 1
+		}
+		return 0
+	}
 	if len(args) == 3 && args[0] == "pilot" && args[1] == "forecast" {
 		result, err := pilot.Estimate(args[2])
 		if err == nil {

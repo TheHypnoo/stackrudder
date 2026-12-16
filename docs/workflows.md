@@ -29,9 +29,37 @@ the engine does not infer a risk level or model price from free text.
    `snapshot` and a summary of at most 4096 bytes. A nonblank summary with
    matching task and snapshot is passed as untrusted data only to the worker.
    The caller must attest the snapshot. No automatic cross-session lookup.
-4. A specialist runs only for broad work without matching evidence, when
-   configured and affordable after required steps. Normal-risk work does not
-   start a reviewer. Verification checks are never dropped to meet a budget.
+4. Broad scope alone no longer starts a specialist. Supply a concrete
+   `adaptive.exploration_question` when a separate investigation is needed.
+   The worker investigates directly otherwise. Matching evidence, a bounded
+   task or insufficient spare capacity still skips the specialist.
+5. To choose among specialist profiles, set `adaptive.specialist_options`.
+   When needed, the lowest positive integer `cost` wins (first on a tie).
+   Costs are your relative estimates for that step, not inferred prices.
+   A nonempty list replaces the single specialist profile. It never replaces
+   the worker or high-risk reviewer. Normal-risk work does not start a
+   reviewer. Verification checks are never dropped to meet a budget.
+
+Example adaptive block (placeholder models):
+
+```json
+{
+  "complexity": "broad",
+  "max_attempts": 3,
+  "exploration_question": "Which callers depend on retry behavior across modules?",
+  "specialist_options": [
+    {"model":"scout-a","effort":"medium","cost":5},
+    {"model":"scout-b","effort":"low","cost":2}
+  ]
+}
+```
+
+In adaptive runs only, the previous step's JSON-encoded message is capped
+at 4096 bytes. Oversized messages keep the start and end with an explicit
+omission marker. Check primary sources rather than assuming omitted text
+is evidence. The report and history include `handoff_bytes` when applicable
+and `handoff_clipped: true` for shortened messages. The worker's full answer
+still reaches the caller on success. This is not a token or total prompt cap.
 
 The offline preview knows only the declared ceiling. Before live dispatch
 the CLI caps it at the remaining SQLite capacity. The atomic reservation
