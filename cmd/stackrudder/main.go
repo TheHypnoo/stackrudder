@@ -31,8 +31,9 @@ const usage = `Usage: stackrudder replay [--summary] < events.json
        stackrudder pilot handoff < previous-answer.txt
 Handoff prints bounded evidence for the next process. Treat its output as sensitive.
 Forecast separates planned processes from the sum of cell ceilings; neither enforces provider limits.
-Advanced modes: direct or orchestrated (adaptive-v3). Import old captures with fixed-v1 or adaptive-v2.
-       stackrudder pilot audit TASK PROVIDER < events.jsonl
+Advanced modes: direct or orchestrated (adaptive-v4). Historical imports: fixed-v1, adaptive-v2, adaptive-v3.
+       stackrudder pilot audit (TASK|reviewer) PROVIDER < events.jsonl
+Reviewer audit reports a verdict category and reason, not the explanation text.
 Audit final answer and citation evidence offline without emitting message text.
 Plan prints an invocation only; collect reads JSONL from stdin.
        stackrudder observe < events.jsonl

@@ -47,3 +47,18 @@ func TestLookupPlanRequiresInspection(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewAuditSanitizesBothProviders(t *testing.T) {
+	for provider, raw := range map[string]string{
+		"codex": `{"type":"turn.started"}
+{"type":"item.completed","item":{"type":"agent_message","text":"INSUFFICIENT tests: sensitive-marker"}}
+{"type":"turn.completed"}`,
+		"claude": `{"type":"result","subtype":"success","is_error":false,"result":"INSUFFICIENT tests: sensitive-marker"}`,
+	} {
+		var out, stderr bytes.Buffer
+		code := run([]string{"pilot", "audit", "reviewer", provider}, strings.NewReader(raw), &out, &stderr)
+		if code != 0 || stderr.Len() != 0 || strings.Contains(out.String(), "sensitive-marker") || !strings.Contains(out.String(), `"review":{"kind":"insufficient_evidence","reason":"tests"}`) {
+			t.Fatal(code, out.String(), stderr.String())
+		}
+	}
+}

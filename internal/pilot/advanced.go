@@ -67,7 +67,7 @@ func advanced(task, client, model, effort, provider, mode string) (MatrixPlan, m
 	plan.Controls = r.Controls
 	plan.Controls.Provider, plan.Controls.Mode = provider, mode
 	if mode == "orchestrated" {
-		plan.Controls.Mode = "adaptive-v3"
+		plan.Controls.Mode = "adaptive-v4"
 		plan.HandoffLimit = orchestration.HandoffLimit
 		plan.MaxAttempts = adaptiveLimit
 		if client == "stackrudder" {
@@ -112,7 +112,7 @@ func CollectAdvanced(task, client, model, effort, provider, mode string, in io.R
 	planMode := mode
 	if mode == "fixed-v1" {
 		planMode = "direct"
-	} else if mode == "adaptive-v2" {
+	} else if mode == "adaptive-v2" || mode == "adaptive-v3" {
 		planMode = "orchestrated"
 	}
 	plan, _, err := advanced(task, client, model, effort, provider, planMode)
@@ -121,11 +121,11 @@ func CollectAdvanced(task, client, model, effort, provider, mode string, in io.R
 	}
 	if mode == "fixed-v1" {
 		plan.Controls.Mode = "orchestrated"
-	} else if mode == "adaptive-v2" {
+	} else if mode == "adaptive-v2" || mode == "adaptive-v3" {
 		plan.Controls.Mode = mode
 		mode = "orchestrated"
 		// The v2 batch protocol always included an initial investigation.
-		if task == "batch" && client == "stackrudder" {
+		if plan.Controls.Mode == "adaptive-v2" && task == "batch" && client == "stackrudder" {
 			plan.Steps = []Invocation{{Role: "specialist"}, {Role: "worker"}, {Role: "reviewer"}}
 		}
 	}

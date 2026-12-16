@@ -9,11 +9,13 @@ import (
 
 	"github.com/TheHypnoo/stackrudder/internal/adapters/claude"
 	"github.com/TheHypnoo/stackrudder/internal/adapters/codex"
+	"github.com/TheHypnoo/stackrudder/internal/policy"
 	"github.com/TheHypnoo/stackrudder/internal/replay"
 )
 
 // Evidence describes the final response, not whether its reasoning is correct.
 type Evidence struct {
+	Review       *policy.Verdict     `json:"review,omitempty"`
 	Answer       bool                `json:"answer_present"`
 	Citations    *bool               `json:"citations_present,omitempty"`
 	Measurements replay.Measurements `json:"measurements"`
@@ -41,6 +43,10 @@ func Audit(task, provider string, in io.Reader) (Evidence, error) {
 	result.Answer = strings.TrimSpace(text) != ""
 	var cited bool
 	switch task {
+	case "reviewer":
+		v := policy.Diagnose(text)
+		result.Review = &v
+		return result, nil
 	case "lookup":
 		cited = cites(text, "queue.go", "Ready", source)
 	case "trace":

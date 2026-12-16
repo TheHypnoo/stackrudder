@@ -37,7 +37,7 @@ the engine does not infer a risk level or model price from free text.
    When needed, the lowest positive integer `cost` wins (first on a tie).
    Costs are your relative estimates for that step, not inferred prices.
    A nonempty list replaces the single specialist profile. It never replaces
-   the worker or high-risk reviewer. Normal-risk work does not start a
+   the worker or reviewer. Normal-risk work does not start a
    reviewer. Verification checks are never dropped to meet a budget.
 
 Example adaptive block (placeholder models):
@@ -65,6 +65,27 @@ The offline preview knows only the declared ceiling. Before live dispatch
 the CLI caps it at the remaining SQLite capacity. The atomic reservation
 is authoritative; losing a race fails without launching or retrying.
 
+## Reviewer cost policy
+
+High-risk work still requires an explicit read-only reviewer. To opt in to
+price selection, list only authorized alternatives in `adaptive.reviewer_options`,
+including exactly one price for the original reviewer. For example, with
+`reviewer` set to model `judge`, effort `high`, add this to the adaptive object:
+
+```json
+{"reviewer_options":[
+  {"model":"judge","effort":"high","cost":6},
+  {"model":"economy","effort":"high","cost":2}
+]}
+```
+
+Prices must be positive integers in the same relative units. Duplicate
+profiles are rejected. Only a strictly cheaper profile with at least the
+original effort is eligible. Ties favor the original, then list order.
+The effort label does not guarantee equivalent model quality. Only include
+profiles you have qualified. The route reports `lower_declared_review_cost`
+when it switches. No choice changes the number of required reviews.
+
 ## Explicit workflows
 
 Omit `adaptive` to request every named step as before.
@@ -88,6 +109,24 @@ its model and effort. No fallback or automatic upgrade is allowed.
 Helpers receive the objective and acceptance checks. The reviewer also
 receives the worker's answer. Treat all agent content as untrusted. A
 review verdict is not a deterministic acceptance test or proof of quality.
+
+### Review diagnostics
+
+Only exact `PASS` after trimming outer whitespace approves a result. A negative
+reply must be one line with a code, a colon, a space and supporting text:
+
+| Reply | Recorded kind | Allowed codes |
+| --- | --- | --- |
+| `DEFECT regression: duplicate debit consumed funds` | `defect` | test_failure, regression, scope, behavior |
+| `INSUFFICIENT tests: no test evidence available` | `insufficient_evidence` | tests, context, access |
+| `FAIL` | `unexplained` | none |
+| Empty answer | `insufficient_evidence` | empty |
+| Other text, including prose plus PASS | `invalid_format` | none |
+
+These are reviewer reports, not independently proven facts. A rejection
+returns a nonzero exit and no answer on stdout. The diagnostic and SQLite
+step history include only the category and reason code, never the explanation.
+A provider failure is still a failed step, not a review verdict.
 The CLI never executes the free-text checks string. To require deterministic
 validation before review, add a top-level field such as:
 

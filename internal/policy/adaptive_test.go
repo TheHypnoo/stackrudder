@@ -105,3 +105,30 @@ func TestOnlyOptionalSpecialistUsesLowestDeclaredCost(t *testing.T) {
 		t.Fatal("unpriced candidate accepted")
 	}
 }
+
+func TestReviewerPriceNeverWeakensMinimumEffort(t *testing.T) {
+	w := adaptive()
+	w.Risk = "high"
+	w.Adaptive.MaxAttempts = 2
+	w.Adaptive.ReviewerOptions = []policy.PricedProfile{
+		{Profile: policy.Profile{Model: "low-effort", Effort: "low"}, Cost: 1},
+		{Profile: policy.Profile{Model: "economy", Effort: "high"}, Cost: 2},
+		{Profile: *w.Reviewer, Cost: 6},
+	}
+	steps, err := policy.Route(w)
+	if err != nil || len(steps) != 2 || steps[1].Model != "economy" || steps[1].Write || steps[0].Model != "default" {
+		t.Fatal(steps, err)
+	}
+	w.Adaptive.ReviewerOptions[1].Cost = 6
+	if d, err := policy.Route(w); err != nil || d[1].Model != "judge" {
+		t.Fatal(d, err)
+	}
+	w.Adaptive.ReviewerOptions = w.Adaptive.ReviewerOptions[:2]
+	if _, err := policy.Route(w); err == nil {
+		t.Fatal("missing reviewer price accepted")
+	}
+	w.Reviewer = nil
+	if _, err := policy.Route(w); err == nil {
+		t.Fatal("implicit mandatory reviewer")
+	}
+}

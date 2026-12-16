@@ -5,8 +5,7 @@ import (
 	"path/filepath"
 )
 
-// Workflow names every permitted model. A helper is never selected by price
-// or inferred from a missing worker profile.
+// Workflow names the profiles available to the route. Prices are caller estimates.
 type Workflow struct {
 	Adaptive *Routing `json:"adaptive,omitempty"`
 	Request
@@ -69,7 +68,7 @@ func expand(w Workflow) ([]Step, error) {
 		prompt := fmt.Sprintf("Read only. Do not edit, delegate, install or publish. %s\nObjective: %s", instruction, w.Objective)
 		if role == "reviewer" {
 			prompt += "\nWorker requirements: " + w.Controls.Checks +
-				"\nEvaluate these requirements, do not repeat the worker's answer. Missing evidence means FAIL. Reply with exactly one word: PASS or FAIL."
+				"\n" + ReviewInstructions
 		} else {
 			prompt += "\nAcceptance checks: " + w.Controls.Checks
 		}
@@ -83,7 +82,7 @@ func expand(w Workflow) ([]Step, error) {
 	}
 	steps = append(steps, Step{Role: "worker", Profile: Profile{Model: p.Model, Effort: p.Effort}, Write: w.Kind != "lookup", Prompt: p.Prompt})
 	if w.Reviewer != nil {
-		if err := helper("reviewer", *w.Reviewer, "Independently verify the worker's result against the workspace."); err != nil {
+		if err := helper("reviewer", *w.Reviewer, "Review the result; do not repeat the worker's answer."); err != nil {
 			return nil, err
 		}
 	}

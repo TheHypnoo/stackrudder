@@ -11,6 +11,7 @@ import (
 type Routing struct {
 	ExplorationQuestion string          `json:"exploration_question,omitempty"`
 	SpecialistOptions   []PricedProfile `json:"specialist_options,omitempty"`
+	ReviewerOptions     []PricedProfile `json:"reviewer_options,omitempty"`
 	Complexity          string          `json:"complexity"`
 	MaxAttempts         int             `json:"max_attempts"`
 	BoundedWorker       *Profile        `json:"bounded_worker,omitempty"`
@@ -59,6 +60,16 @@ func Decide(w Workflow) (Decision, error) {
 	if w.Risk == "high" {
 		required++
 		reasons = append(reasons, "review_required")
+		if len(a.ReviewerOptions) > 0 {
+			reviewer, err := chooseReviewer(w)
+			if err != nil {
+				return Decision{}, err
+			}
+			if reviewer != *w.Reviewer {
+				w.Reviewer = &reviewer
+				reasons = append(reasons, "lower_declared_review_cost")
+			}
+		}
 	} else {
 		w.Reviewer = nil
 		reasons = append(reasons, "normal_risk")
@@ -130,4 +141,35 @@ func Decide(w Workflow) (Decision, error) {
 		}
 	}
 	return Decision{Steps: steps, Reasons: reasons}, nil
+}
+
+// Require a comparable quote for the original reviewer. A tie is not
+// a reason to switch, nor is a cheaper profile below the effort floor.
+func chooseReviewer(w Workflow) (Profile, error) {
+	if w.Reviewer == nil {
+		return Profile{}, fmt.Errorf("high risk requires an explicit reviewer")
+	}
+	effort := map[string]int{"low": 1, "medium": 2, "high": 3}
+	prices := make(map[Profile]uint32)
+	for _, option := range w.Adaptive.ReviewerOptions {
+		req := w.Request
+		req.Controls.Model, req.Controls.Effort = option.Model, option.Effort
+		if _, err := Resolve(req); err != nil {
+			return Profile{}, fmt.Errorf("reviewer option: %w", err)
+		}
+		if option.Cost == 0 || prices[option.Profile] != 0 {
+			return Profile{}, fmt.Errorf("expected a single positive cost per reviewer profile")
+		}
+		prices[option.Profile] = option.Cost
+	}
+	best := *w.Reviewer
+	if prices[best] == 0 {
+		return Profile{}, fmt.Errorf("reviewer options must include the original reviewer")
+	}
+	for _, option := range w.Adaptive.ReviewerOptions {
+		if effort[option.Effort] >= effort[w.Reviewer.Effort] && option.Cost < prices[best] {
+			best = option.Profile
+		}
+	}
+	return best, nil
 }

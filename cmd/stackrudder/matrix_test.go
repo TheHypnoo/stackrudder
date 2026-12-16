@@ -42,7 +42,7 @@ func TestMatchedAdvancedMatrix(t *testing.T) {
 				}
 				expectedMode := "direct"
 				if mode == "orchestrated" {
-					expectedMode = "adaptive-v3"
+					expectedMode = "adaptive-v4"
 				}
 				if plan.Controls.Snapshot != snapshot || snapshot == "" || plan.Controls.Provider != provider || plan.Controls.Mode != expectedMode {
 					t.Fatal(plan.Controls)

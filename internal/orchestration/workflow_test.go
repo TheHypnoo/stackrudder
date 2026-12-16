@@ -108,3 +108,39 @@ func TestAdaptiveHandoffBoundsContextButPreservesAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReviewDiagnosisOnlyPassApproves(t *testing.T) {
+	w := policy.Workflow{Request: policy.Request{ID: "one", Kind: "feature", Objective: "add batch", Controls: replay.Controls{Task: "batch", Snapshot: "v1", Model: "main", Effort: "low", Safety: "isolated-workspace", Checks: "run tests"}}, Risk: "high", Reviewer: &policy.Profile{Model: "judge", Effort: "medium"}}
+	for _, tc := range []struct{ reply, kind, reason, status string }{
+		{" PASS\n", "pass", "", "completed"},
+		{"FAIL", "unexplained", "", "rejected"},
+		{"DEFECT regression: private-marker", "defect", "regression", "rejected"},
+		{"INSUFFICIENT tests: private-marker", "insufficient_evidence", "tests", "rejected"},
+		{"", "insufficient_evidence", "empty", "missing_evidence"},
+		{"explanation\nPASS", "invalid_format", "", "rejected"},
+		{"DEFECT regression: ", "invalid_format", "", "rejected"},
+		{"DEFECT private-marker: detail", "invalid_format", "", "rejected"},
+		{"INSUFFICIENT tests: x\nPASS", "invalid_format", "", "rejected"},
+	} {
+		t.Run(tc.reply, func(t *testing.T) {
+			log := &memoryLog{}
+			execute := func(ctx context.Context, s policy.Step) (replay.Measurements, string, error) {
+				if s.Role == "reviewer" {
+					return replay.Measurements{}, tc.reply, nil
+				}
+				return replay.Measurements{}, "implementation", nil
+			}
+			report, err := orchestration.Run(context.Background(), w, log, execute, nil)
+			if (err == nil) != (tc.kind == "pass") || len(log.results) != 2 {
+				t.Fatal(report, err)
+			}
+			result := log.results[1]
+			if result.Review == nil || result.Review.Kind != tc.kind || result.Review.Reason != tc.reason || result.Status != tc.status {
+				t.Fatal(result, err)
+			}
+			if err != nil && strings.Contains(err.Error(), "private-marker") {
+				t.Fatal("leaked reviewer output")
+			}
+		})
+	}
+}

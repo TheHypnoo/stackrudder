@@ -27,11 +27,12 @@ func TestWorkflowCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", base)
+	t.Setenv("TEST_REVIEW_REPLY", "PASS")
 	script := `#!/bin/sh
 echo "$@" >> calls
 prompt=$(/bin/cat)
 case "$prompt" in
- *"Independently verify"*) msg=PASS ;;
+ *"Independently verify"*) msg="$TEST_REVIEW_REPLY" ;;
  *"Investigate the relevant"*) msg=private-evidence ;;
  *"private-evidence"*) msg=private-answer ;;
  *) exit 5 ;;
@@ -76,6 +77,19 @@ echo '{"type":"turn.completed","usage":{"input_tokens":5,"cached_input_tokens":1
 	if strings.Count(string(calls), "--sandbox=read-only") != 2 || strings.Count(string(calls), "--sandbox=workspace-write") != 1 {
 		t.Fatal(string(calls))
 	}
+	t.Setenv("TEST_REVIEW_REPLY", "INSUFFICIENT tests: sensitive-test-output")
+	db := state + "-review"
+	call(0, "session", "init-db", db, "3")
+	var stdout, diagnostic bytes.Buffer
+	code := run([]string{"workflow", "--live-write", db, work}, bytes.NewReader(data), &stdout, &diagnostic)
+	if code != 1 || stdout.Len() != 0 || diagnostic.String() != "workflow: reviewer: rejected: insufficient_evidence: tests\n" {
+		t.Fatalf("exit %d, stdout=%q diagnostic=%q", code, stdout.String(), diagnostic.String())
+	}
+	historyJSON := call(0, "session", "history", db)
+	if bytes.Contains(historyJSON, []byte("sensitive-test-output")) || !bytes.Contains(historyJSON, []byte(`"review":{"kind":"insufficient_evidence","reason":"tests"}`)) {
+		t.Fatal("expected only the normalized verdict in history")
+	}
+	t.Setenv("TEST_REVIEW_REPLY", "PASS")
 	data = bytes.Replace(data, []byte(`"risk":`), []byte(`"verify":[{"kind":"go_syntax","path":"result.go"},{"kind":"json_valid","path":"result.json"}],"risk":`), 1)
 	if err := os.WriteFile(work+"/result.go", []byte("package result"), 0600); err != nil {
 		t.Fatal(err)

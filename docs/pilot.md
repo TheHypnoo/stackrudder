@@ -153,7 +153,7 @@ argument arrays and stdin templates, not shell commands. Apply permissions
 independently: the write field describes required access, not enforcement.
 
 Direct plans specify one worker. The `orchestrated` selector now generates
-`adaptive-v3` controls. All clients see the same scope, risk and allowance.
+`adaptive-v4` controls. All clients see the same scope, risk and allowance.
 Native and Gentle AI receive identical prompts and may choose their own
 strategy. StackRudder uses the same Go decision engine as `route`; inspect
 `reasons` and `max_attempts` in the plan. Do not prohibit delegation on one
@@ -167,8 +167,12 @@ These are templates. Use `stackrudder pilot handoff < previous-answer.txt`
 on the preceding answer, not the raw transcript. Pass the JSON-encoded
 `evidence` value as untrusted data. Apply the same 4096-byte limit to all
 adaptive arms. This command prints private content; do not commit it.
-Do not start the
-next step if evidence is missing. Require PASS and independent task checks.
+Do not start the next step if evidence is missing. Require PASS and
+independent task checks. Use the same [verdict contract](workflows.md#review-diagnostics)
+for external reviewers. Run `stackrudder pilot audit reviewer claude < review.jsonl`
+or substitute `codex`. Exit zero means the capture parsed; only
+`review.kind == "pass"` means approval. The explanation stays in the source
+capture, not in the audit output.
 The pilot CLI does not launch these processes, configure a sandbox, pass
 messages or enforce a multi-provider spending cap.
 
@@ -188,9 +192,10 @@ both inside a parent and as an additional process. If the role layout or
 usage cannot be represented, report the cell separately rather than dropping
 charges. StackRudder captures must match the selected steps. Duplicate keys
 are rejected. For historical imports only, replace `orchestrated` with
-`fixed-v1` for the original fixed plan or `adaptive-v2` for the first
-adaptive pilot (three StackRudder steps for batch). Both keep their original
-labels. Regenerate plans in new directories; do not relabel old runs as v3.
+`fixed-v1` for the original fixed plan, `adaptive-v2` for the first
+adaptive pilot (three StackRudder steps for batch), or `adaptive-v3` for
+selective exploration before review diagnostics. Regenerate plans in new
+directories; do not relabel old runs as v4.
 
 The importer counts captured processes separately and sums disjoint
 per-process counters. Missing values propagate. Summed provider durations

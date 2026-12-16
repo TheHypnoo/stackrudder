@@ -43,7 +43,7 @@ func TestReviewSeparatesWorkerCitationsFromVerdict(t *testing.T) {
 		t.Fatal(steps)
 	}
 	p := steps[1].Prompt
-	if !strings.Contains(p, "Worker requirements: "+w.Controls.Checks) || !strings.HasSuffix(p, "Reply with exactly one word: PASS or FAIL.") {
+	if !strings.Contains(p, "Worker requirements: "+w.Controls.Checks) || !strings.Contains(p, "exactly PASS") || !strings.Contains(p, "INSUFFICIENT") || !strings.Contains(p, "DEFECT") {
 		t.Fatal(p)
 	}
 }

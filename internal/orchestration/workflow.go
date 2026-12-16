@@ -12,6 +12,7 @@ import (
 )
 
 type Result struct {
+	Review         *policy.Verdict     `json:"review,omitempty"`
 	HandoffBytes   int                 `json:"handoff_bytes,omitempty"`
 	HandoffClipped bool                `json:"handoff_clipped,omitempty"`
 	ChecksPassed   *bool               `json:"checks_passed,omitempty"`
@@ -106,12 +107,16 @@ func Run(ctx context.Context, w policy.Workflow, log Ledger, execute ExecuteStep
 		r := Result{Role: s.Role, Status: "completed", Requested: s.Model, Effort: s.Effort, Measurements: m}
 		r.HandoffBytes, r.HandoffClipped = handoffBytes, clipped
 		evidence = strings.TrimSpace(message)
+		if s.Role == "reviewer" && err == nil {
+			verdict := policy.Diagnose(evidence)
+			r.Review = &verdict
+		}
 		switch {
 		case err != nil:
 			r.Status = "failed"
 		case evidence == "":
 			r.Status = "missing_evidence"
-		case s.Role == "reviewer" && evidence != "PASS":
+		case r.Review != nil && r.Review.Kind != "pass":
 			r.Status = "rejected"
 		case s.Role == "worker":
 			if len(w.Verify) > 0 {
@@ -139,6 +144,13 @@ func Run(ctx context.Context, w policy.Workflow, log Ledger, execute ExecuteStep
 			return report, fmt.Errorf("%s: %w", s.Role, err)
 		}
 		if r.Status != "completed" {
+			if r.Review != nil {
+				reason := r.Review.Kind
+				if r.Review.Reason != "" {
+					reason += ": " + r.Review.Reason
+				}
+				return report, fmt.Errorf("%s: %s: %s", s.Role, r.Status, reason)
+			}
 			return report, fmt.Errorf("%s: %s", s.Role, r.Status)
 		}
 	}
