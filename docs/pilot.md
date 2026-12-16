@@ -104,11 +104,24 @@ independent tests and a change inventory.
 
 ### Prepare the advanced tasks
 
-Run `stackrudder pilot forecast trace` before requesting a budget. A single
-task covers 12 cells across both providers and modes but needs 16 planned
-processes: six direct and ten orchestrated. `pilot forecast all` counts all
-three tasks. These numbers exclude provider-internal agents and retries,
-so they are not hard limits. Preflight every configuration before launch.
+Run `stackrudder pilot forecast trace` before requesting a budget. Separate
+`cells` (task/client/provider/mode combinations), `processes` (known planned
+steps) and `ceiling` (sum of per-cell allowances). Per task, the six direct
+cells can use one process each and the six adaptive cells up to three each.
+Unused allowances do not transfer. These are not token limits or permission
+to launch. Count native delegations and retries against the same budget.
+Stop if equivalent limits cannot be enforced.
+
+| Task | Declared scope and risk | StackRudder adaptive steps | Planned across both modes and providers | Sum of ceilings |
+| --- | --- | --- | ---: | ---: |
+| trace | Bounded lookup, normal | Worker | 12 | 24 |
+| retry | Bounded fix, normal | Worker | 12 | 24 |
+| batch | Broad change, high: rollback spans balances and IDs | Specialist, worker, reviewer | 16 | 24 |
+| All | | | 40 | 72 |
+
+These are predeclared assumptions, not predictions of model behavior.
+Native and Gentle AI each start with one worker in adaptive mode. Count
+their actual extra processes, rather than assuming no delegation.
 
 Generate fresh plans after a prompt change. Do not mix earlier matrices
 and new plans. Keep the same execution restrictions across arms. Explicitly
@@ -139,10 +152,14 @@ Each cell contains `plan.json` outside its work directory. Its steps contain
 argument arrays and stdin templates, not shell commands. Apply permissions
 independently: the write field describes required access, not enforcement.
 
-Direct plans specify one worker. In orchestrated mode native and Gentle AI
-receive the same objective and may use their own orchestration within an
-explicit budget. StackRudder plans a read-only investigation, the worker and
-an independent read-only review. These are templates: supply the preceding
+Direct plans specify one worker. The `orchestrated` selector now generates
+`adaptive-v2` controls. All clients see the same scope, risk and allowance.
+Native and Gentle AI receive identical prompts and may choose their own
+strategy. StackRudder uses the same Go decision engine as `route`; inspect
+`reasons` and `max_attempts` in the plan. Do not prohibit delegation on one
+arm while explicitly launching helpers on another. Log actual roles, any
+internal children and checks separately. A risk assessment is not a review.
+These are templates: supply the preceding
 output as untrusted evidence before each subsequent step. Do not start the
 next step if evidence is missing. Require PASS and independent task checks.
 The pilot CLI does not launch these processes, configure a sandbox, pass
@@ -158,7 +175,16 @@ not supply this evidence, mark the trial incomplete outside the comparison.
 stackrudder pilot collect batch stackrudder MODEL low --advanced claude orchestrated < captures.json
 ```
 
-The importer counts planned processes separately and sums disjoint
+For external adaptive clients include the worker and any separately billed
+specialist or reviewer, at most one per role. Do not count the same child
+both inside a parent and as an additional process. If the role layout or
+usage cannot be represented, report the cell separately rather than dropping
+charges. StackRudder captures must match the selected steps. Duplicate keys
+are rejected. Use `fixed-v1` instead of `orchestrated` only for importing
+historical fixed-plan captures. It preserves the old mode label, preventing
+accidental comparison with adaptive-v2.
+
+The importer counts captured processes separately and sums disjoint
 per-process counters. Missing values propagate. Summed provider durations
 are not end-to-end wall time. Check acceptance and review verdicts separately;
 the importer does not certify these. No cross-mode or cross-provider triad

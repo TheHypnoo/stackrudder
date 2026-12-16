@@ -39,7 +39,11 @@ func TestMatchedAdvancedMatrix(t *testing.T) {
 				if snapshot == "" {
 					snapshot = plan.Controls.Snapshot
 				}
-				if plan.Controls.Snapshot != snapshot || snapshot == "" || plan.Controls.Provider != provider || plan.Controls.Mode != mode {
+				expectedMode := "direct"
+				if mode == "orchestrated" {
+					expectedMode = "adaptive-v2"
+				}
+				if plan.Controls.Snapshot != snapshot || snapshot == "" || plan.Controls.Provider != provider || plan.Controls.Mode != expectedMode {
 					t.Fatal(plan.Controls)
 				}
 				n := 1
@@ -85,13 +89,13 @@ func TestAdvancedCaptureRequiresEveryStep(t *testing.T) {
 
 func TestForecastCountsProcessesNotCells(t *testing.T) {
 	for _, tc := range []struct {
-		task                        string
-		cells, direct, orchestrated int
-	}{{"trace", 12, 6, 10}, {"all", 36, 18, 30}} {
+		task                                 string
+		cells, direct, orchestrated, ceiling int
+	}{{"trace", 12, 6, 6, 24}, {"retry", 12, 6, 6, 24}, {"batch", 12, 6, 10, 24}, {"all", 36, 18, 22, 72}} {
 		var out, stderr bytes.Buffer
 		code := run([]string{"pilot", "forecast", tc.task}, nil, &out, &stderr)
-		var got struct{ Cells, Direct, Orchestrated, Processes int }
-		if code != 0 || stderr.Len() != 0 || json.Unmarshal(out.Bytes(), &got) != nil || got.Cells != tc.cells || got.Direct != tc.direct || got.Orchestrated != tc.orchestrated || got.Processes != tc.direct+tc.orchestrated {
+		var got struct{ Cells, Direct, Orchestrated, Processes, Ceiling int }
+		if code != 0 || stderr.Len() != 0 || json.Unmarshal(out.Bytes(), &got) != nil || got.Cells != tc.cells || got.Direct != tc.direct || got.Orchestrated != tc.orchestrated || got.Processes != tc.direct+tc.orchestrated || got.Ceiling != tc.ceiling {
 			t.Fatal(code, out.String(), stderr.String())
 		}
 	}

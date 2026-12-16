@@ -21,9 +21,13 @@ type Invocation struct {
 	orchestration.Invocation
 }
 type MatrixPlan struct {
-	Controls replay.Controls `json:"controls"`
-	Steps    []Invocation    `json:"steps"`
+	Controls    replay.Controls `json:"controls"`
+	MaxAttempts int             `json:"max_attempts"`
+	Reasons     []string        `json:"reasons,omitempty"`
+	Steps       []Invocation    `json:"steps"`
 }
+
+const adaptiveLimit = 3
 
 func advanced(task, client, model, effort, provider, mode string) (MatrixPlan, map[string]string, error) {
 	var plan MatrixPlan
@@ -31,6 +35,7 @@ func advanced(task, client, model, effort, provider, mode string) (MatrixPlan, m
 		return plan, nil, fmt.Errorf("expected codex|claude and direct|orchestrated")
 	}
 	r := policy.Request{ID: task + "-" + client, Controls: replay.Controls{Task: task, Model: model, Effort: effort, Safety: "isolated-workspace", Checks: "Keep tests and module unchanged. Run all Go tests; preserve existing behavior."}}
+	complexity, risk := "bounded", "normal"
 	src, tests := ledger, ledgerTests
 	switch task {
 	case "trace":
@@ -44,6 +49,9 @@ func advanced(task, client, model, effort, provider, mode string) (MatrixPlan, m
 		src = strings.Replace(src, "if !canDebit", "l.seen[id] = true\n\tif !canDebit", 1)
 		tests += retryTests
 	case "batch":
+		// Planning assumption: validating a multi-item transaction spans
+		// balance, duplicate tracking and rollback, unlike a single retry.
+		complexity, risk = "broad", "high"
 		r.Kind = "feature"
 		r.Objective = "Add ApplyBatch([]Debit) bool. Apply in order with the same validation and deduplication as Apply. Roll back both balance and IDs if any new debit fails. Empty batches succeed."
 		tests += batchTests
@@ -54,23 +62,33 @@ func advanced(task, client, model, effort, provider, mode string) (MatrixPlan, m
 	snapshot, _ := json.Marshal(files)
 	r.Controls.Snapshot = fmt.Sprintf("sha256:%x", sha256.Sum256(snapshot))
 	w := policy.Workflow{Request: r}
-	if mode == "orchestrated" && client == "stackrudder" {
-		profile := policy.Profile{Model: model, Effort: effort}
-		w.Specialist, w.Reviewer = &profile, &profile
+	plan.MaxAttempts = 1
+	plan.Controls = r.Controls
+	plan.Controls.Provider, plan.Controls.Mode = provider, mode
+	if mode == "orchestrated" {
+		plan.Controls.Mode = "adaptive-v2"
+		plan.MaxAttempts = adaptiveLimit
+		if client == "stackrudder" {
+			profile := policy.Profile{Model: model, Effort: effort}
+			w.Adaptive = &policy.Routing{Complexity: complexity, MaxAttempts: plan.MaxAttempts}
+			w.Risk, w.Specialist, w.Reviewer = risk, &profile, &profile
+		}
 	}
-	steps, err := policy.Route(w)
+	decision, err := policy.Decide(w)
 	if err != nil {
 		return plan, nil, err
 	}
-	plan.Controls = r.Controls
-	plan.Controls.Provider, plan.Controls.Mode = provider, mode
-	for _, s := range steps {
+	plan.Reasons = decision.Reasons
+	for _, s := range decision.Steps {
 		p := policy.Plan{Model: s.Model, Effort: s.Effort, Prompt: s.Prompt}
 		if client != "stackrudder" {
 			p.Prompt = baseline(r)
 			if mode == "orchestrated" {
-				p.Prompt = strings.Replace(p.Prompt, "Work directly without delegation.", "Use your normal orchestration policy within the agreed budget.", 1)
+				p.Prompt = strings.Replace(p.Prompt, "Work directly without delegation.", "Choose your own routing within the shared budget.", 1)
 			}
+		}
+		if mode == "orchestrated" {
+			p.Prompt = fmt.Sprintf("Cell limit: %d processes in total, including the worker. Complexity: %s. Risk: %s.\n%s", plan.MaxAttempts, complexity, risk, p.Prompt)
 		}
 		var inv orchestration.Invocation
 		if provider == "claude" {
@@ -83,33 +101,40 @@ func advanced(task, client, model, effort, provider, mode string) (MatrixPlan, m
 	return plan, files, nil
 }
 
-// CollectAdvanced requires an explicit capture for every planned process.
+// CollectAdvanced imports top-level process captures, not internal child calls.
 func CollectAdvanced(task, client, model, effort, provider, mode string, in io.Reader) (replay.Trial, error) {
 	var zero replay.Trial
 	if !slices.Contains(clients, client) {
 		return zero, fmt.Errorf("unknown pilot client")
 	}
-	plan, _, err := advanced(task, client, model, effort, provider, mode)
+	planMode := mode
+	if mode == "fixed-v1" {
+		planMode = "direct"
+	}
+	plan, _, err := advanced(task, client, model, effort, provider, planMode)
 	if err != nil {
 		return zero, err
 	}
-	var raw map[string]string
-	dec := json.NewDecoder(in)
-	if err := dec.Decode(&raw); err != nil {
+	if mode == "fixed-v1" {
+		plan.Controls.Mode = "orchestrated"
+	}
+	raw, err := readCaptures(in)
+	if err != nil {
 		return zero, err
 	}
-	if _, err := dec.Token(); err != io.EOF || len(raw) != len(plan.Steps) {
-		return zero, fmt.Errorf("expected exactly one capture per planned step")
+	roles, err := captureRoles(plan, client, mode, raw)
+	if err != nil {
+		return zero, err
 	}
 	trial := replay.Trial{Client: client, Controls: plan.Controls}
-	for _, step := range plan.Steps {
-		stream := raw[step.Role]
+	for _, role := range roles {
+		stream := raw[role]
 		if stream == "" {
-			return zero, fmt.Errorf("missing %s capture", step.Role)
+			return zero, fmt.Errorf("missing %s capture", role)
 		}
-		part, err := capture(plan.Controls, client, task+"-"+client+"-"+step.Role, provider, strings.NewReader(stream))
+		part, err := capture(plan.Controls, client, task+"-"+client+"-"+role, provider, strings.NewReader(stream))
 		if err != nil {
-			return zero, fmt.Errorf("%s: %w", step.Role, err)
+			return zero, fmt.Errorf("%s: %w", role, err)
 		}
 		trial.Events = append(trial.Events, part.Events...)
 		m := part.Measurements

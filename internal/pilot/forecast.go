@@ -7,6 +7,7 @@ type Forecast struct {
 	Direct       int `json:"direct"`
 	Orchestrated int `json:"orchestrated"`
 	Processes    int `json:"processes"`
+	Ceiling      int `json:"ceiling"`
 }
 
 // Estimate uses the actual routes. It cannot count extra work a provider
@@ -26,6 +27,7 @@ func Estimate(task string) (Forecast, error) {
 						return Forecast{}, err
 					}
 					f.Cells++
+					f.Ceiling += plan.MaxAttempts
 					if mode == "direct" {
 						f.Direct += len(plan.Steps)
 					} else {

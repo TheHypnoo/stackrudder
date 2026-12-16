@@ -25,7 +25,8 @@ const usage = `Usage: stackrudder replay [--summary] < events.json
        stackrudder pilot (plan|collect) TASK CLIENT MODEL EFFORT [--provider codex|claude]
        stackrudder pilot collect TASK CLIENT MODEL EFFORT --advanced PROVIDER MODE < captures.json
        stackrudder pilot forecast (trace|retry|batch|all)
-Forecast counts planned processes across both providers, excluding provider-internal work.
+Forecast separates planned processes from the sum of cell ceilings; neither enforces provider limits.
+Advanced modes: direct or orchestrated (adaptive-v2). Use fixed-v1 only to import historical orchestration.
        stackrudder pilot audit TASK PROVIDER < events.jsonl
 Audit final answer and citation evidence offline without emitting message text.
 Plan prints an invocation only; collect reads JSONL from stdin.
