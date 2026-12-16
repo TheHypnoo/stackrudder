@@ -1,6 +1,7 @@
 package policy_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/TheHypnoo/stackrudder/internal/policy"
@@ -26,5 +27,23 @@ func TestRouteKeepsExplicitWorkerAndReadOnlyHelpers(t *testing.T) {
 	r.Specialist.Effort = ""
 	if _, err := policy.Route(r); err == nil {
 		t.Fatal("implicit effort accepted")
+	}
+}
+
+func TestReviewSeparatesWorkerCitationsFromVerdict(t *testing.T) {
+	w := policy.Workflow{Request: policy.Request{
+		ID: "trace", Kind: "lookup", Objective: "Trace a debit.",
+		Controls: replay.Controls{Task: "trace", Snapshot: "v1", Model: "demo", Effort: "low", Safety: "read-only", Checks: "Cite both files."},
+	}, Reviewer: &policy.Profile{Model: "demo", Effort: "low"}}
+	steps, err := policy.Route(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(steps) != 2 || !strings.Contains(steps[0].Prompt, w.Controls.Checks) {
+		t.Fatal(steps)
+	}
+	p := steps[1].Prompt
+	if !strings.Contains(p, "Worker requirements: "+w.Controls.Checks) || !strings.HasSuffix(p, "Reply with exactly one word: PASS or FAIL.") {
+		t.Fatal(p)
 	}
 }

@@ -58,7 +58,13 @@ func Route(w Workflow) ([]Step, error) {
 		if _, err := Resolve(req); err != nil {
 			return fmt.Errorf("%s: %w", role, err)
 		}
-		prompt := fmt.Sprintf("Read only. Do not edit, delegate, install or publish. %s\nObjective: %s\nAcceptance checks: %s", instruction, w.Objective, w.Controls.Checks)
+		prompt := fmt.Sprintf("Read only. Do not edit, delegate, install or publish. %s\nObjective: %s", instruction, w.Objective)
+		if role == "reviewer" {
+			prompt += "\nWorker requirements: " + w.Controls.Checks +
+				"\nEvaluate these requirements, do not repeat the worker's answer. Missing evidence means FAIL. Reply with exactly one word: PASS or FAIL."
+		} else {
+			prompt += "\nAcceptance checks: " + w.Controls.Checks
+		}
 		steps = append(steps, Step{Role: role, Profile: profile, Prompt: prompt})
 		return nil
 	}
@@ -69,7 +75,7 @@ func Route(w Workflow) ([]Step, error) {
 	}
 	steps = append(steps, Step{Role: "worker", Profile: Profile{Model: p.Model, Effort: p.Effort}, Write: w.Kind != "lookup", Prompt: p.Prompt})
 	if w.Reviewer != nil {
-		if err := helper("reviewer", *w.Reviewer, "Independently verify the result against the workspace. Reply exactly PASS or FAIL. Missing evidence means FAIL."); err != nil {
+		if err := helper("reviewer", *w.Reviewer, "Independently verify the worker's result against the workspace."); err != nil {
 			return nil, err
 		}
 	}
