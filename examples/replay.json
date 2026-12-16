@@ -1,0 +1,6 @@
+[
+  {"kind":"launch","launch_id":"a","model":"small"},
+  {"kind":"launch","launch_id":"b"},
+  {"kind":"response","launch_id":"a","model":"large"},
+  {"kind":"response","launch_id":"a","model":"large"}
+]

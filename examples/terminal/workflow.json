@@ -1,0 +1,16 @@
+{
+  "launch_id": "synthetic-bug-1",
+  "kind": "bug",
+  "risk": "high",
+  "objective": "Correct the parser's handling of empty fields.",
+  "controls": {
+    "task": "empty-fields",
+    "snapshot": "synthetic-v1",
+    "model": "synthetic-worker",
+    "effort": "medium",
+    "checks": "Run the parser suite and show the regression test result.",
+    "safety": "isolated-workspace"
+  },
+  "specialist": {"model":"synthetic-scout","effort":"low"},
+  "reviewer": {"model":"synthetic-reviewer","effort":"high"}
+}

@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"synthetic-private-id"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"type":"agent_message","text":"synthetic-private-answer"}}
+{"type":"turn.completed","usage":{"input_tokens":120,"cached_input_tokens":90,"output_tokens":30,"reasoning_output_tokens":7}}

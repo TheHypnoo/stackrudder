@@ -1,0 +1,13 @@
+{
+  "launch_id": "lookup-1",
+  "kind": "lookup",
+  "objective": "Locate the calculation of evidence coverage.",
+  "controls": {
+    "task": "lookup-coverage",
+    "snapshot": "synthetic-v1",
+    "model": "synthetic-small",
+    "effort": "low",
+    "checks": "Cite the function and file; leave the tree untouched.",
+    "safety": "read-only"
+  }
+}

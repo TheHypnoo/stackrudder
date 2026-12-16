@@ -1,0 +1,92 @@
+package orchestration_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/TheHypnoo/stackrudder/internal/orchestration"
+	"github.com/TheHypnoo/stackrudder/internal/policy"
+	"github.com/TheHypnoo/stackrudder/internal/replay"
+)
+
+type memoryLog struct{ results []orchestration.Result }
+
+func (m *memoryLog) Reserve(ctx context.Context, id string, steps []policy.Step) error { return nil }
+func (m *memoryLog) Finish(ctx context.Context, id string, index int, r orchestration.Result) error {
+	m.results = append(m.results, r)
+	return nil
+}
+
+func TestWorkflowPassesEvidenceAndStopsOnMissingOutput(t *testing.T) {
+	w := policy.Workflow{Request: policy.Request{ID: "one", Kind: "lookup", Objective: "find", Controls: replay.Controls{Task: "parser", Snapshot: "v1", Model: "main", Effort: "low", Safety: "read-only", Checks: "cite"}}, Specialist: &policy.Profile{Model: "scout", Effort: "low"}, Reviewer: &policy.Profile{Model: "judge", Effort: "medium"}}
+	for _, scout := range []string{"", "source:17"} {
+		log := &memoryLog{}
+		calls := 0
+		execute := func(ctx context.Context, s policy.Step) (replay.Measurements, string, error) {
+			calls++
+			if s.Role == "specialist" {
+				return replay.Measurements{}, scout, nil
+			}
+			if s.Role == "worker" && strings.Contains(s.Prompt, scout) {
+				return replay.Measurements{}, "answer", nil
+			}
+			if s.Role == "reviewer" && strings.Contains(s.Prompt, "answer") {
+				return replay.Measurements{}, "FAIL", nil
+			}
+			t.Fatalf("unexpected step %+v", s)
+			return replay.Measurements{}, "", nil
+		}
+		report, err := orchestration.Run(context.Background(), w, log, execute, nil)
+		if scout == "" {
+			if err == nil || calls != 1 || len(log.results) != 1 || log.results[0].Status != "missing_evidence" {
+				t.Fatal(calls, log, err)
+			}
+		} else if err == nil || calls != 3 || log.results[2].Status != "rejected" || report.Answer != "answer" {
+			t.Fatal(report, err)
+		}
+	}
+}
+func (m *memoryLog) Start(ctx context.Context, id string, index int) error { return nil }
+
+type cancellingLog struct {
+	memoryLog
+	cancel context.CancelFunc
+}
+
+func (l *cancellingLog) Finish(ctx context.Context, id string, index int, r orchestration.Result) error {
+	if l.cancel != nil {
+		l.cancel()
+	}
+	return l.memoryLog.Finish(ctx, id, index, r)
+}
+
+func TestCancellationCannotReturnFinalAnswer(t *testing.T) {
+	for _, phase := range []string{"verify", "finish"} {
+		t.Run(phase, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			w := policy.Workflow{Request: policy.Request{ID: "one", Kind: "lookup", Objective: "find", Controls: replay.Controls{Task: "parser", Snapshot: "v1", Model: "main", Effort: "low", Safety: "read-only", Checks: "cite"}}, Verify: []policy.Check{{Kind: "json_valid", Path: "x.json"}}}
+			log := &cancellingLog{}
+			if phase == "finish" {
+				log.cancel = cancel
+			}
+			execute := func(context.Context, policy.Step) (replay.Measurements, string, error) {
+				return replay.Measurements{}, "answer", nil
+			}
+			verify := func(context.Context, []policy.Check) bool {
+				if phase == "verify" {
+					cancel()
+				}
+				return true
+			}
+			report, err := orchestration.Run(ctx, w, log, execute, verify)
+			if err != context.Canceled || report.Answer != "" {
+				t.Fatalf("answer=%q err=%v", report.Answer, err)
+			}
+			if phase == "verify" && len(log.results) != 0 {
+				t.Fatal("committed success after cancellation")
+			}
+		})
+	}
+}

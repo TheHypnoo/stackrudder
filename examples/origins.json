@@ -1,0 +1,10 @@
+[
+  {"kind":"launch","launch_id":"a","origin":"host","model":"small"},
+  {"kind":"launch","launch_id":"b","origin":"native_subagent"},
+  {"kind":"response","launch_id":"b","model":"medium"},
+  {"kind":"launch","launch_id":"c","origin":"automatic_review","model":"large"},
+  {"kind":"response","launch_id":"a","model":"large"},
+  {"kind":"launch","launch_id":"a","origin":"host","model":"small"},
+  {"kind":"launch","launch_id":"d"},
+  {"kind":"response","launch_id":"c","model":"large"}
+]

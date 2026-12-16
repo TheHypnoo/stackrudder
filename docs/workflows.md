@@ -1,0 +1,98 @@
+# Workflows
+
+## Plan before spending
+
+Run `stackrudder route < examples/terminal/workflow.json` offline. The
+example uses placeholder models. Use the same input for planning and
+execution. The CLI recomputes the plan rather than trusting supplied steps.
+
+Classification is deterministic, based on the declared kind and risk, not
+an inference about the prose. The existing policy selects the worker
+instructions, model and effort from the request. A lookup is read-only;
+bug and feature tasks require an isolated writable checkout. With no helper
+profiles the worker runs directly. Each optional profile explicitly names
+its model and effort. No fallback or automatic upgrade is allowed.
+
+| Input | Effect |
+| --- | --- |
+| `specialist` | First run a read-only investigation. Supply its evidence to the worker. |
+| `reviewer` | Start a fresh read-only agent after the worker. Only an exact `PASS` after trimming whitespace passes. |
+| `risk: "high"` | Require an explicit reviewer or reject the plan. Default risk is `normal`. |
+
+Helpers receive the objective and acceptance checks. The reviewer also
+receives the worker's answer. Treat all agent content as untrusted. A
+review verdict is not a deterministic acceptance test or proof of quality.
+The CLI never executes the free-text checks string. To require deterministic
+validation before review, add a top-level field such as:
+
+```json
+"verify": [{"kind":"go_syntax","path":"parser.go"},{"kind":"json_valid","path":"testdata/sample.json"}]
+```
+
+Go parses each regular file (maximum 4 MiB) inside the workspace without
+executing project code. These checks cover syntax, not behavior. The worker
+record includes `checks_passed` when checked. A missing, inaccessible or
+invalid file sets `check_failed` and prevents the reviewer from running.
+
+## Shared session
+
+Use a trusted local filesystem and a trusted SQLite CLI with JSON functions
+on PATH (tested with SQLite 3.54.0). Keep the executables and session outside
+the checkout. No package installation, daemon or database server is required.
+
+```sh
+stackrudder session init-db /absolute/new-private-directory 3
+stackrudder session history /absolute/new-private-directory
+```
+
+These commands are offline. Use a new directory, not a single-turn
+`session init` directory. No existing data is migrated. SQLite serializes
+reservations with BEGIN IMMEDIATE. Every step must fit before any launch;
+a duplicate ID or insufficient capacity rolls back the entire reservation.
+Each process consumes a slot, not a known number of tokens. Slots are never
+refunded, even for steps skipped after failure. This does not limit native
+subagents, provider calls, internal retries or other directories.
+
+## Live execution and recovery
+
+Follow the [terminal prerequisites](terminal.md#live-execution) first.
+Only after explicit approval, use `stackrudder workflow --live DIR WORKSPACE`
+for a lookup or `stackrudder workflow --live-write DIR WORKSPACE` for edits,
+with request JSON on stdin. The 15-minute timeout covers the whole route,
+including local checks and SQLite updates. Cancellation is checked between
+files and before reporting success; a file operation may finish after the
+deadline. A cancelled run can leave a running entry or an already committed
+step. Check history before deciding whether to retry.
+Do not share a writable checkout between workflows. All steps use the same
+checkout, independent Codex processes and the native environment.
+
+On success stdout contains the worker's answer and per-step results.
+On failure the CLI exits nonzero and prints no partial answer. Edits are
+not rolled back. Reopen `session history DIR` after interruption. Entries
+are keyed by SHA-256 of the launch ID and zero-based step number:
+
+- `reserved`: no recorded start. Later steps may never run.
+- `running`: launch authorized, completion unknown. Check the process and
+  checkout before considering another run. This is not a liveness signal.
+- `completed`, `failed`, `check_failed`, `missing_evidence`, `rejected`: recorded outcome.
+
+History opens the existing database without creating one. After a crash,
+SQLite may need write access to roll back an interrupted transaction before
+reading. Keep the database and its journal together.
+
+Recovery restores history and the budget, not execution. There is no
+automatic retry. Use a fresh ID only with new authorization. The database
+stores role, requested profile, timestamps and measurements, not raw
+transcripts, answers, filenames, thread IDs or prompts. Use non-sensitive
+model labels and protect stdout.
+
+## What is observed
+
+`stackrudder observe < events.jsonl` accepts a single recorded Codex turn.
+Count distinct completed tool item IDs and distinct receiver threads on
+completed spawn calls. Starts and duplicate completions do not inflate counts.
+Missing evidence remains null. Worker counts describe native spawned threads,
+not the number of orchestrated steps. Cached input is a subset of input and
+reasoning is a subset of output. Timing is measured locally during execution.
+A requested model is not an observed model. Do not mix multi-model runs
+into the fixed-model benchmark or infer savings from these examples.

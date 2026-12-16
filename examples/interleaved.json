@@ -1,0 +1,8 @@
+[
+  {"kind":"response","launch_id":"observed-only","model":"large"},
+  {"kind":"launch","launch_id":"requested-only","model":"small"},
+  {"kind":"launch","launch_id":"observed-only"},
+  {"kind":"launch","launch_id":"requested-only","model":"small"},
+  {"kind":"launch","launch_id":"missing-model","model":"medium"},
+  {"kind":"response","launch_id":"missing-model"}
+]

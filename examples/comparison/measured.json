@@ -1,0 +1,35 @@
+[
+  {
+    "client": "native",
+    "controls": {"task":"bug","snapshot":"synthetic-v1","model":"small","effort":"medium","checks":"bug-v1","safety":"isolated-workspace"},
+    "events": [{"kind":"launch","launch_id":"1","model":"small"},{"kind":"response","launch_id":"1","model":"small"}],
+    "measurements": {
+      "elapsed_ms": 1500, "retries": 1, "interventions": 1, "workers": 1, "tool_calls": 8,
+      "cached_input_tokens": 200, "uncached_input_tokens": 600, "output_tokens": 200, "reasoning_tokens": 50,
+      "accepted": true, "regressions": 0, "extra_edits": 0
+    }
+  },
+  {
+    "client": "gentle_ai",
+    "controls": {"task":"bug","snapshot":"synthetic-v1","model":"small","effort":"medium","checks":"bug-v1","safety":"isolated-workspace"},
+    "events": [{"kind":"launch","launch_id":"1","model":"small"},{"kind":"response","launch_id":"1","model":"small"}],
+    "measurements": {
+      "elapsed_ms": 1000, "retries": 0, "interventions": 0, "workers": 1, "tool_calls": 7,
+      "cached_input_tokens": 300, "uncached_input_tokens": 450, "output_tokens": 150, "reasoning_tokens": 30,
+      "accepted": true, "regressions": 0, "extra_edits": 0
+    }
+  },
+  {
+    "client": "stackrudder",
+    "controls": {"task":"bug","snapshot":"synthetic-v1","model":"small","effort":"medium","checks":"bug-v1","safety":"isolated-workspace"},
+    "events": [
+      {"kind":"launch","launch_id":"1","model":"small"},{"kind":"response","launch_id":"1","model":"small"},
+      {"kind":"launch","launch_id":"2","model":"small"},{"kind":"response","launch_id":"2","model":"small"}
+    ],
+    "measurements": {
+      "elapsed_ms": 1100, "retries": 0, "interventions": 0, "workers": 2, "tool_calls": 6,
+      "cached_input_tokens": 250, "uncached_input_tokens": 400, "output_tokens": 100, "reasoning_tokens": 40,
+      "accepted": true, "regressions": 1, "extra_edits": 1
+    }
+  }
+]

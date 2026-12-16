@@ -1,0 +1,17 @@
+[
+  {
+    "client": "native",
+    "controls": {"task":"feature","snapshot":"synthetic-v1","model":"small","effort":"medium","checks":"feature-v1","safety":"isolated-workspace"},
+    "events": [{"kind":"launch","launch_id":"1","model":"small","origin":"native_subagent"},{"kind":"response","launch_id":"1","model":"small"},{"kind":"launch","launch_id":"1","model":"small","origin":"native_subagent"}]
+  },
+  {
+    "client": "gentle_ai",
+    "controls": {"task":"feature","snapshot":"synthetic-v1","model":"small","effort":"medium","checks":"feature-v1","safety":"isolated-workspace"},
+    "events": [{"kind":"launch","launch_id":"1","model":"small","origin":"host"},{"kind":"response","launch_id":"1","model":"small"},{"kind":"launch","launch_id":"1","model":"small","origin":"host"}]
+  },
+  {
+    "client": "stackrudder",
+    "controls": {"task":"feature","snapshot":"synthetic-v1","model":"small","effort":"medium","checks":"feature-v1","safety":"isolated-workspace"},
+    "events": [{"kind":"launch","launch_id":"1","model":"small","origin":"automatic_review"},{"kind":"response","launch_id":"1","model":"small"},{"kind":"launch","launch_id":"1","model":"small","origin":"automatic_review"}]
+  }
+]

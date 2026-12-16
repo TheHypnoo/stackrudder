@@ -1,0 +1,17 @@
+[
+  {
+    "client": "native",
+    "controls": {"task":"lookup","snapshot":"synthetic-v1","model":"small","effort":"medium","checks":"lookup-v1","safety":"read-only"},
+    "events": [{"kind":"launch","launch_id":"1","model":"small"},{"kind":"response","launch_id":"1","model":"small"}]
+  },
+  {
+    "client": "gentle_ai",
+    "controls": {"task":"lookup","snapshot":"synthetic-v1","model":"small","effort":"medium","checks":"lookup-v1","safety":"read-only"},
+    "events": [{"kind":"launch","launch_id":"1","model":"small"},{"kind":"response","launch_id":"1","model":"small"}]
+  },
+  {
+    "client": "stackrudder",
+    "controls": {"task":"lookup","snapshot":"synthetic-v1","model":"small","effort":"medium","checks":"lookup-v1","safety":"read-only"},
+    "events": [{"kind":"launch","launch_id":"1","model":"small"},{"kind":"response","launch_id":"1","model":"small"}]
+  }
+]

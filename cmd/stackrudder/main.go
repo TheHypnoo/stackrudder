@@ -1,0 +1,143 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/TheHypnoo/stackrudder/internal/pilot"
+	"github.com/TheHypnoo/stackrudder/internal/replay"
+)
+
+func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
+
+const usage = `Usage: stackrudder replay [--summary] < events.json
+       stackrudder compare < trials.json
+       stackrudder plan < request.json
+       stackrudder collect request.json < events.jsonl
+       stackrudder session init DIR LIMIT
+       stackrudder session status DIR
+       stackrudder run (--live|--live-write) DIR WORKSPACE < request.json
+       stackrudder route < workflow.json
+       stackrudder pilot (prepare|verify) DIR MODEL EFFORT
+       stackrudder pilot collect TASK CLIENT MODEL EFFORT < events.jsonl
+       stackrudder observe < events.jsonl
+       stackrudder session init-db DIR LIMIT
+       stackrudder session history DIR
+       stackrudder workflow (--live|--live-write) DIR WORKSPACE < workflow.json
+Only run and workflow start Codex. Use --live for lookup or --live-write for edits.
+Route previews the workflow. Workflow reserves all steps in a SQLite session before launch.
+Plan a terminal invocation without launching it, or collect one Codex turn.
+Compare three offline trials with matching controls; no agents are launched.
+Optional measurements show quality, token usage and StackRudder minus each baseline.
+Read a JSON array of synthetic launches and responses; write a JSON report.
+  --summary  Show evidence coverage and model mismatches instead of individual launches.`
+
+func run(args []string, in io.Reader, out, stderr io.Writer) int {
+	if len(args) == 6 && args[0] == "pilot" && args[1] == "collect" {
+		trial, err := pilot.Collect(args[2], args[3], args[4], args[5], in)
+		if err == nil {
+			err = json.NewEncoder(out).Encode(trial)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "pilot:", err)
+			return 1
+		}
+		return 0
+	}
+	if len(args) == 5 && args[0] == "pilot" && (args[1] == "prepare" || args[1] == "verify") {
+		order, err := pilot.Build(args[2], args[3], args[4], args[1] == "prepare")
+		if err == nil {
+			err = json.NewEncoder(out).Encode(order)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "pilot:", err)
+			return 1
+		}
+		return 0
+	}
+	if (len(args) == 1 && (args[0] == "route" || args[0] == "observe")) || (len(args) == 4 && args[0] == "workflow" && (args[1] == "--live" || args[1] == "--live-write")) {
+		if err := workflow(args, in, out); err != nil {
+			fmt.Fprintf(stderr, "%s: %v\n", args[0], err)
+			return 1
+		}
+		return 0
+	}
+	if len(args) > 0 && args[0] == "session" {
+		if err := sessionCommand(args, out); err != nil {
+			fmt.Fprintln(stderr, "session:", err)
+			return 1
+		}
+		return 0
+	}
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Fprintln(out, usage)
+		return 0
+	}
+	if (len(args) == 4 && args[0] == "run" && (args[1] == "--live" || args[1] == "--live-write")) || (len(args) == 1 && args[0] == "plan") || (len(args) == 2 && args[0] == "collect") {
+		if err := terminal(args, in, out); err != nil {
+			fmt.Fprintf(stderr, "%s: %v\n", args[0], err)
+			return 1
+		}
+		return 0
+	}
+	if len(args) == 1 && args[0] == "compare" {
+		if err := compare(in, out); err != nil {
+			fmt.Fprintln(stderr, "compare:", err)
+			return 1
+		}
+		return 0
+	}
+	summary := len(args) == 2 && args[1] == "--summary"
+	if (len(args) != 1 && !summary) || args[0] != "replay" {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+	if err := report(in, out, summary); err != nil {
+		fmt.Fprintln(stderr, "replay:", err)
+		return 1
+	}
+	return 0
+}
+
+func compare(in io.Reader, out io.Writer) error {
+	var trials []replay.Trial
+	dec := json.NewDecoder(in)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&trials); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return fmt.Errorf("unexpected data after trial array")
+	}
+	comparison, err := replay.Compare(trials)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(out).Encode(comparison)
+}
+
+func report(in io.Reader, out io.Writer, summary bool) error {
+	var events []replay.Event
+	dec := json.NewDecoder(in)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&events); err != nil {
+		return err
+	}
+	if events == nil {
+		return fmt.Errorf("expected an array of events")
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return fmt.Errorf("unexpected data after event array")
+	}
+	results, err := replay.Run(events)
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(out)
+	if summary {
+		return enc.Encode(replay.Summarize(results))
+	}
+	return enc.Encode(results)
+}
