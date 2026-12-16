@@ -38,7 +38,7 @@ func Resolve(r Request) (Plan, error) {
 	switch r.Kind {
 	case "lookup":
 		safety = "read-only"
-		instruction = "Do not edit files. Locate the evidence and cite paths and lines."
+		instruction = "Do not edit. Inspect local files with read-only tools first. Cite file:line. If blocked, state which read failed."
 	case "bug":
 		instruction = "Reproduce the failure, fix its cause and verify the regression."
 	case "feature":
@@ -49,5 +49,5 @@ func Resolve(r Request) (Plan, error) {
 	if c.Safety != safety {
 		return Plan{}, fmt.Errorf("%s requires %s", r.Kind, safety)
 	}
-	return Plan{Model: c.Model, Effort: c.Effort, Prompt: fmt.Sprintf("%s\nWork directly without delegation. Do not publish or install anything. Report missing evidence.\nObjective: %s\nAcceptance checks: %s", instruction, r.Objective, c.Checks)}, nil
+	return Plan{Model: c.Model, Effort: c.Effort, Prompt: fmt.Sprintf("%s\nNo delegation, publishing or installs. Report evidence gaps.\nTask: %s\nChecks: %s", instruction, r.Objective, c.Checks)}, nil
 }

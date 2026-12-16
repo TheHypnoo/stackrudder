@@ -104,6 +104,18 @@ independent tests and a change inventory.
 
 ### Prepare the advanced tasks
 
+Run `stackrudder pilot forecast trace` before requesting a budget. A single
+task covers 12 cells across both providers and modes but needs 16 planned
+processes: six direct and ten orchestrated. `pilot forecast all` counts all
+three tasks. These numbers exclude provider-internal agents and retries,
+so they are not hard limits. Preflight every configuration before launch.
+
+Generate fresh plans after a prompt change. Do not mix earlier matrices
+and new plans. Keep the same execution restrictions across arms. Explicitly
+permit local read-only inspection; do not describe it as a forbidden external
+tool. Record the harness instructions alongside the plan. For trace, score
+both source citations and the explanation, and reject filesystem changes.
+
 Use four new directories: one per provider (`codex` or `claude`) and mode
 (`direct` or `orchestrated`). These are plans, not permission to spend.
 For example:

@@ -47,7 +47,7 @@ func Build(dir, model, effort string, create bool) ([]string, error) {
 func Matrix(dir, model, effort string, create bool, provider, mode string) ([]string, error) {
 	tasks := []string{"lookup", "bug", "feature"}
 	if mode != "" || provider != "" {
-		tasks = []string{"trace", "retry", "batch"}
+		tasks = advancedTasks
 	}
 	files := map[string]string{}
 	var order []string

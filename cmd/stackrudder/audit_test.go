@@ -36,3 +36,14 @@ func TestPilotAuditEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestLookupPlanRequiresInspection(t *testing.T) {
+	for _, provider := range []string{"codex", "claude"} {
+		var out, stderr bytes.Buffer
+		code := run([]string{"pilot", "plan", "lookup", "stackrudder", "demo", "low", "--provider", provider}, nil, &out, &stderr)
+		var plan struct{ Stdin string }
+		if code != 0 || stderr.Len() != 0 || json.Unmarshal(out.Bytes(), &plan) != nil || !strings.Contains(plan.Stdin, "Inspect local files") || !strings.Contains(plan.Stdin, "file:line") || strings.Contains(plan.Stdin, "queue.go:5") {
+			t.Fatal(code, out.String(), stderr.String())
+		}
+	}
+}

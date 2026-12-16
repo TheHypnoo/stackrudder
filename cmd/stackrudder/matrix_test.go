@@ -82,3 +82,17 @@ func TestAdvancedCaptureRequiresEveryStep(t *testing.T) {
 		t.Fatal(out.String(), stderr.String())
 	}
 }
+
+func TestForecastCountsProcessesNotCells(t *testing.T) {
+	for _, tc := range []struct {
+		task                        string
+		cells, direct, orchestrated int
+	}{{"trace", 12, 6, 10}, {"all", 36, 18, 30}} {
+		var out, stderr bytes.Buffer
+		code := run([]string{"pilot", "forecast", tc.task}, nil, &out, &stderr)
+		var got struct{ Cells, Direct, Orchestrated, Processes int }
+		if code != 0 || stderr.Len() != 0 || json.Unmarshal(out.Bytes(), &got) != nil || got.Cells != tc.cells || got.Direct != tc.direct || got.Orchestrated != tc.orchestrated || got.Processes != tc.direct+tc.orchestrated {
+			t.Fatal(code, out.String(), stderr.String())
+		}
+	}
+}

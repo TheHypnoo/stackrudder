@@ -23,6 +23,8 @@ const usage = `Usage: stackrudder replay [--summary] < events.json
        stackrudder pilot (prepare|verify) DIR MODEL EFFORT [--advanced PROVIDER MODE]
        stackrudder pilot (plan|collect) TASK CLIENT MODEL EFFORT [--provider codex|claude]
        stackrudder pilot collect TASK CLIENT MODEL EFFORT --advanced PROVIDER MODE < captures.json
+       stackrudder pilot forecast (trace|retry|batch|all)
+Forecast counts planned processes across both providers, excluding provider-internal work.
        stackrudder pilot audit TASK PROVIDER < events.jsonl
 Audit final answer and citation evidence offline without emitting message text.
 Plan prints an invocation only; collect reads JSONL from stdin.
@@ -39,6 +41,17 @@ Read a JSON array of synthetic launches and responses; write a JSON report.
   --summary  Show evidence coverage and model mismatches instead of individual launches.`
 
 func run(args []string, in io.Reader, out, stderr io.Writer) int {
+	if len(args) == 3 && args[0] == "pilot" && args[1] == "forecast" {
+		result, err := pilot.Estimate(args[2])
+		if err == nil {
+			err = json.NewEncoder(out).Encode(result)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "pilot:", err)
+			return 1
+		}
+		return 0
+	}
 	if len(args) == 4 && args[0] == "pilot" && args[1] == "audit" {
 		result, err := pilot.Audit(args[2], args[3], in)
 		if err == nil {
