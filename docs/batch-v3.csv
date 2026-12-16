@@ -1,0 +1,13 @@
+provider,task,mode,client,requested,observed,processes,elapsed_ms,tokens,cached,uncached,output,review,extra_files,roles,complete,supplied_tests,extended_tests,strict
+codex,batch,direct,native,gpt-6-luna,,1,23290,58526,45832,12008,686,not_applicable,0,worker,True,True,True,True
+codex,batch,direct,gentle_ai,gpt-6-luna,,1,38054,377085,336394,39621,1070,not_applicable,0,worker,True,True,True,True
+codex,batch,direct,stackrudder,gpt-6-luna,,1,22822,71042,65100,5256,686,not_applicable,0,worker,True,True,True,True
+codex,batch,orchestrated,native,gpt-6-luna,,1,20757,59364,46384,12348,632,not_applicable,0,worker,True,True,True,True
+codex,batch,orchestrated,gentle_ai,gpt-6-luna,,1,52086,460649,424257,34733,1659,not_applicable,0,worker,True,True,True,True
+codex,batch,orchestrated,stackrudder,gpt-6-luna,,2,33428,104854,79863,24143,848,FAIL,0,worker+reviewer,True,True,True,False
+claude,batch,direct,native,claude-sonnet-5,claude-sonnet-5,1,12995,74376,65140,8169,1067,not_applicable,0,worker,True,True,True,True
+claude,batch,direct,gentle_ai,claude-sonnet-5,claude-sonnet-5,1,13264,186701,146164,39656,881,not_applicable,2,worker,True,True,True,False
+claude,batch,direct,stackrudder,claude-sonnet-5,claude-sonnet-5,1,11181,59812,50705,8112,995,not_applicable,0,worker,True,True,True,True
+claude,batch,orchestrated,native,claude-sonnet-5,claude-sonnet-5,2,16184,86618,69616,15647,1355,invalid_format,0,worker+reviewer,True,True,True,False
+claude,batch,orchestrated,gentle_ai,claude-sonnet-5,claude-sonnet-5,2,30252,280413,198205,80175,2033,PASS,2,worker+reviewer,True,True,True,False
+claude,batch,orchestrated,stackrudder,claude-sonnet-5,claude-sonnet-5,2,20300,102970,84932,16329,1709,PASS,0,worker+reviewer,True,True,True,True
