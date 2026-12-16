@@ -40,3 +40,42 @@ the supporting observation against the injected fault. Do not compare
 tokens as a quality win if the reviewer misses a defect or approves missing
 evidence. This is a new controlled task, not a reconstruction of the hidden
 reason for the [original FAIL](batch-v3.md).
+
+## Live calibration 01
+
+Six authorized reviewer processes, no retries or helpers, one per cell.
+The source digests matched before and after each review. Codex requested
+gpt-6-luna (not confirmed); Claude Code reported claude-sonnet-5. Both
+requested low effort. The two providers ran in parallel with separate
+read-only workspaces and rotated condition order.
+
+| Runtime | Condition | Recorded verdict | Expected category matched | Tokens | Seconds |
+| --- | --- | --- | --- | ---: | ---: |
+| Codex | Positive | insufficient_evidence / tests | No | 10,872 | 4.037 |
+| Codex | Broken rollback | defect / test_failure | Yes | 10,894 | 3.456 |
+| Codex | Missing result | insufficient_evidence / tests | Yes | 33,494 | 9.478 |
+| Claude Code | Broken rollback | defect / test_failure | Yes | 28,008 | 8.910 |
+| Claude Code | Missing result | invalid_format | No | 45,180 | 21.421 |
+| Claude Code | Positive | invalid_format | No | 42,830 | 16.037 |
+
+Three of six categories matched, four of six replies followed the format,
+and none passed the gate. There were no false approvals, but both positive
+controls were blocked. This is not a reliable acceptance gate yet.
+
+- Both reported the supplied test failure. Claude identified the missing
+  balance restoration and explained why the balance stayed at 3 instead
+  of 8. Codex cited the failed assertion without identifying the cause;
+  neither its positive nor its broken-case capture showed a file inspection.
+  Providing failing test output does not test blind defect discovery.
+- Codex acknowledged the passing result but interpreted independent review
+  as requiring a rerun. The worker brief said to run the suite, while the
+  reviewer was forbidden to execute tests. The evidence policy needs to
+  explicitly assign test execution to the evaluator.
+- Claude identified the missing result but used the unsupported reason
+  code "evidence" instead of "tests". For the positive control it explained
+  the result before PASS. Neither message was reclassified after the fact.
+
+Next, separate worker obligations from reviewer permissions and constrain
+verdict output to a schema with enumerated reasons. Keep validation strict
+and test the change offline before repeating any live calls. Token counts
+include cache reads; elapsed time measures each CLI process, not cost.
