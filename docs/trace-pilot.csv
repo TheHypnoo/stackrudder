@@ -1,0 +1,13 @@
+provider,mode,client,requested,observed,processes,elapsed_ms,tokens,cached,uncached,output,citations,review,extra_files
+codex,direct,native,gpt-6-luna,,1,17901,33771,21635,11481,655,True,not_applicable,0
+codex,direct,gentle_ai,gpt-6-luna,,1,24236,231667,196455,34476,736,True,not_applicable,0
+codex,direct,stackrudder,gpt-6-luna,,1,17121,44537,39625,4313,599,True,not_applicable,0
+codex,orchestrated,native,gpt-6-luna,,1,22390,34068,21663,11501,904,True,not_applicable,0
+codex,orchestrated,gentle_ai,gpt-6-luna,,1,26717,280174,242866,36415,893,True,not_applicable,0
+codex,orchestrated,stackrudder,gpt-6-luna,,3,37423,102769,73641,27914,1214,True,PASS,0
+claude,direct,native,claude-sonnet-5,claude-sonnet-5,1,11797,27288,19433,6813,1042,True,not_applicable,0
+claude,direct,gentle_ai,claude-sonnet-5,claude-sonnet-5,1,16007,91481,51433,38882,1166,True,not_applicable,2
+claude,direct,stackrudder,claude-sonnet-5,claude-sonnet-5,1,12891,27394,19493,6877,1024,True,not_applicable,0
+claude,orchestrated,native,claude-sonnet-5,claude-sonnet-5,1,13116,27466,19449,6839,1178,True,not_applicable,0
+claude,orchestrated,gentle_ai,claude-sonnet-5,claude-sonnet-5,1,15760,91510,51449,38891,1170,True,not_applicable,2
+claude,orchestrated,stackrudder,claude-sonnet-5,claude-sonnet-5,3,36145,99947,83906,12907,3134,True,invalid_format,0
