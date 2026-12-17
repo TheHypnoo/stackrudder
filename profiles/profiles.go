@@ -11,6 +11,14 @@ var Core string
 //go:embed core/WORK.md
 var Work string
 
+// Lead tells an expensive model to direct Worker, which runs on a cheaper one.
+//
+//go:embed core/LEAD.md
+var Lead string
+
+//go:embed core/WORKER.md
+var Worker string
+
 //go:embed core/settings.json
 var ClaudeSettings []byte
 

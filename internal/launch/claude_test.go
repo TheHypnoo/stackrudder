@@ -76,7 +76,7 @@ func TestOwnInstructionsStayWhereTheyAre(t *testing.T) {
 		if !strings.Contains(s.instructions, "# Working agreement") || len(s.settings.Permissions.Deny) == 0 {
 			t.Errorf("%s: profile missing", name)
 		}
-		if !slices.Equal(s.args[4:], []string{"-p", "hello"}) || !strings.HasSuffix(lookup(s.env, "PATH"), ":/usr/bin:/bin") || lookup(s.env, "HOME") != "/nowhere" {
+		if !slices.Equal(s.args[6:], []string{"-p", "hello"}) || !strings.HasSuffix(lookup(s.env, "PATH"), ":/usr/bin:/bin") || lookup(s.env, "HOME") != "/nowhere" {
 			t.Errorf("%s: %v %v", name, s.args, s.env)
 		}
 	}
@@ -122,6 +122,7 @@ func TestUnsafeInputIsRefused(t *testing.T) {
 		"broken config":  {files: map[string]string{"CLAUDE.md": gentle, "settings.json": "{"}},
 		"own settings":   {args: []string{"--settings=x.json"}},
 		"own prompt":     {args: []string{"--append-system-prompt", "x"}},
+		"own agents":     {args: []string{"--agents", "{}"}},
 	} {
 		if _, err := start(t, c.files, c.args...); err == nil {
 			t.Errorf("%s was accepted", name)
@@ -154,5 +155,30 @@ func TestSessionFindsTheseCommands(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(cache, "bin", "gentle-ai")); err == nil {
 		t.Error("gentle-ai is replaced only when it manages the instructions")
+	}
+}
+
+func TestWorkerRunsOnACheaperModel(t *testing.T) {
+	for model, want := range map[string]string{"": "sonnet", "off": "sonnet", "haiku": "haiku"} {
+		user := t.TempDir()
+		if err := os.WriteFile(filepath.Join(user, "CLAUDE.md"), []byte(gentle), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		args, _, err := Claude(user, t.TempDir(), "/bin/echo", []string{"hi"}, []string{"PATH=/bin", "STACKRUDDER_WORKER_MODEL=" + model})
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := slices.Index(args, "--agents")
+		var agents map[string]struct{ Model, Prompt string }
+		if err := json.Unmarshal([]byte(args[at+1]), &agents); err != nil {
+			t.Fatal(err)
+		}
+		if w := agents["worker"]; w.Model != want || !strings.Contains(w.Prompt, "already decided") || !strings.Contains(w.Prompt, "## Mine after") || strings.Contains(w.Prompt, "PERSONA") {
+			t.Errorf("%q: %+v", model, w)
+		}
+		body, err := os.ReadFile(args[3])
+		if err != nil || strings.Contains(string(body), "cheaper model executes") != (model != "off") {
+			t.Errorf("%q: the wrong instructions, %v", model, err)
+		}
 	}
 }

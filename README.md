@@ -39,6 +39,16 @@ Codex servers, plugins and settings are not copied there; only the Engram and
 CodeGraph servers are configured. Its sandbox blocks the listed secret files and
 writes outside the workspace. Delete that directory to remove it.
 
+### An expensive model leads, a cheaper one writes
+
+In `stackrudder claude`, a session on Opus, Fable or Mythos decides the approach and
+judges the result, and hands changes of more than about 20 lines to a `worker` agent on
+a cheaper model. The worker starts with the programming tools only, without your MCP
+servers and skills. Codex does not have it yet.
+
+In the one change of about 150 lines that was measured, this halved what Opus wrote but
+did not lower the cost, because most of it was the context that Opus loads at the start.
+
 ### Long work and the final check
 
 Both work in `stackrudder claude` and `stackrudder codex`, inside a Git project.
@@ -75,6 +85,7 @@ checked for the other's. Use a worktree for each.
 | `STACKRUDDER_CHECK=always` | Check every code change |
 | `STACKRUDDER_CHECK=off` | No final check, reminders or restored work |
 | `STACKRUDDER_REVIEW_MODEL` | Model for the reviewer; by default, the session's |
+| `STACKRUDDER_WORKER_MODEL` | Model of the worker in Claude, `sonnet` by default; `off` stops delegation |
 | `STACKRUDDER_HOME` | Directory for the records instead of `~/.stackrudder` |
 
 ### Prepare the nine-run pilot offline

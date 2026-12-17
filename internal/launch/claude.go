@@ -35,8 +35,8 @@ func Command(binary string) string {
 // binary is this program, which the session calls to check finished changes.
 func Claude(userDir, cache, binary string, args, env []string) ([]string, []string, error) {
 	for _, arg := range args {
-		if strings.HasPrefix(arg, "--settings") || strings.HasPrefix(arg, "--append-system-prompt") {
-			return nil, nil, fmt.Errorf("%s is already used by StackRudder; put it in your own settings or instructions", arg)
+		if strings.HasPrefix(arg, "--settings") || strings.HasPrefix(arg, "--append-system-prompt") || strings.HasPrefix(arg, "--agents") {
+			return nil, nil, fmt.Errorf("%s is already used by StackRudder; put it in your own settings, instructions or agents directory", arg)
 		}
 	}
 	var settings map[string]any
@@ -53,7 +53,15 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 		return nil, nil, err
 	}
 	env = append(env, "PATH="+bin+string(os.PathListSeparator)+lookup(env, "PATH"), work.Client+"=claude")
-	instructions := profiles.Core + "\n" + profiles.Work
+	instructions, worker := profiles.Core+"\n"+profiles.Work, profiles.Worker
+
+	model := lookup(env, "STACKRUDDER_WORKER_MODEL")
+	if model != "off" { // the agent stays available to a user who asks for it
+		instructions += "\n" + profiles.Lead
+	}
+	if model == "" || model == "off" {
+		model = "sonnet"
+	}
 
 	file := filepath.Join(userDir, "CLAUDE.md")
 	body, err := os.ReadFile(file)
@@ -67,6 +75,7 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 		}
 		if own != "" {
 			instructions += "\n" + own + "\n"
+			worker += "\nThe user's own instructions:\n\n" + own + "\n"
 		}
 		settings["claudeMdExcludes"] = []string{file}
 		style, err := outputStyle(filepath.Join(userDir, "settings.json"))
@@ -94,7 +103,15 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	if err := write(instructionsFile, []byte(instructions), 0o600); err != nil {
 		return nil, nil, err
 	}
-	return append([]string{"--settings", settingsFile, "--append-system-prompt-file", instructionsFile}, args...), env, nil
+	agents, err := json.Marshal(map[string]any{"worker": map[string]any{
+		"description": "Carries out a change or a long command that is already decided, on a cheaper model. Needs the user's words, the decision, the files and the check.",
+		"prompt":      worker, "model": model, // Without the user's MCP servers and skills it starts with a fraction of the context.
+		"tools": []string{"Bash", "Read", "Edit", "Write"},
+	}})
+	if err != nil {
+		return nil, nil, err
+	}
+	return append([]string{"--settings", settingsFile, "--append-system-prompt-file", instructionsFile, "--agents", string(agents)}, args...), env, nil
 }
 
 // withoutGentleBlocks keeps only what the user wrote. Blocks can be nested.
