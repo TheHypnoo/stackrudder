@@ -19,6 +19,11 @@ var Lead string
 //go:embed core/WORKER.md
 var Worker string
 
+// Servers ends with the place for the names of the MCP servers that are not loaded.
+//
+//go:embed core/SERVERS.md
+var Servers string
+
 //go:embed core/settings.json
 var ClaudeSettings []byte
 

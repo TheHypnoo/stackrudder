@@ -39,6 +39,10 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 			return nil, nil, fmt.Errorf("%s is already used by StackRudder; put it in your own settings, instructions or agents directory", arg)
 		}
 	}
+	args, with, err := takeWith(args)
+	if err != nil {
+		return nil, nil, err
+	}
 	var settings map[string]any
 	if err := json.Unmarshal(profiles.ClaudeSettings, &settings); err != nil {
 		return nil, nil, err
@@ -47,7 +51,8 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	settings["hooks"] = finish.Hooks(binary)
 	// These commands only write StackRudder's own records, outside the project.
 	settings["permissions"].(map[string]any)["allow"] = []string{"Bash(stackrudder work)", "Bash(stackrudder work *)"}
-	settings["sandbox"] = map[string]any{"excludedCommands": []string{"stackrudder work *"}}
+	// Claude asks before the first question to an MCP server, as it does for the server's own tools.
+	settings["sandbox"] = map[string]any{"excludedCommands": []string{"stackrudder work *", "stackrudder mcp *"}}
 	bin := filepath.Join(cache, "bin")
 	if err := write(filepath.Join(bin, "stackrudder"), []byte(Command(binary)), 0o700); err != nil {
 		return nil, nil, err
@@ -68,8 +73,9 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, err
 	}
-	if strings.Contains(string(body), blockStart) {
-		own, err := withoutGentleBlocks(string(body))
+	own := string(body)
+	if strings.Contains(own, blockStart) {
+		own, err = withoutGentleBlocks(own)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", file, err)
 		}
@@ -90,6 +96,17 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 		}
 	} else if err := os.Remove(filepath.Join(bin, "gentle-ai")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, err
+	}
+
+	if keep := lookup(env, "STACKRUDDER_MCP"); keep != "all" {
+		hidden, err := hide(servers(userDir, env), with, strings.Split(keep, ","), own)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(hidden) > 0 {
+			settings["deniedMcpServers"] = denied(hidden)
+			instructions += "\n" + strings.TrimSpace(profiles.Servers) + " " + strings.Join(hidden, ", ") + ".\n"
+		}
 	}
 
 	config, err := json.Marshal(settings)

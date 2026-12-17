@@ -16,6 +16,8 @@ import (
 func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
 const usage = `Usage: stackrudder (claude|codex) [CLIENT ARGUMENTS...]
+       stackrudder claude --with SERVER[,SERVER...] [CLIENT ARGUMENTS...]
+       stackrudder mcp SERVER QUESTION
        stackrudder work (start|show|add|done|drop|note|abandon)
        stackrudder replay [--summary] < events.json
        stackrudder compare < trials.json
@@ -47,6 +49,8 @@ Plan prints an invocation only; collect reads JSONL from stdin.
        stackrudder bench report < results.jsonl
 Bench run starts Claude Code three times per task and consumes quota; the cap applies to each run.
 Claude and codex start that client with the StackRudder profile and change none of its files.
+Claude starts without your MCP servers loaded; --with loads the ones you name. Mcp asks one
+of them through a cheap Claude helper that can only read, and consumes quota.
 Run and workflow also start Codex. Use --live for lookup or --live-write for edits.
 Route previews the workflow. Workflow reserves all steps in a SQLite session before launch.
 Check validates local files from a JSON array with no provider or session.
@@ -62,6 +66,9 @@ func run(args []string, in io.Reader, out, stderr io.Writer) int {
 	}
 	if len(args) > 0 && args[0] == "work" {
 		return runWork(args[1:], out, stderr)
+	}
+	if len(args) == 3 && args[0] == "mcp" {
+		return askServer(args[1], args[2], out, stderr)
 	}
 	if len(args) > 0 && args[0] == "bench" {
 		return runBench(args[1:], in, out, stderr)

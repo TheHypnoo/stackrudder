@@ -49,6 +49,25 @@ servers and skills. Codex does not have it yet.
 In the one change of about 150 lines that was measured, this halved what Opus wrote but
 did not lower the cost, because most of it was the context that Opus loads at the start.
 
+### MCP servers are loaded on request
+
+Claude Code already defers the definitions of MCP tools, but it still loads the name of
+every tool and the instructions of every server in each session. `stackrudder claude`
+leaves your servers out and gives the model only their names. With about 20 servers that
+took the start of a session from 51k to 31k tokens.
+
+- **To read**, the model runs `stackrudder mcp sentry 'question'`: a separate Claude on
+  Haiku, with that server alone, answers in a few seconds for less than a cent in the
+  trials. Only the answer enters your session. Claude asks you before it runs, unless you
+  have allowed it. The helper cannot change anything: Claude Code blocks there every tool
+  that its server does not declare read-only, even one your settings allow.
+- **To change something**, or for a server that does not declare which tools only read,
+  load it: `stackrudder claude --with sentry`. Add `--continue` to resume a conversation.
+
+A server that your own `CLAUDE.md` mentions stays loaded, and so do the ones you list in
+`STACKRUDDER_MCP`, for example `engram,codegraph`. Servers from plugins are not left out
+yet, and Codex loads its servers as usual.
+
 ### Long work and the final check
 
 Both work in `stackrudder claude` and `stackrudder codex`, inside a Git project.
@@ -86,6 +105,7 @@ checked for the other's. Use a worktree for each.
 | `STACKRUDDER_CHECK=off` | No final check, reminders or restored work |
 | `STACKRUDDER_REVIEW_MODEL` | Model for the reviewer; by default, the session's |
 | `STACKRUDDER_WORKER_MODEL` | Model of the worker in Claude, `sonnet` by default; `off` stops delegation |
+| `STACKRUDDER_MCP` | MCP servers that Claude always loads, separated by commas; `all` loads every one |
 | `STACKRUDDER_HOME` | Directory for the records instead of `~/.stackrudder` |
 
 ### Prepare the nine-run pilot offline
