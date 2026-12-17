@@ -1,0 +1,94 @@
+package snapshot
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func git(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"}, args...)...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+func put(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Tools such as Orca and Claude Code keep worktrees inside the project.
+func TestRepositoriesInsideTheProjectAreNotPartOfIt(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	put(t, filepath.Join(root, ".gitignore"), "deps/\n.worktrees/\n")
+	put(t, filepath.Join(root, "a.go"), "package a\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-qm", "first")
+	git(t, root, "worktree", "add", "-q", filepath.Join(root, "seen"))
+	git(t, root, "worktree", "add", "-q", filepath.Join(root, ".worktrees", "ignored"))
+	empty := filepath.Join(root, "tools", "empty")
+	put(t, filepath.Join(empty, "x"), "x")
+	git(t, empty, "init", "-q")
+	put(t, filepath.Join(root, "tools", "own.go"), "package tools\n")
+	put(t, filepath.Join(root, "deps", "lib", "index.js"), "1")
+	if err := os.Symlink("a.go", filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+
+	r, err := Open(root, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := r.Take()
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(root, "seen", "a.go"), "package other\n")
+	git(t, filepath.Join(root, "seen"), "commit", "-qam", "someone else's")
+	put(t, filepath.Join(root, "tools", "own.go"), "package mine\n")
+	after, err := r.Take()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, files, err := r.Diff(before, after); err != nil || !slices.Equal(files, []string{"tools/own.go"}) {
+		t.Errorf("changed %v, %v", files, err)
+	}
+
+	to := filepath.Join(t.TempDir(), "copy")
+	if err := r.CopyTo(context.Background(), to); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]bool{"a.go": true, "tools/own.go": true, "deps/lib/index.js": true, ".gitignore": true,
+		".git": false, "seen": false, ".worktrees/ignored": false, "tools/empty": false} {
+		if _, err := os.Stat(filepath.Join(to, path)); (err == nil) != want {
+			t.Errorf("%s copied: %v", path, err == nil)
+		}
+	}
+	if target, err := os.Readlink(filepath.Join(to, "link")); err != nil || target != "a.go" {
+		t.Errorf("the link became %q, %v", target, err)
+	}
+	put(t, filepath.Join(to, "deps", "lib", "index.js"), "2")
+	if body, _ := os.ReadFile(filepath.Join(root, "deps", "lib", "index.js")); string(body) != "1" {
+		t.Error("the copy shares files with the project")
+	}
+	if _, err := os.Stat(filepath.Join(root, ".git")); err != nil {
+		t.Error("the project lost its Git directory")
+	}
+	done, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := r.CopyTo(done, filepath.Join(t.TempDir(), "copy")); err == nil || !strings.Contains(err.Error(), "cancel") {
+		t.Errorf("a copy out of time went on: %v", err)
+	}
+}

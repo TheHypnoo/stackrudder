@@ -2,6 +2,7 @@
 package snapshot
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -83,6 +84,13 @@ func (r Repository) Take() (string, error) {
 	for _, pattern := range secrets {
 		add, named = append(add, ":(exclude,glob)"+pattern), append(named, ":(glob)"+pattern)
 	}
+	others, err := r.visible()
+	if err != nil {
+		return "", err
+	}
+	for _, path := range others {
+		add = append(add, ":(exclude,literal)"+path)
+	}
 	if _, err := r.git(add...); err != nil {
 		return "", err
 	}
@@ -116,17 +124,96 @@ func (r Repository) Diff(base, now string) (change string, files []string, err e
 	return change, names(list), err
 }
 
-// CopyTo clones the project, installed dependencies included, without its Git directory:
-// in a linked worktree that is a pointer to the user's real one.
-func (r Repository) CopyTo(dir string) error {
+// visible returns the repositories inside the project that Git would add to it: worktrees
+// that tools keep there and other clones. They have their own sessions and reviews.
+func (r Repository) visible() ([]string, error) {
+	untracked, err := r.git("ls-files", "-z", "-o", "--exclude-standard")
+	if err != nil {
+		return nil, err
+	}
+	var found []string
+	for _, path := range names(untracked) {
+		if strings.HasSuffix(path, "/") { // Git lists files, and only a repository as a directory
+			found = append(found, strings.TrimSuffix(path, "/"))
+		}
+	}
+	return found, nil
+}
+
+// nested adds the worktrees in ignored directories.
+func (r Repository) nested() ([]string, error) {
+	found, err := r.visible()
+	if err != nil {
+		return nil, err
+	}
+	worktrees, err := r.git("worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return nil, err
+	}
+	for _, line := range names(worktrees) {
+		path, ok := strings.CutPrefix(line, "worktree "+r.Root+"/")
+		if ok && !slices.Contains(found, path) {
+			found = append(found, path)
+		}
+	}
+	return found, nil
+}
+
+// CopyTo clones the project, installed dependencies included, without its Git directory,
+// which in a linked worktree is a pointer to the user's real one, and without the
+// repositories nested in it.
+func (r Repository) CopyTo(ctx context.Context, dir string) error {
+	nested, err := r.nested()
+	if err != nil {
+		return err
+	}
+	leave := []string{filepath.Join(r.Root, ".git")}
+	for _, path := range nested {
+		leave = append(leave, filepath.Join(r.Root, path))
+	}
+	if err := copyTree(ctx, r.Root, dir, leave); err != nil {
+		return fmt.Errorf("copy the project: %w", err)
+	}
+	return nil
+}
+
+func copyTree(ctx context.Context, from, to string, leave []string) error {
+	entries, err := os.ReadDir(from)
+	if err != nil {
+		return err
+	}
+	if err := os.Mkdir(to, 0o700); err != nil {
+		return err
+	}
+	var rest []string
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		path, target := filepath.Join(from, entry.Name()), filepath.Join(to, entry.Name())
+		switch {
+		case slices.Contains(leave, path):
+		case slices.ContainsFunc(leave, func(l string) bool { return strings.HasPrefix(l, path+"/") }):
+			if err := copyTree(ctx, path, target, leave); err != nil {
+				return err
+			}
+		case clone(path, target) != nil:
+			if err := os.RemoveAll(target); err != nil { // what a failed clone left
+				return err
+			}
+			rest = append(rest, path)
+		}
+	}
 	args := []string{"-a", "--reflink=auto"}
 	if runtime.GOOS == "darwin" {
 		args = []string{"-cRp"}
 	}
-	if out, err := exec.Command("cp", append(args, r.Root, dir)...).CombinedOutput(); err != nil {
-		return fmt.Errorf("copy the project: %w: %s", err, out)
+	for some := range slices.Chunk(rest, 500) {
+		if out, err := exec.CommandContext(ctx, "cp", slices.Concat(args, some, []string{to})...).CombinedOutput(); err != nil {
+			return fmt.Errorf("%w: %s", err, out)
+		}
 	}
-	return os.RemoveAll(filepath.Join(dir, ".git"))
+	return nil
 }
 
 // Branch is empty when no branch is checked out.

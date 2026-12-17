@@ -162,6 +162,43 @@ func TestNothingToCheck(t *testing.T) {
 	}
 }
 
+func TestGeneratedFilesDoNotHideTheRest(t *testing.T) {
+	p := setup(t, answer("pass", "false", "ok"))
+	p.hook("prompt", map[string]any{"prompt": "Add the migration"})
+	p.write("migrations/designer.cs", strings.Repeat("// generated ñ\n", 30_000))
+	p.write("migrations/one.sql", "ALTER TABLE a ADD b int;\n")
+	p.write("z.go", "package z // written\n")
+	if got := p.hook("stop", nil)["systemMessage"]; !strings.Contains(got, "found no defect") {
+		t.Errorf("got %q", got)
+	}
+	body, err := os.ReadFile(p.seen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"ALTER TABLE a ADD b int;", "package z // written", "b/migrations/designer.cs", "more lines of this file's change are left out"} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("the reviewer did not get %q", want)
+		}
+	}
+	if len(body) > maxChange+5_000 {
+		t.Errorf("the reviewer got %d bytes", len(body))
+	}
+}
+
+func TestFit(t *testing.T) {
+	file := func(name string, lines int) string {
+		return "diff --git a/" + name + " b/" + name + "\n" + strings.Repeat("+x\n", lines)
+	}
+	small := file("a", 3)
+	if got := fit(small, len(small)); got != small {
+		t.Errorf("a change that fits was shortened: %q", got)
+	}
+	many := strings.Repeat(file("n", 100), 50)
+	if got := fit(many, 5_000); len(got) > 5_000+50*120 || strings.Count(got, "diff --git") != 50 {
+		t.Errorf("%d bytes, %d files", len(got), strings.Count(got, "diff --git"))
+	}
+}
+
 func TestChangeIsMeasuredFromTheRequest(t *testing.T) {
 	p := setup(t, answer("pass", "false", "ok"))
 	p.write("mine.go", "package a // the user's own pending work\n")

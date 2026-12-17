@@ -66,8 +66,10 @@ func (e session) review(turns []turn, change, model string) (verdict, float64, e
 	if scratch, err = filepath.EvalSymlinks(scratch); err != nil {
 		return verdict{}, 0, err
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), checkLimit)
+	defer cancel()
 	project := filepath.Join(scratch, "project")
-	if err := e.tree.CopyTo(project); err != nil {
+	if err := e.tree.CopyTo(ctx, project); err != nil {
 		return verdict{}, 0, err
 	}
 	var conversation strings.Builder
@@ -88,8 +90,6 @@ func (e session) review(turns []turn, change, model string) (verdict, float64, e
 	if model != "" {
 		args = append(args, "--model", model)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), checkLimit)
-	defer cancel()
 	cmd := exec.CommandContext(ctx, client, args...)
 	cmd.Dir, cmd.Stdin = project, strings.NewReader(fmt.Sprintf(reviewPrompt, conversation.String(), change))
 	cmd.Env = append(os.Environ(), "STACKRUDDER_CHECK=off") // the reviewer's own session is not reviewed

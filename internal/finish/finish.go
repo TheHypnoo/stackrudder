@@ -345,9 +345,7 @@ func wanted(answer string, files []string) bool {
 
 // check runs the reviewer and turns its verdict into the hook's answer.
 func (e session) check(turns []turn, change string) (answer map[string]any, blocked bool, err error) {
-	if len(change) > maxChange {
-		return note("the independent check was skipped: the change is too large for one review"), false, nil
-	}
+	change = fit(change, maxChange)
 	started := time.Now()
 	model := e.Model
 	if own := os.Getenv("STACKRUDDER_REVIEW_MODEL"); own != "" {
@@ -384,6 +382,46 @@ func limit(s string, n int) string {
 }
 
 // isCode leaves out files that no test can check.
+var fileStart = regexp.MustCompile(`(?m)^diff --git `)
+
+// fit shortens only the longest files of a change, usually generated ones, so that they
+// do not push out the part that a person or an agent wrote.
+func fit(change string, size int) string {
+	if len(change) <= size {
+		return change
+	}
+	var files []string
+	starts := fileStart.FindAllStringIndex(change, -1)
+	for i, start := range starts {
+		end := len(change)
+		if i+1 < len(starts) {
+			end = starts[i+1][0]
+		}
+		files = append(files, change[start[0]:end])
+	}
+	share := size
+	for total := size + 1; total > size; share /= 2 {
+		total = 0
+		for _, file := range files {
+			total += min(len(file), share)
+		}
+		if total <= size {
+			break
+		}
+	}
+	var short strings.Builder
+	for _, file := range files {
+		if len(file) <= share {
+			short.WriteString(file)
+			continue
+		}
+		kept := strings.ToValidUTF8(file[:share], "")
+		kept = kept[:strings.LastIndexByte(kept, '\n')+1]
+		fmt.Fprintf(&short, "%s[%d more lines of this file's change are left out here; its current content is in the project]\n", kept, strings.Count(file[len(kept):], "\n"))
+	}
+	return short.String()
+}
+
 func isCode(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".md", ".mdx", ".txt", ".rst", ".adoc", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".pdf", ".lock":
