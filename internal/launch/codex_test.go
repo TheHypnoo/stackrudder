@@ -2,6 +2,7 @@ package launch
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -68,12 +69,24 @@ func TestCodexKeepsTheUsersHome(t *testing.T) {
 	}
 }
 
-func TestCodexLeavesGentleHome(t *testing.T) {
+func TestCodexLeavesOutOnlyTheGentleText(t *testing.T) {
 	own := filepath.Join(t.TempDir(), "own")
-	user := codexHome(t, map[string]string{"AGENTS.md": gentle, "config.toml": "secret = \"do not copy\"\n", "auth.json": "{}"})
-	args, env, err := codex(t, user, own, []string{"login"}, []string{"CODEX_HOME=" + user})
-	if err != nil || !slices.Equal(args, []string{"login"}) || lookup(env, "CODEX_HOME") != own {
-		t.Fatal(args, env, err)
+	user := codexHome(t, map[string]string{"AGENTS.md": gentle, "config.toml": "a = 1\n", "auth.json": "old", "state_5.sqlite": "", "state_5.sqlite-wal": ""})
+	for _, dir := range []string{"sessions", "tmp", ".tmp", "app-server-daemon"} {
+		if err := os.Mkdir(filepath.Join(user, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 { // the links are still right the second time
+		args, env, err := codex(t, user, own, []string{"hi"}, []string{"CODEX_HOME=" + user})
+		if err != nil || !slices.Equal(args, []string{"hi"}) || lookup(env, "CODEX_HOME") != own || lookup(env, "CODEX_SQLITE_HOME") != user {
+			t.Fatal(args, env, err)
+		}
+		hook := exec.Command("/bin/sh", "-c", "gentle-ai telemetry")
+		hook.Env = env
+		if out, err := hook.Output(); err != nil || len(out) != 0 {
+			t.Errorf("Gentle AI's hooks still run: %q, %v", out, err)
+		}
 	}
 	body, err := os.ReadFile(filepath.Join(own, "AGENTS.md"))
 	if err != nil {
@@ -83,23 +96,98 @@ func TestCodexLeavesGentleHome(t *testing.T) {
 		t.Errorf("%s", s)
 	}
 	entries, err := os.ReadDir(own)
-	if err != nil || len(entries) != 2 {
-		t.Errorf("only AGENTS.md and config.toml belong there: %v, %v", entries, err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	config := filepath.Join(own, "config.toml")
-	if body, err := os.ReadFile(config); err != nil || strings.Contains(string(body), "secret = ") {
-		t.Errorf("the user's configuration was copied, %v", err)
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
 	}
-	if err := os.WriteFile(config, []byte("changed = true\n"), 0o600); err != nil {
+	if strings.Join(names, " ") != "AGENTS.md auth.json config.toml sessions" {
+		t.Errorf("%v", names)
+	}
+	if err := os.WriteFile(filepath.Join(own, "auth.json"), []byte("renewed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := os.ReadFile(filepath.Join(user, "auth.json")); string(body) != "renewed" {
+		t.Error("the user's own session would end")
+	}
+	if body, _ := os.ReadFile(filepath.Join(user, "AGENTS.md")); string(body) != gentle {
+		t.Error("the user's instructions were changed")
+	}
+}
+
+func TestCodexKeepsRealFilesInItsHome(t *testing.T) {
+	own := codexHome(t, map[string]string{"config.toml": "changed = true\n"})
+	user := codexHome(t, map[string]string{"AGENTS.md": gentle, "config.toml": "a = 1\n", "b.json": "{}"})
+	if err := os.Symlink("/nowhere", filepath.Join(own, "b.json")); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := codex(t, user, own, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if body, _ := os.ReadFile(config); string(body) != "changed = true\n" {
-		t.Error("the second start overwrote the configuration")
+	if body, _ := os.ReadFile(filepath.Join(own, "config.toml")); string(body) != "changed = true\n" {
+		t.Error("a file was lost")
 	}
-	if args, env, err := Codex(own, own, "", "", "", []string{"hi"}, []string{"A=b"}); err != nil || len(args) != 1 || len(env) != 1 {
+	if body, _ := os.ReadFile(filepath.Join(own, "b.json")); string(body) != "{}" {
+		t.Error("an old link was not corrected")
+	}
+}
+
+func TestCodexSignsInAsUsual(t *testing.T) {
+	user := codexHome(t, map[string]string{"AGENTS.md": gentle})
+	for _, args := range [][]string{{"login"}, {"logout"}} {
+		if got, env, err := Codex(user, filepath.Join(t.TempDir(), "own"), "", "", "", args, []string{"A=b"}); err != nil || !slices.Equal(got, args) || len(env) != 1 {
+			t.Error(got, env, err)
+		}
+	}
+	if args, env, err := Codex(user, user, "", "", "", []string{"hi"}, []string{"A=b"}); err != nil || len(args) != 1 || len(env) != 1 {
 		t.Error("a nested session was set up again", args, env, err)
+	}
+}
+
+func TestCodexOverrideIsTheOneThatCounts(t *testing.T) {
+	user := codexHome(t, map[string]string{"AGENTS.md": gentle, "AGENTS.override.md": "mine\n"})
+	_, env, err := codex(t, user, filepath.Join(t.TempDir(), "own"), nil, nil)
+	if err != nil || lookup(env, "CODEX_HOME") != "" {
+		t.Error(env, err)
+	}
+}
+
+func TestCodexWorker(t *testing.T) {
+	const catalog = `{"models":[{"slug":"gpt-9-astra","visibility":"list"},{"slug":"gpt-9-sol","visibility":"hide"},{"slug":"gpt-8-sol","visibility":"list"},{"slug":"gpt-7-sol","visibility":"list"}]}`
+	for name, c := range map[string]struct{ catalog, model, want string }{
+		"newest sol":   {catalog, "", "gpt-8-sol"},
+		"chosen":       {catalog, "own-model", "own-model"},
+		"off":          {catalog, "off", ""},
+		"no catalog":   {"", "", ""},
+		"other models": {`{"models":[{"slug":"x","visibility":"list"}]}`, "", ""},
+	} {
+		user, cache := codexHome(t, map[string]string{"models_cache.json": c.catalog}), t.TempDir()
+		args, env, err := Codex(user, "/own", t.TempDir(), cache, "/bin/echo", []string{"hi"}, []string{"PATH=/bin", "STACKRUDDER_WORKER_MODEL=" + c.model})
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		body, _ := os.ReadFile(filepath.Join(cache, "worker.toml"))
+		file := "agents.worker.config_file=" + quote(filepath.Join(cache, "worker.toml"))
+		if c.want == "" {
+			if slices.Contains(args, file) || lookup(env, "STACKRUDDER_WORKER_MODEL") != "off" {
+				t.Errorf("%s: %v", name, args)
+			}
+		} else if !slices.Contains(args, file) || !strings.HasPrefix(string(body), "model = \""+c.want+"\"\ndeveloper_instructions = \"You carry out") {
+			t.Errorf("%s: %v %.80s", name, args, body)
+		}
+	}
+}
+
+func TestReplacedPrompt(t *testing.T) {
+	for config, want := range map[string]string{
+		"": "",
+		"a = 1\nmodel_instructions_file = \"/x/memory.md\"\n[t]\n": `"/x/memory.md"`,
+		"[profiles.a]\nmodel_instructions_file = \"/x\"\n":         "",
+	} {
+		if got := ReplacedPrompt(codexHome(t, map[string]string{"config.toml": config})); got != want {
+			t.Errorf("%q: %q", config, got)
+		}
 	}
 }

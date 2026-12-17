@@ -18,7 +18,11 @@ import (
 
 	"github.com/TheHypnoo/stackrudder/internal/snapshot"
 	"github.com/TheHypnoo/stackrudder/internal/work"
+	"github.com/TheHypnoo/stackrudder/profiles"
 )
+
+// WorkerModel is the variable with the model that writes for an expensive one.
+const WorkerModel = "STACKRUDDER_WORKER_MODEL"
 
 const (
 	maxTurns   = 5
@@ -162,13 +166,21 @@ func Hook(event, home string, in io.Reader, out io.Writer) error {
 	if e.dir, err = work.SessionDir(home, e.Session); err != nil {
 		return err
 	}
+	lead := ""
 	if event == "start" && codex() {
 		if err := rememberTrust(home); err != nil {
 			return err
 		}
+		// Only here does Codex say which model runs; the model itself does not know.
+		if strings.Contains(e.Model, "astra") && os.Getenv(WorkerModel) != "off" {
+			lead = profiles.CodexLead()
+		}
 	}
-	if _, err := snapshot.Root(e.Dir); err != nil {
-		return nil // not a Git project: there is no change to compare
+	if _, err := snapshot.Root(e.Dir); err != nil { // not a Git project: there is no change to compare
+		if lead == "" {
+			return nil
+		}
+		return json.NewEncoder(out).Encode(starting(lead))
 	}
 	e.logs = filepath.Join(home, "checks")
 	if e.tree, err = snapshot.Open(e.Dir, e.dir); err != nil {
@@ -180,7 +192,7 @@ func Hook(event, home string, in io.Reader, out io.Writer) error {
 	var answer map[string]any
 	switch event {
 	case "start":
-		answer, err = e.start()
+		answer, err = e.start(lead)
 	case "prompt":
 		err = e.prompt()
 	case "passed":
@@ -199,13 +211,23 @@ func Hook(event, home string, in io.Reader, out io.Writer) error {
 }
 
 // start gives a new, resumed or compacted session the work in progress.
-func (e session) start() (map[string]any, error) {
+func starting(text string) map[string]any {
+	return map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "SessionStart", "additionalContext": text}}
+}
+
+func (e session) start(lead string) (map[string]any, error) {
 	w, err := e.work.Active()
-	if err != nil || w == nil {
+	if err != nil {
 		return nil, err
 	}
+	if w == nil {
+		if lead == "" {
+			return nil, nil
+		}
+		return starting(lead), nil
+	}
 	text := "Tracked work is in progress in this project. StackRudder kept it outside the conversation, and the user's messages below are literal. Compare it with `git status` and continue with the first open task when the user wants to go on. If their message is about something else, answer that and leave the tracked work as it is.\n\n" + w.Text(true, e.tree.Branch())
-	return map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "SessionStart", "additionalContext": text}}, nil
+	return starting(strings.TrimSpace(lead + "\n" + text)), nil
 }
 
 func (e session) prompt() error {

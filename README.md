@@ -18,7 +18,7 @@ stackrudder codex
 ```
 
 Arguments go to the client unchanged, for example `stackrudder claude -p "..."`.
-Your configuration is read and never changed, so there is nothing to uninstall:
+StackRudder reads your configuration and never changes it, so there is nothing to uninstall:
 start `claude` or `codex` as usual to work without StackRudder. Windows is not
 supported yet.
 
@@ -33,18 +33,18 @@ attribution. Type `/context` to inspect what was loaded.
 
 If Gentle AI manages your instructions, its marked blocks are left out and your
 own text is kept. In Claude Code its hooks and output style are also off for the
-session. Codex cannot skip its global file, so it uses `~/.stackrudder/codex`
-with its own configuration and sign-in: run `stackrudder codex login` once. Your
-Codex servers, plugins and settings are not copied there; only the Engram and
-CodeGraph servers are configured. Its sandbox blocks the listed secret files and
-writes outside the workspace. Delete that directory to remove it.
+session. Codex cannot skip its global file, so it runs from `~/.stackrudder/codex`,
+which holds your text and links to the rest of your `~/.codex`: the sign-in, settings,
+servers, plugins and sessions are the same ones. Delete that directory to remove it.
 
 ### An expensive model leads, a cheaper one writes
 
 In `stackrudder claude`, a session on Opus, Fable or Mythos decides the approach and
 judges the result, and hands changes of more than about 20 lines to a `worker` agent on
 a cheaper model. The worker starts with the programming tools only, without your MCP
-servers and skills. Codex does not have it yet.
+servers and skills. In `stackrudder codex` the same happens while you use an Astra model,
+with the newest Sol your account offers as the worker. It needs StackRudder's hooks, because
+only they know which model runs, so `codex exec` does not do it.
 
 In the one change of about 150 lines that was measured, this halved what Opus wrote but
 did not lower the cost, because most of it was the context that Opus loads at the start.
@@ -66,7 +66,7 @@ took the start of a session from 51k to 31k tokens.
 
 A server that your own `CLAUDE.md` mentions stays loaded, and so do the ones you list in
 `STACKRUDDER_MCP`, for example `engram,codegraph`. Servers from plugins are not left out
-yet, and Codex loads its servers as usual.
+yet. Codex needs none of this: it loads its servers' tools only when they are used.
 
 Skills stay available, with a shorter list: Claude keeps every name and the descriptions
 of those you use most. If you have many, set `SLASH_COMMAND_TOOL_CHAR_BUDGET`, Claude's
@@ -112,7 +112,7 @@ checked for the other's. Use a worktree for each.
 | `STACKRUDDER_CHECK=always` | Check every code change |
 | `STACKRUDDER_CHECK=off` | No final check, reminders or restored work |
 | `STACKRUDDER_REVIEW_MODEL` | Model for the reviewer; by default, the session's |
-| `STACKRUDDER_WORKER_MODEL` | Model of the worker in Claude, `sonnet` by default; `off` stops delegation |
+| `STACKRUDDER_WORKER_MODEL` | Model of the worker: by default `sonnet` in Claude and the newest Sol in Codex; `off` stops delegation |
 | `STACKRUDDER_MCP` | MCP servers that Claude always loads, separated by commas; `all` loads every one |
 | `STACKRUDDER_HOME` | Directory for the records instead of `~/.stackrudder` |
 

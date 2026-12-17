@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"syscall"
 
 	"github.com/TheHypnoo/stackrudder/internal/finish"
@@ -53,8 +52,8 @@ func start(client string, args []string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := os.Stat(filepath.Join(own, "auth.json")); err != nil && user != own && slices.Contains(env, "CODEX_HOME="+own) {
-			fmt.Fprintln(os.Stderr, "Gentle AI manages your Codex instructions, so this session uses", own+". Sign in once with: stackrudder codex login")
+		if file := launch.ReplacedPrompt(user); file != "" {
+			fmt.Fprintln(os.Stderr, "Your Codex config.toml replaces Codex's built-in instructions with", file+". Unless you want that, remove its model_instructions_file line.")
 		}
 		if hooks, err := finish.CodexHooks(binary); err != nil {
 			return err

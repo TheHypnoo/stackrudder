@@ -713,3 +713,25 @@ func TestCodexTrustIsRemembered(t *testing.T) {
 		t.Error("only the hooks that ran are trusted")
 	}
 }
+
+func TestAstraLeadsInCodex(t *testing.T) {
+	p := setup(t, "exit 1")
+	t.Setenv("STACKRUDDER_CLIENT", "codex")
+	for _, dir := range []string{p.dir, t.TempDir()} { // outside Git too
+		for model, want := range map[string]bool{"gpt-6.3-astra": true, "gpt-6.2-sol": false, "": false} {
+			got := p.hook("start", map[string]any{"cwd": dir, "model": model})["hookSpecificOutput"]
+			if strings.Contains(got, "a cheaper model executes") != want {
+				t.Errorf("%s: %q", model, got)
+			}
+		}
+	}
+	t.Setenv("STACKRUDDER_WORKER_MODEL", "off")
+	if got := p.hook("start", map[string]any{"model": "gpt-6.3-astra"}); len(got) != 0 {
+		t.Errorf("without a worker: %v", got)
+	}
+	t.Setenv("STACKRUDDER_WORKER_MODEL", "")
+	t.Setenv("STACKRUDDER_CLIENT", "claude") // there the rule is in the instructions
+	if got := p.hook("start", map[string]any{"model": "gpt-6.3-astra"}); len(got) != 0 {
+		t.Errorf("in Claude: %v", got)
+	}
+}

@@ -69,24 +69,14 @@ func TestOnlyMemoryAndCodeIndexServersStart(t *testing.T) {
 	}
 }
 
-func TestCodexKeepsBasePromptGuardsAndMemoryIsolation(t *testing.T) {
-	body, err := os.ReadFile("core/codex.toml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	config := string(body)
-	// This key replaces Codex's built-in instructions instead of extending them.
-	if strings.Contains(config, "model_instructions_file") {
-		t.Error("profile must keep Codex's built-in instructions")
-	}
-	for _, line := range []string{
-		`default_permissions = "core"`, `extends = ":workspace"`,
-		`"~/.ssh" = "deny"`, `"~/.aws/credentials" = "deny"`, `"~/Library/Keychains" = "deny"`,
-		`"**/.env" = "deny"`, `"**/*.pem" = "deny"`, `"**/*.key" = "deny"`, `"**/secrets/*" = "deny"`,
-		`env_vars = ["ENGRAM_DATA_DIR"]`,
-	} {
-		if !strings.Contains(config, line+"\n") {
-			t.Errorf("missing %s", line)
+func TestCodexLeadNamesNothingFromClaude(t *testing.T) {
+	text := CodexLead()
+	for _, gone := range []string{"Opus", "Fable", "haiku", "default model"} {
+		if strings.Contains(text, gone) {
+			t.Errorf("%s is still there", gone)
 		}
+	}
+	if !strings.Contains(text, "This replaces the section about delegation.") || !strings.Contains(text, "- The `worker` agent: everything else") {
+		t.Errorf("%s", text)
 	}
 }

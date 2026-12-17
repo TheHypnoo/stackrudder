@@ -25,6 +25,8 @@ const (
 // the command they run is replaced.
 const shim = "#!/bin/sh\necho 'gentle-ai is off in StackRudder sessions' >&2\nexit 0\n"
 
+const workerUse = "Carries out a change or a long command that is already decided, on a cheaper model. Needs the user's words, the decision, the files and the check."
+
 // Command is a script that runs this program, for the session's PATH.
 func Command(binary string) string {
 	return "#!/bin/sh\nexec '" + strings.ReplaceAll(binary, "'", `'\''`) + "' \"$@\"\n"
@@ -66,7 +68,7 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	}
 	instructions, worker := profiles.Core+"\n"+profiles.Work, profiles.Worker
 
-	model := lookup(env, "STACKRUDDER_WORKER_MODEL")
+	model := lookup(env, finish.WorkerModel)
 	if model != "off" { // the agent stays available to a user who asks for it
 		instructions += "\n" + profiles.Lead
 	}
@@ -127,7 +129,7 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 		return nil, nil, err
 	}
 	agents, err := json.Marshal(map[string]any{"worker": map[string]any{
-		"description": "Carries out a change or a long command that is already decided, on a cheaper model. Needs the user's words, the decision, the files and the check.",
+		"description": workerUse,
 		"prompt":      worker, "model": model, // Without the user's MCP servers and skills it starts with a fraction of the context.
 		"tools": []string{"Bash", "Read", "Edit", "Write"},
 	}})
