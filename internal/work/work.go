@@ -518,6 +518,27 @@ func endsIn(script, at, want string) bool {
 	return at == want
 }
 
+// whole is how the agent runs the check of the whole work.
+func (s Store) whole(w *Work) string {
+	if s.Direct {
+		return "stackrudder work check"
+	}
+	return w.Check
+}
+
+// Sound says whether the code is known to work, so that a session that takes the work over
+// does not mistake an older failure for its own.
+func (s Store) Sound(w *Work) (string, error) {
+	now, err := s.Tree.Take()
+	if err != nil {
+		return "", err
+	}
+	if w.Proofs[w.Check] == now {
+		return "The check of the whole work passed on exactly this code.", nil
+	}
+	return fmt.Sprintf("The check of the whole work has not passed on the current code. In a new session, run `%s` before the next change, to know what already fails.", s.whole(w)), nil
+}
+
 // Remaining lists what is missing before the work is complete.
 func (s Store) Remaining(w *Work) ([]string, error) {
 	var missing []string
@@ -534,11 +555,7 @@ func (s Store) Remaining(w *Work) ([]string, error) {
 		return nil, err
 	}
 	if w.Proofs[w.Check] != now {
-		how := w.Check
-		if s.Direct {
-			how = "stackrudder work check"
-		}
-		missing = append(missing, "the check of the whole work on the final code: "+how)
+		missing = append(missing, "the check of the whole work on the final code: "+s.whole(w))
 	}
 	return missing, nil
 }

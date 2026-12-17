@@ -81,7 +81,8 @@ until you accept, and `codex exec` skips them without asking.
 **Long work.** For a request with several results, the agent runs
 `stackrudder work start` and the program keeps your literal messages, the tasks
 and the proof of each one in `~/.stackrudder/work`, never in the repository. A
-new or compacted session gets them back. A task closes only when its check
+new or compacted session gets them back, and is told whether the
+whole check passed on the current code. A task closes only when its check
 command passed on the current code. Claude Code, not the agent, reports that result;
 in Codex the program runs the check itself, inside Codex's sandbox. If the session
 that does the work stops early it is told once what is missing; other sessions are

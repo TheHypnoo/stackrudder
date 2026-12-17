@@ -226,7 +226,11 @@ func (e session) start(lead string) (map[string]any, error) {
 		}
 		return starting(lead), nil
 	}
-	text := "Tracked work is in progress in this project. StackRudder kept it outside the conversation, and the user's messages below are literal. Compare it with `git status` and continue with the first open task when the user wants to go on. If their message is about something else, answer that and leave the tracked work as it is.\n\n" + w.Text(true, e.tree.Branch())
+	sound, err := e.work.Sound(w)
+	if err != nil {
+		return nil, err
+	}
+	text := "Tracked work is in progress in this project. StackRudder kept it outside the conversation, and the user's messages below are literal. Compare it with `git status` and continue with the first open task when the user wants to go on. If their message is about something else, answer that and leave the tracked work as it is.\n\n" + w.Text(true, e.tree.Branch()) + "\n" + sound
 	return starting(strings.TrimSpace(lead + "\n" + text)), nil
 }
 

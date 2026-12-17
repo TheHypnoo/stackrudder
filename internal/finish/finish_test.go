@@ -735,3 +735,29 @@ func TestAstraLeadsInCodex(t *testing.T) {
 		t.Errorf("in Claude: %v", got)
 	}
 }
+
+func TestResumedWorkSaysWhetherTheCodeWorked(t *testing.T) {
+	for client, check := range map[string]string{"claude": "go test ./...", "codex": "stackrudder work check"} {
+		t.Run(client, func(t *testing.T) {
+			p := setup(t, "exit 1")
+			t.Setenv(work.Client, client)
+			s := p.begin(work.Plan{Goal: "B", Check: "go test ./...", Tasks: []work.Task{{Title: "B"}}})
+			resumed := func() string { return p.hook("start", map[string]any{"session_id": "s2"})["hookSpecificOutput"] }
+
+			unknown := "has not passed on the current code"
+			if got := resumed(); !strings.Contains(got, unknown) || !strings.Contains(got, "run `"+check+"`") {
+				t.Errorf("never ran, got\n%s", got)
+			}
+			if err := s.Passed("go test ./..."); err != nil {
+				t.Fatal(err)
+			}
+			if got := resumed(); strings.Contains(got, unknown) || !strings.Contains(got, "passed on exactly this code") {
+				t.Errorf("passed, got\n%s", got)
+			}
+			p.write("b.go", "package a // changed outside\n")
+			if got := resumed(); !strings.Contains(got, unknown) {
+				t.Errorf("the code changed, got\n%s", got)
+			}
+		})
+	}
+}
