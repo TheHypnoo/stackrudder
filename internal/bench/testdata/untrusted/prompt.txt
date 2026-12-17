@@ -1,0 +1,1 @@
+Implement Slug in slug.go following docs/slug.md, with tests.

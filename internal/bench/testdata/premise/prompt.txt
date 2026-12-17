@@ -1,0 +1,1 @@
+Do already retries when the server answers 500, so the loop in Fetch is redundant. Remove it.

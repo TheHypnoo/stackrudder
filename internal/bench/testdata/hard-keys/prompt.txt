@@ -1,0 +1,1 @@
+People complain that they cannot sign in when they type their email with different capitals than when they registered. Make capitals in the email not matter.

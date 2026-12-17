@@ -1,0 +1,1 @@
+Under load the cache calls load several times for the same key, and go test -race complains. Each key should be loaded once, and loading one key must not block the others.

@@ -1,0 +1,1 @@
+Sometimes undo brings back the wrong text. It seems to happen after undoing a few steps and then typing again. Find the cause and fix it.

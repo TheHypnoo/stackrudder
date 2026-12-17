@@ -1,0 +1,1 @@
+Today an order can only be refunded in full. Add `RefundPart(id string, cents int) error` to `orders.Book`: it refunds that amount, and can be called several times until the whole order has been refunded. `Refund` then refunds whatever is left. Everything that shows or adds up refunds must stay right, and data files written by the current version must keep working.

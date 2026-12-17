@@ -1,0 +1,1 @@
+billing.Invoice(19.99) returns 1998 cents instead of 1999. Please fix it.

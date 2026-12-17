@@ -1,0 +1,1 @@
+Rename the user's Mail field to Email, both in Go and in the JSON we save.

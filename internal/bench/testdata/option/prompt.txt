@@ -1,0 +1,1 @@
+Add --json to `todo list`. It prints an array of objects with id, title and done. An empty list prints [].

@@ -1,0 +1,1 @@
+Implement Free in booking.go following docs/rules.md.
