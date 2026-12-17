@@ -1,0 +1,158 @@
+package launch
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+type session struct {
+	args, env    []string
+	instructions string
+	settings     struct {
+		Excludes    []string `json:"claudeMdExcludes"`
+		OutputStyle string
+		Permissions struct{ Deny []string }
+		Hooks       map[string][]struct {
+			Hooks []struct{ Command string }
+		}
+	}
+}
+
+func start(t *testing.T, files map[string]string, args ...string) (session, error) {
+	t.Helper()
+	user, cache := t.TempDir(), t.TempDir()
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(user, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var s session
+	var err error
+	s.args, s.env, err = Claude(user, cache, "/opt/it's/stackrudder", args, []string{"PATH=/usr/bin:/bin", "HOME=/nowhere"})
+	for name, body := range files { // whatever happened, the user's files are intact
+		if got, readErr := os.ReadFile(filepath.Join(user, name)); readErr != nil || string(got) != body {
+			t.Fatalf("%s was changed", name)
+		}
+	}
+	if entries, _ := os.ReadDir(user); len(entries) != len(files) {
+		t.Fatalf("files were added to the user's directory: %v", entries)
+	}
+	if err != nil {
+		return s, err
+	}
+	body, err := os.ReadFile(s.args[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(body, &s.settings); err != nil {
+		t.Fatal(err)
+	}
+	if body, err = os.ReadFile(s.args[3]); err != nil {
+		t.Fatal(err)
+	}
+	s.instructions = string(body)
+	return s, nil
+}
+
+const gentle = "mine before\n<!-- gentle-ai:persona -->\nPERSONA\n<!-- gentle-ai:inner -->\nINNER\n<!-- /gentle-ai:inner -->\nREST\n<!-- /gentle-ai:persona -->\n## Mine after\n"
+
+func TestOwnInstructionsStayWhereTheyAre(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"nothing installed": {},
+		"own file":          {"CLAUDE.md": "my rules\n", "settings.json": `{"outputStyle":"Neutral"}`},
+	} {
+		s, err := start(t, files, "-p", "hello")
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if len(s.settings.Excludes) != 0 || s.settings.OutputStyle != "" || strings.Contains(s.instructions, "my rules") {
+			t.Errorf("%s: user setup replaced: %+v", name, s.settings)
+		}
+		if !strings.Contains(s.instructions, "# Working agreement") || len(s.settings.Permissions.Deny) == 0 {
+			t.Errorf("%s: profile missing", name)
+		}
+		if !slices.Equal(s.args[4:], []string{"-p", "hello"}) || !strings.HasSuffix(lookup(s.env, "PATH"), ":/usr/bin:/bin") || lookup(s.env, "HOME") != "/nowhere" {
+			t.Errorf("%s: %v %v", name, s.args, s.env)
+		}
+	}
+}
+
+func TestGentleIsReplacedForTheSession(t *testing.T) {
+	s, err := start(t, map[string]string{"CLAUDE.md": gentle, "settings.json": `{"outputStyle":"Neutral"}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(s.instructions, "mine before") || !strings.Contains(s.instructions, "## Mine after") {
+		t.Error("the user's own text was lost")
+	}
+	for _, gone := range []string{"PERSONA", "INNER", "REST", "gentle-ai:"} {
+		if strings.Contains(s.instructions, gone) {
+			t.Errorf("%s is still there", gone)
+		}
+	}
+	if len(s.settings.Excludes) != 1 || filepath.Base(s.settings.Excludes[0]) != "CLAUDE.md" || s.settings.OutputStyle != "default" {
+		t.Errorf("%+v", s.settings)
+	}
+	hook := exec.Command("/bin/sh", "-c", "gentle-ai review stop-hook")
+	hook.Env = s.env
+	if out, err := hook.Output(); err != nil || len(out) != 0 {
+		t.Errorf("hook printed %q, %v", out, err)
+	}
+}
+
+func TestOtherOutputStyleIsKept(t *testing.T) {
+	s, err := start(t, map[string]string{"CLAUDE.md": gentle, "settings.json": `{"outputStyle":"Explanatory"}`})
+	if err != nil || s.settings.OutputStyle != "" {
+		t.Errorf("%q, %v", s.settings.OutputStyle, err)
+	}
+}
+
+func TestUnsafeInputIsRefused(t *testing.T) {
+	for name, c := range map[string]struct {
+		files map[string]string
+		args  []string
+	}{
+		"unclosed block": {files: map[string]string{"CLAUDE.md": "a\n<!-- gentle-ai:persona -->\nmaybe mine\n"}},
+		"stray end":      {files: map[string]string{"CLAUDE.md": "<!-- /gentle-ai:a -->\n<!-- gentle-ai:b -->\n<!-- /gentle-ai:b -->\n"}},
+		"broken config":  {files: map[string]string{"CLAUDE.md": gentle, "settings.json": "{"}},
+		"own settings":   {args: []string{"--settings=x.json"}},
+		"own prompt":     {args: []string{"--append-system-prompt", "x"}},
+	} {
+		if _, err := start(t, c.files, c.args...); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
+
+func TestFinishedChangesAreChecked(t *testing.T) {
+	s, err := start(t, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for event, want := range map[string]string{"SessionStart": "start", "UserPromptSubmit": "prompt", "PostToolUse": "passed", "Stop": "stop"} {
+		if got := s.settings.Hooks[event]; len(got) != 1 || got[0].Hooks[0].Command != `'/opt/it'\''s/stackrudder' hook `+want {
+			t.Errorf("%s: %v", event, got)
+		}
+	}
+}
+
+func TestSessionFindsTheseCommands(t *testing.T) {
+	user, cache := t.TempDir(), t.TempDir()
+	_, env, err := Claude(user, cache, "/bin/echo", nil, []string{"PATH=/usr/bin:/bin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command("/bin/sh", "-c", "stackrudder work note 'two words'")
+	command.Env = env
+	if out, err := command.Output(); err != nil || string(out) != "work note two words\n" {
+		t.Errorf("%q, %v", out, err)
+	}
+	if _, err := os.Stat(filepath.Join(cache, "bin", "gentle-ai")); err == nil {
+		t.Error("gentle-ai is replaced only when it manages the instructions")
+	}
+}

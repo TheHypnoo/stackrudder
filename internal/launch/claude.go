@@ -1,0 +1,163 @@
+// Package launch starts a client with the StackRudder profile for one session.
+// The user's own configuration is read, never written, so there is nothing to uninstall.
+package launch
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/TheHypnoo/stackrudder/internal/finish"
+	"github.com/TheHypnoo/stackrudder/internal/work"
+	"github.com/TheHypnoo/stackrudder/profiles"
+)
+
+const (
+	blockStart = "<!-- gentle-ai:"
+	blockEnd   = "<!-- /gentle-ai:"
+)
+
+// Gentle AI hooks in the user's settings cannot be removed for one session, so
+// the command they run is replaced.
+const shim = "#!/bin/sh\necho 'gentle-ai is off in StackRudder sessions' >&2\nexit 0\n"
+
+// Command is a script that runs this program, for the session's PATH.
+func Command(binary string) string {
+	return "#!/bin/sh\nexec '" + strings.ReplaceAll(binary, "'", `'\''`) + "' \"$@\"\n"
+}
+
+// Claude writes the session files to cache and returns the arguments and
+// environment for the client. userDir is the user's Claude Code directory and
+// binary is this program, which the session calls to check finished changes.
+func Claude(userDir, cache, binary string, args, env []string) ([]string, []string, error) {
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "--settings") || strings.HasPrefix(arg, "--append-system-prompt") {
+			return nil, nil, fmt.Errorf("%s is already used by StackRudder; put it in your own settings or instructions", arg)
+		}
+	}
+	var settings map[string]any
+	if err := json.Unmarshal(profiles.ClaudeSettings, &settings); err != nil {
+		return nil, nil, err
+	}
+	delete(settings, "claudeMdExcludes") // the user's instructions are their personal layer
+	settings["hooks"] = finish.Hooks(binary)
+	// These commands only write StackRudder's own records, outside the project.
+	settings["permissions"].(map[string]any)["allow"] = []string{"Bash(stackrudder work)", "Bash(stackrudder work *)"}
+	settings["sandbox"] = map[string]any{"excludedCommands": []string{"stackrudder work *"}}
+	bin := filepath.Join(cache, "bin")
+	if err := write(filepath.Join(bin, "stackrudder"), []byte(Command(binary)), 0o700); err != nil {
+		return nil, nil, err
+	}
+	env = append(env, "PATH="+bin+string(os.PathListSeparator)+lookup(env, "PATH"), work.Client+"=claude")
+	instructions := profiles.Core + "\n" + profiles.Work
+
+	file := filepath.Join(userDir, "CLAUDE.md")
+	body, err := os.ReadFile(file)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, err
+	}
+	if strings.Contains(string(body), blockStart) {
+		own, err := withoutGentleBlocks(string(body))
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", file, err)
+		}
+		if own != "" {
+			instructions += "\n" + own + "\n"
+		}
+		settings["claudeMdExcludes"] = []string{file}
+		style, err := outputStyle(filepath.Join(userDir, "settings.json"))
+		if err != nil {
+			return nil, nil, err
+		}
+		if style == "Neutral" || style == "Gentleman" {
+			settings["outputStyle"] = "default"
+		}
+		if err := write(filepath.Join(bin, "gentle-ai"), []byte(shim), 0o700); err != nil {
+			return nil, nil, err
+		}
+	} else if err := os.Remove(filepath.Join(bin, "gentle-ai")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, err
+	}
+
+	config, err := json.Marshal(settings)
+	if err != nil {
+		return nil, nil, err
+	}
+	settingsFile, instructionsFile := filepath.Join(cache, "settings.json"), filepath.Join(cache, "instructions.md")
+	if err := write(settingsFile, config, 0o600); err != nil {
+		return nil, nil, err
+	}
+	if err := write(instructionsFile, []byte(instructions), 0o600); err != nil {
+		return nil, nil, err
+	}
+	return append([]string{"--settings", settingsFile, "--append-system-prompt-file", instructionsFile}, args...), env, nil
+}
+
+// withoutGentleBlocks keeps only what the user wrote. Blocks can be nested.
+func withoutGentleBlocks(body string) (string, error) {
+	var own []string
+	open := ""
+	for line := range strings.Lines(body) {
+		mark := strings.TrimSpace(line)
+		switch {
+		case open == "" && strings.HasPrefix(mark, blockStart):
+			open = strings.TrimPrefix(mark, blockStart)
+		case open == "" && strings.HasPrefix(mark, blockEnd):
+			return "", fmt.Errorf("unexpected %s", mark)
+		case open == "":
+			own = append(own, line)
+		case mark == blockEnd+open:
+			open = ""
+		}
+	}
+	if open != "" {
+		return "", fmt.Errorf("block %s%s is not closed", blockStart, open)
+	}
+	return strings.TrimSpace(strings.Join(own, "")), nil
+}
+
+func outputStyle(file string) (string, error) {
+	body, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var s struct{ OutputStyle string }
+	if err := json.Unmarshal(body, &s); err != nil {
+		return "", fmt.Errorf("%s: %w", file, err)
+	}
+	return s.OutputStyle, nil
+}
+
+func lookup(env []string, name string) string {
+	value := ""
+	for _, e := range env { // the last one wins, as in exec
+		if v, ok := strings.CutPrefix(e, name+"="); ok {
+			value = v
+		}
+	}
+	return value
+}
+
+// write replaces the file in one step, because sessions can start together.
+func write(path string, body []byte, mode fs.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".new-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(body)
+	if err := errors.Join(err, f.Chmod(mode), f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
