@@ -80,3 +80,13 @@ func TestCodexLeadNamesNothingFromClaude(t *testing.T) {
 		t.Errorf("%s", text)
 	}
 }
+
+// The program starts the reviewer, so no text that loads with Work may ask the agent for one.
+func TestOnlyTheProgramStartsAReviewer(t *testing.T) {
+	if !strings.Contains(Work, "do not start a reviewer yourself") {
+		t.Fatal("Work no longer says who starts the reviewer")
+	}
+	if strings.Contains(strings.ToLower(Core+Lead), "reviewer") {
+		t.Error("Core or Lead asks the agent for a reviewer, against Work")
+	}
+}

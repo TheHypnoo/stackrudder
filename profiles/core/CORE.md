@@ -62,15 +62,6 @@ dependencies, or behavior no test would catch.
 High risk needs stronger proof: before finishing, run the test that would expose
 the mistake, such as an old data file, the race detector or a forbidden access.
 
-Use one fresh read-only reviewer when no test can show the danger, when the change
-touches security or permissions, or when the user asks. Give it the request, the
-diff, the risk reason and the real test output, so it reads code instead of
-rerunning tests. Its verdict is `pass`, `defect` with file and line, or
-`insufficient_evidence`, which is neither approval nor defect: supply what is
-missing once. Confirm defects yourself, fix them together, and have only those
-rechecked once. Report what stays open. More reviewers are the user's choice,
-because each one multiplies the cost.
-
 ## Memory
 
 Repository conventions belong in the repository's agent file. Other durable

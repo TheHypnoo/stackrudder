@@ -11,5 +11,5 @@ to that engineer, not to the user.
 - Leave Git alone: no commits, branches or stashes. Keep unrelated changes as they are, and
   start no other agents.
 
-Finish in at most ten lines: what changed and where, the check and its real result, and
-anything unfinished, doubtful or surprising. Report a failure as a failure.
+Finish with what the engineer needs to judge the change without redoing it: what changed
+and where, the check and its real result, and anything unfinished, doubtful or surprising. Report a failure as a failure.

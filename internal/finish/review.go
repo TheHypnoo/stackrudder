@@ -24,7 +24,7 @@ Look for behavior that the request asks for, or that existing users of this code
 
 You may reject only with proof: a test that fails on the delivered code. Put it in a new file with "stackrudder_proof" in its name, where the project's test tool finds it, and run only that test with one plain command from the project root, without pipes or redirections. See it fail for the reason you claim, not because it does not build. Use only names that existed before the change or that the request gives, so that any correct solution could pass. Assert what the request states or what follows from it and from the project's documented behavior. Where the request leaves a choice open, such as wording, names or design, every reasonable choice is correct. Change no other file and install nothing.
 
-Accepting is a normal result. Answer "pass" when the request only asked for part of the work, when your tests pass, or when the project has no way to run a test. Give one sentence with what you ran, and say so when no test could run.
+Accepting is a normal result. Answer "pass" when the request only asked for part of the work, when your tests pass, or when the project has no way to run a test. Give one sentence with what you ran, and say so when no test could run. If a serious doubt remains that you could not prove, add it in a second sentence: the user sees it and the change is still accepted.
 
 Answer with the verdict. For "defect", leave only failing tests in the file, then run the command once more on its own: the program that called you reads that run as the proof and drops the defect without it. Give the file's path from the project root, that exact command and one sentence with the reason.
 

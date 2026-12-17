@@ -383,7 +383,7 @@ func (e session) check(turns []turn, change string) (answer map[string]any, bloc
 	}
 	switch record.Outcome {
 	case "pass":
-		return note(fmt.Sprintf("an independent check found no defect (%.0f s): %s", record.Seconds, limit(v.Reason, 300))), false, nil
+		return note(fmt.Sprintf("an independent check found no defect (%.0f s): %s", record.Seconds, limit(v.Reason, 600))), false, nil
 	case "defect":
 		return map[string]any{"decision": "block", "reason": v.handoff(), "systemMessage": "StackRudder: an independent check sent the change back with a failing test: " + v.Reason}, true, nil
 	case "unproven":
