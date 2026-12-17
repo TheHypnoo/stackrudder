@@ -15,7 +15,9 @@ import (
 
 func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
-const usage = `Usage: stackrudder replay [--summary] < events.json
+const usage = `Usage: stackrudder (claude|codex) [CLIENT ARGUMENTS...]
+       stackrudder work (start|show|add|done|drop|note|abandon)
+       stackrudder replay [--summary] < events.json
        stackrudder compare < trials.json
        stackrudder plan < request.json
        stackrudder collect request.json < events.jsonl
@@ -41,7 +43,11 @@ Plan prints an invocation only; collect reads JSONL from stdin.
        stackrudder session init-db DIR LIMIT
        stackrudder session history DIR
        stackrudder workflow (--live|--live-write) DIR WORKSPACE < workflow.json
-Only run and workflow start Codex. Use --live for lookup or --live-write for edits.
+       stackrudder bench run --live DIR GENTLE_FILE MODEL EFFORT REPEATS CAP_USD [--tasks DIR] [--arm ARM] [TASK...]
+       stackrudder bench report < results.jsonl
+Bench run starts Claude Code three times per task and consumes quota; the cap applies to each run.
+Claude and codex start that client with the StackRudder profile and change none of its files.
+Run and workflow also start Codex. Use --live for lookup or --live-write for edits.
 Route previews the workflow. Workflow reserves all steps in a SQLite session before launch.
 Check validates local files from a JSON array with no provider or session.
 Plan a terminal invocation without launching it, or collect one Codex turn.
@@ -51,6 +57,19 @@ Read a JSON array of synthetic launches and responses; write a JSON report.
   --summary  Show evidence coverage and model mismatches instead of individual launches.`
 
 func run(args []string, in io.Reader, out, stderr io.Writer) int {
+	if len(args) == 2 && args[0] == "hook" {
+		return runHook(args[1], in, out, stderr)
+	}
+	if len(args) > 0 && args[0] == "work" {
+		return runWork(args[1:], out, stderr)
+	}
+	if len(args) > 0 && args[0] == "bench" {
+		return runBench(args[1:], in, out, stderr)
+	}
+	if len(args) > 0 && (args[0] == "claude" || args[0] == "codex") {
+		fmt.Fprintf(stderr, "%s: %v\n", args[0], start(args[0], args[1:])) // returns only on failure
+		return 1
+	}
 	if len(args) == 6 && args[0] == "pilot" && args[1] == "audit" && args[2] == "reviewer-v5" && args[4] == "--tests" {
 		result, err := pilot.AuditReview(args[3], args[5], in)
 		if err == nil {

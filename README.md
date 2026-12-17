@@ -6,6 +6,77 @@ Local tools for measuring and directing coding agents across development environ
 and compare evidence offline with Go 1.27.5. Only the opt-in `run` and
 `workflow` commands launch Codex and can consume provider quota. No daemon is required.
 
+### Try the short core profile
+
+Build the command, then start a client in any project through it:
+
+```sh
+go build -o /usr/local/bin/stackrudder ./cmd/stackrudder
+cd /path/to/project
+stackrudder claude
+stackrudder codex
+```
+
+Arguments go to the client unchanged, for example `stackrudder claude -p "..."`.
+Your configuration is read and never changed, so there is nothing to uninstall:
+start `claude` or `codex` as usual to work without StackRudder. Windows is not
+supported yet.
+
+Instructions come in layers. The core applies to everyone. Your own
+`~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md` adds personal rules, such as
+"commit, push and open the pull request without asking". The repository's
+`CLAUDE.md` or `AGENTS.md` adds project rules.
+
+With Claude Code, your plugins, skills, MCP servers, hooks and permissions stay.
+The session adds deny rules for common secret files and leaves out commit
+attribution. Type `/context` to inspect what was loaded.
+
+If Gentle AI manages your instructions, its marked blocks are left out and your
+own text is kept. In Claude Code its hooks and output style are also off for the
+session. Codex cannot skip its global file, so it uses `~/.stackrudder/codex`
+with its own configuration and sign-in: run `stackrudder codex login` once. Your
+Codex servers, plugins and settings are not copied there; only the Engram and
+CodeGraph servers are configured. Its sandbox blocks the listed secret files and
+writes outside the workspace. Delete that directory to remove it.
+
+### Long work and the final check
+
+Both work in `stackrudder claude` and `stackrudder codex`, inside a Git project.
+Codex asks once whether you trust StackRudder's three hooks; nothing below happens
+until you accept, and `codex exec` skips them without asking.
+
+**Long work.** For a request with several results, the agent runs
+`stackrudder work start` and the program keeps your literal messages, the tasks
+and the proof of each one in `~/.stackrudder/work`, never in the repository. A
+new or compacted session gets them back. A task closes only when its check
+command passed on the current code. Claude Code, not the agent, reports that result;
+in Codex the program runs the check itself, inside Codex's sandbox. If the session
+that does the work stops early it is told once what is missing; other sessions are
+left alone. Run `stackrudder work show` to read the state yourself, or
+`stackrudder work` for help.
+
+So that work can start from your own words, the latest messages of every session are
+kept in `~/.stackrudder/checks` and removed after a week without use.
+
+**Final check.** A fresh reviewer gets your request and the change in a
+disposable copy of the project. It can send the change back once, and only with
+a test that was seen failing. It runs when tracked work is complete, when the
+agent declares `Risk: high`, and when sensitive paths change, such as
+migrations, authentication or CI workflows. It costs about as much as a small
+change, and a check that fails or takes over six minutes never blocks you. The
+reviewer is the session's own client. In Codex it ignores your `config.toml`, so it
+needs the standard provider, and its cost is not reported.
+
+Two sessions that edit the same checkout at once share their changes, so each may be
+checked for the other's. Use a worktree for each.
+
+| Variable | Effect |
+| --- | --- |
+| `STACKRUDDER_CHECK=always` | Check every code change |
+| `STACKRUDDER_CHECK=off` | No final check, reminders or restored work |
+| `STACKRUDDER_REVIEW_MODEL` | Model for the reviewer; by default, the session's |
+| `STACKRUDDER_HOME` | Directory for the records instead of `~/.stackrudder` |
+
 ### Prepare the nine-run pilot offline
 
 ```sh

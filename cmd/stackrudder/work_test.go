@@ -1,0 +1,49 @@
+package main
+
+import (
+	"bytes"
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+func TestWorkCommands(t *testing.T) {
+	dir := t.TempDir()
+	if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	t.Chdir(dir)
+	t.Setenv("STACKRUDDER_HOME", t.TempDir())
+	for _, c := range []struct {
+		args []string
+		code int
+		want string
+	}{
+		{nil, 0, "stackrudder work start GOAL"},
+		{[]string{"show"}, 0, "No tracked work"},
+		{[]string{"done", "1"}, 1, "no tracked work"},
+		{[]string{"start", "goal", "make test", "only a title"}, 1, "expected: start"},
+		{[]string{"start", "goal", "make test", "first", "make first", "second", ""}, 0, "Next: task 1, first"},
+		{[]string{"done", "1"}, 0, "closes as soon as its check passes"},
+		{[]string{"done", "2"}, 1, "no check"},
+		{[]string{"done", "2", "read", "it"}, 0, "Next: task 1"},
+		{[]string{"done", "9"}, 1, "no task 9"},
+		{[]string{"done"}, 1, "number"},
+		{[]string{"drop", "1"}, 1, "reason"},
+		{[]string{"drop", "1", "not wanted"}, 0, "make test"},
+		{[]string{"add", "third", "make third"}, 0, "task 3, third"},
+		{[]string{"note", "chose B"}, 0, "Saved"},
+		{[]string{"show"}, 0, "- chose B"},
+		{[]string{"show"}, 0, "1. [dropped] first (check: make first) - not wanted"},
+		{[]string{"nonsense"}, 1, "unknown command"},
+		{[]string{"abandon"}, 1, "reason"},
+		{[]string{"abandon", "user said so"}, 0, "ended"},
+		{[]string{"show"}, 0, "No tracked work"},
+	} {
+		var out, stderr bytes.Buffer
+		code := run(append([]string{"work"}, c.args...), strings.NewReader(""), &out, &stderr)
+		if code != c.code || !strings.Contains(out.String()+stderr.String(), c.want) {
+			t.Errorf("%v: %d %s%s", c.args, code, out.String(), stderr.String())
+		}
+	}
+}
