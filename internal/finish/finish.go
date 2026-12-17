@@ -1,0 +1,458 @@
+// Package finish connects the events of Claude Code and Codex to the tracked work and to the final
+// check. In that check an independent reviewer sees the request and the change, and can
+// send it back only with a test that this program saw failing.
+package finish
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/TheHypnoo/stackrudder/internal/snapshot"
+	"github.com/TheHypnoo/stackrudder/internal/work"
+)
+
+const (
+	maxTurns   = 5
+	maxText    = 6_000
+	maxChange  = 200_000
+	checkLimit = 6 * time.Minute
+)
+
+type hook struct {
+	client, name, matcher, status string // client is the client's name for the event, name is ours
+	timeout                       time.Duration
+}
+
+var hooks = []hook{
+	{"SessionStart", "start", "", "", 30 * time.Second},
+	{"UserPromptSubmit", "prompt", "", "", 30 * time.Second},
+	{"PostToolUse", "passed", "Bash", "", 30 * time.Second},
+	{"Stop", "stop", "", "StackRudder is checking the work", checkLimit + time.Minute},
+}
+
+func (h hook) command(binary string) string {
+	return fmt.Sprintf("'%s' hook %s", strings.ReplaceAll(binary, "'", `'\''`), h.name)
+}
+
+// Hooks returns the Claude Code hooks that call this binary.
+func Hooks(binary string) map[string]any {
+	all := map[string]any{}
+	for _, h := range hooks {
+		one := map[string]any{"type": "command", "command": h.command(binary), "timeout": int(h.timeout.Seconds())}
+		if h.status != "" {
+			one["statusMessage"] = h.status
+		}
+		group := map[string]any{"hooks": []any{one}}
+		if h.matcher != "" {
+			group["matcher"] = h.matcher
+		}
+		all[h.client] = []any{group}
+	}
+	return all
+}
+
+// CodexHooks returns the same hooks as Codex settings. Codex adds them to the user's own.
+// PostToolUse is missing because it does not say there whether the command failed.
+func CodexHooks(binary string) ([]string, error) {
+	var all []string
+	for _, h := range hooks {
+		if h.name == "passed" {
+			continue
+		}
+		command, err := json.Marshal(h.command(binary)) // a JSON string is also a TOML string
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, fmt.Sprintf(`hooks.%s=[{hooks=[{type="command",command=%s,timeout=%d,statusMessage=%q}]}]`, h.client, command, int(h.timeout.Seconds()), h.status))
+	}
+	return all, nil
+}
+
+// Codex skips hooks until the user trusts them, without telling this program. So the first
+// hook that runs leaves this file, with the definitions that were trusted.
+func trusted(home string) string { return filepath.Join(home, "codex-hooks") }
+
+// CodexTrusts reports whether these hooks have run before.
+func CodexTrusts(home string, hooks []string) bool {
+	body, err := os.ReadFile(trusted(home))
+	return err == nil && string(body) == strings.Join(hooks, "\n")
+}
+
+func rememberTrust(home string) error {
+	binary, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	hooks, err := CodexHooks(binary)
+	if err != nil || CodexTrusts(home, hooks) {
+		return err
+	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(trusted(home), []byte(strings.Join(hooks, "\n")), 0o600)
+}
+
+type input struct {
+	Session    string                          `json:"session_id"`
+	Dir        string                          `json:"cwd"`
+	Model      string                          `json:"model"` // not documented by Claude Code, which sends it since 2.1.351 or earlier
+	Prompt     string                          `json:"prompt"`
+	Answer     string                          `json:"last_assistant_message"`
+	Background []struct{ Type, Status string } `json:"background_tasks"`
+	Tool       struct{ Command string }        `json:"tool_input"`
+	Result     struct {
+		Background string `json:"backgroundTaskId"`
+	} `json:"tool_response"`
+}
+
+type turn struct{ User, Agent string }
+
+// state is what one session needs between its hooks.
+type state struct {
+	Turns  []turn
+	Base   string    // tree before the current request, or before one that was interrupted
+	Seen   string    // tree when the user last wrote
+	At     time.Time // when the current request arrived
+	Done   bool      // the current request ended
+	Nudged bool      // the agent was already told what is missing
+}
+
+// session joins what one event needs.
+type session struct {
+	input
+	dir  string // state of this session
+	logs string
+	tree snapshot.Repository
+	work work.Store
+}
+
+// Record is one line of checks.jsonl, next to the session states.
+type Record struct {
+	Session string  `json:"session"`
+	Outcome string  `json:"outcome"` // pass, defect, unproven or error
+	Reason  string  `json:"reason,omitempty"`
+	CostUSD float64 `json:"cost_usd"`
+	Seconds float64 `json:"seconds"`
+}
+
+// codex reports whether the session's client is Codex.
+func codex() bool { return os.Getenv(work.Client) == "codex" }
+
+// Hook handles one event. home is StackRudder's own directory. It returns an error only
+// for this program's log: a broken hook must never hold up the session.
+func Hook(event, home string, in io.Reader, out io.Writer) error {
+	if os.Getenv("STACKRUDDER_CHECK") == "off" {
+		return nil
+	}
+	var e session
+	if err := json.NewDecoder(in).Decode(&e.input); err != nil {
+		return err
+	}
+	var err error
+	if e.dir, err = work.SessionDir(home, e.Session); err != nil {
+		return err
+	}
+	if event == "start" && codex() {
+		if err := rememberTrust(home); err != nil {
+			return err
+		}
+	}
+	if _, err := snapshot.Root(e.Dir); err != nil {
+		return nil // not a Git project: there is no change to compare
+	}
+	e.logs = filepath.Join(home, "checks")
+	if e.tree, err = snapshot.Open(e.Dir, e.dir); err != nil {
+		return err
+	}
+	if e.work, err = work.For(home, e.Dir, e.Session); err != nil {
+		return err
+	}
+	var answer map[string]any
+	switch event {
+	case "start":
+		answer, err = e.start()
+	case "prompt":
+		err = e.prompt()
+	case "passed":
+		if e.Result.Background == "" { // a command in the background has not finished
+			err = e.work.Passed(e.Tool.Command)
+		}
+	case "stop":
+		answer, err = e.stop()
+	default:
+		err = fmt.Errorf("unknown event %q", event)
+	}
+	if err != nil || answer == nil {
+		return err
+	}
+	return json.NewEncoder(out).Encode(answer)
+}
+
+// start gives a new, resumed or compacted session the work in progress.
+func (e session) start() (map[string]any, error) {
+	w, err := e.work.Active()
+	if err != nil || w == nil {
+		return nil, err
+	}
+	text := "Tracked work is in progress in this project. StackRudder kept it outside the conversation, and the user's messages below are literal. Compare it with `git status` and continue with the first open task when the user wants to go on. If their message is about something else, answer that and leave the tracked work as it is.\n\n" + w.Text(true, e.tree.Branch())
+	return map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "SessionStart", "additionalContext": text}}, nil
+}
+
+func (e session) prompt() error {
+	if err := e.work.Hear(e.Prompt); err != nil {
+		return err
+	}
+	s, err := e.load()
+	if err != nil {
+		return err
+	}
+	if s.Seen, err = e.tree.Take(); err != nil {
+		return err
+	}
+	// A request that was interrupted keeps its starting point. After one that ended, what
+	// changed in between, such as a pull, is not the agent's work.
+	if s.Base == "" || s.Done {
+		s.Base, s.Done = s.Seen, false
+	}
+	s.At, s.Nudged = time.Now(), false
+	s.Turns = append(s.Turns, turn{User: limit(e.Prompt, maxText)})
+	s.Turns = s.Turns[max(0, len(s.Turns)-maxTurns):]
+	return e.save(s)
+}
+
+func (e session) stop() (map[string]any, error) {
+	s, err := e.load()
+	if err != nil || s.Base == "" || len(s.Turns) == 0 {
+		return nil, err
+	}
+	for _, task := range e.Background {
+		if strings.Contains(strings.ToLower(task.Type), "agent") && task.Status == "running" {
+			return nil, nil // the work goes on and will stop again
+		}
+	}
+	s.Turns[len(s.Turns)-1].Agent = limit(e.Answer, maxText)
+	now, err := e.tree.Take()
+	if err != nil {
+		return nil, err
+	}
+	w, err := e.work.Active()
+	if err != nil {
+		return nil, err
+	}
+	if w != nil && w.Owner == e.Session && (w.Touched.After(s.At) || now != s.Seen) {
+		missing, err := e.work.Remaining(w)
+		if err != nil {
+			return nil, err
+		}
+		if len(missing) == 0 {
+			s.Done = true
+			return e.finishWork(s, w)
+		}
+		if !s.Nudged && !asks(e.Answer) {
+			s.Nudged = true
+			return map[string]any{"decision": "block", "reason": "The tracked work is not complete. Missing:\n- " + strings.Join(missing, "\n- ") +
+				"\n\nContinue with it, unless the user limited this request to a part of it or it was about something else: then stop again and repeat your answer to them. If you need a decision from the user, ask that question."}, e.save(s)
+		}
+		s.Done = true
+		if err := e.save(s); err != nil {
+			return nil, err
+		}
+		return note(fmt.Sprintf("tracked work, %d of %d tasks closed. Next: %s", len(w.Tasks)-open(w), len(w.Tasks), missing[0])), nil
+	}
+	ended := s.Done
+	s.Done = true // one check for each request, whatever it finds
+	if err := e.save(s); err != nil || ended {
+		return nil, err
+	}
+	change, files, err := e.tree.Diff(s.Base, now)
+	if err != nil || !slices.ContainsFunc(files, isCode) || !wanted(e.Answer, files) {
+		return nil, err
+	}
+	answer, _, err := e.check(s.Turns, change)
+	return answer, err
+}
+
+// finishWork checks the whole change once and then ends the tracked work.
+func (e session) finishWork(s state, w *work.Work) (map[string]any, error) {
+	if err := e.save(s); err != nil {
+		return nil, err
+	}
+	closed := fmt.Sprintf("tracked work finished: %d tasks closed and the whole check passed on the final code", len(w.Tasks))
+	if !w.Reviewed {
+		if err := e.work.Update(func(w *work.Work) error { w.Reviewed = true; return nil }); err != nil {
+			return nil, err
+		}
+		now, err := e.work.Tree.Take()
+		if err != nil {
+			return nil, err
+		}
+		change, files, err := e.work.Tree.Diff(w.Base, now)
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(files, isCode) {
+			turns := make([]turn, len(w.Messages))
+			for i, m := range w.Messages {
+				turns[i].User = limit(m, maxText)
+			}
+			if len(turns) > 0 {
+				turns[len(turns)-1].Agent = limit(e.Answer, maxText)
+			}
+			answer, blocked, err := e.check(turns, change)
+			if err != nil || blocked {
+				return answer, err
+			}
+			closed += "; " + strings.TrimPrefix(answer["systemMessage"].(string), "StackRudder: ")
+		}
+	}
+	return note(closed), e.work.Archive(closed)
+}
+
+func open(w *work.Work) int {
+	n := 0
+	for _, t := range w.Tasks {
+		if t.Status == work.Open {
+			n++
+		}
+	}
+	return n
+}
+
+// asks reports whether the agent ended with a question for the user.
+func asks(answer string) bool {
+	return strings.Contains(answer[max(0, len(answer)-1_000):], "?")
+}
+
+var (
+	riskLine = regexp.MustCompile(`(?mi)^\W*risk:?\W*high`)
+	riskPath = regexp.MustCompile(`(?i)(^|[/_.-])(migrations?|auth|security|permissions?|crypto|payments?|billing)([/_.-]|$)|\.sql$|^\.github/workflows/`)
+)
+
+// wanted limits the final check to risky changes, because it costs about as much as the change.
+func wanted(answer string, files []string) bool {
+	return os.Getenv("STACKRUDDER_CHECK") == "always" || riskLine.MatchString(answer) || slices.ContainsFunc(files, riskPath.MatchString)
+}
+
+// check runs the reviewer and turns its verdict into the hook's answer.
+func (e session) check(turns []turn, change string) (answer map[string]any, blocked bool, err error) {
+	if len(change) > maxChange {
+		return note("the independent check was skipped: the change is too large for one review"), false, nil
+	}
+	started := time.Now()
+	model := e.Model
+	if own := os.Getenv("STACKRUDDER_REVIEW_MODEL"); own != "" {
+		model = own
+	}
+	v, cost, err := e.review(turns, change, model)
+	record := Record{Session: e.Session, Outcome: v.Verdict, Reason: v.Reason, CostUSD: cost, Seconds: time.Since(started).Seconds()}
+	if err != nil {
+		record.Outcome, record.Reason = "error", err.Error()
+	}
+	if err := appendRecord(filepath.Join(e.logs, "checks.jsonl"), record); err != nil {
+		return nil, false, err
+	}
+	switch record.Outcome {
+	case "pass":
+		return note(fmt.Sprintf("an independent check found no defect (%.0f s): %s", record.Seconds, limit(v.Reason, 300))), false, nil
+	case "defect":
+		return map[string]any{"decision": "block", "reason": v.handoff(), "systemMessage": "StackRudder: an independent check sent the change back with a failing test: " + v.Reason}, true, nil
+	case "unproven":
+		return note("the independent check suspects a problem but could not prove it: " + v.Reason), false, nil
+	}
+	return note("the independent check did not finish: " + limit(record.Reason, 200)), false, nil
+}
+
+func note(text string) map[string]any {
+	return map[string]any{"systemMessage": "StackRudder: " + text}
+}
+
+func limit(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return strings.ToValidUTF8(s[:n], "") + " [...]"
+}
+
+// isCode leaves out files that no test can check.
+func isCode(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".md", ".mdx", ".txt", ".rst", ".adoc", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".pdf", ".lock":
+		return false
+	}
+	return true
+}
+
+// Last returns the newest record, or an empty one when nothing was checked.
+func Last(home string) (Record, error) {
+	var r Record
+	body, err := os.ReadFile(filepath.Join(home, "checks", "checks.jsonl"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return r, nil
+	}
+	if err != nil {
+		return r, err
+	}
+	lines := strings.Split(strings.TrimSpace(string(body)), "\n")
+	return r, json.Unmarshal([]byte(lines[len(lines)-1]), &r)
+}
+
+func appendRecord(path string, r Record) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	return errors.Join(json.NewEncoder(f).Encode(r), f.Close())
+}
+
+// Prune removes the state of sessions that were last active over a week ago.
+func Prune(home string) error {
+	states, err := filepath.Glob(filepath.Join(home, "checks", "*", "state.json"))
+	if err != nil {
+		return err
+	}
+	for _, path := range states {
+		info, err := os.Stat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // another session removed it
+		}
+		if err != nil {
+			return err
+		}
+		if time.Since(info.ModTime()) > 7*24*time.Hour {
+			if err := os.RemoveAll(filepath.Dir(path)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (e session) load() (state, error) {
+	var s state
+	body, err := os.ReadFile(filepath.Join(e.dir, "state.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return s, err
+	}
+	return s, json.Unmarshal(body, &s)
+}
+
+func (e session) save(s state) error {
+	body, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(e.dir, "state.json"), body, 0o600)
+}

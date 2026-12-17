@@ -1,0 +1,344 @@
+package finish
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/TheHypnoo/stackrudder/internal/work"
+	"github.com/TheHypnoo/stackrudder/profiles"
+)
+
+const reviewPrompt = `Another engineer worked on the request below and reports it as finished. You are the independent check before the user relies on it. You are in a disposable copy of the project.
+
+Look for behavior that the request asks for, or that existing users of this code rely on, and that the change gets wrong or leaves out. Read the code around the change, work out which inputs and callers the request reaches, and try the cases the engineer's own tests do not cover.
+
+You may reject only with proof: a test that fails on the delivered code. Put it in a new file with "stackrudder_proof" in its name, where the project's test tool finds it, and run only that test with one plain command from the project root, without pipes or redirections. See it fail for the reason you claim, not because it does not build. Use only names that existed before the change or that the request gives, so that any correct solution could pass. Assert what the request states or what follows from it and from the project's documented behavior. Where the request leaves a choice open, such as wording, names or design, every reasonable choice is correct. Change no other file and install nothing.
+
+Accepting is a normal result. Answer "pass" when the request only asked for part of the work, when your tests pass, or when the project has no way to run a test. Give one sentence with what you ran, and say so when no test could run.
+
+Answer with the verdict. For "defect", leave only failing tests in the file, then run the command once more on its own: the program that called you reads that run as the proof and drops the defect without it. Give the file's path from the project root, that exact command and one sentence with the reason.
+
+<conversation>
+%s</conversation>
+
+<delivered_change>
+%s
+</delivered_change>
+`
+
+const reviewSchema = `{"type":"object","additionalProperties":false,"required":["verdict","reason","file","command"],"properties":{"verdict":{"enum":["pass","defect"]},"reason":{"type":"string"},"file":{"type":"string"},"command":{"type":"string"}}}`
+
+type verdict struct {
+	Verdict, Reason, File, Command string
+	test, output                   string // read by this program, not reported by the reviewer
+}
+
+func (v verdict) handoff() string {
+	return fmt.Sprintf(`An independent check of your change found a possible defect: %s
+
+This test, %s, fails on your code:
+%s
+
+Command: %s
+Output:
+%s
+
+Judge it against the user's request. If it shows something the request asks for, or that existing users rely on, add the test to the project in its usual place and style, fix the cause and run the affected tests. If it asks for more than that, leave the code as it is and tell the user in one sentence. This check runs once.`,
+		v.Reason, v.File, "```\n"+v.test+"\n```", v.Command, limit(v.output, 3_000))
+}
+
+func (e session) review(turns []turn, change, model string) (verdict, float64, error) {
+	scratch, err := os.MkdirTemp("", "stackrudder-check-")
+	if err != nil {
+		return verdict{}, 0, err
+	}
+	defer os.RemoveAll(scratch)
+	if scratch, err = filepath.EvalSymlinks(scratch); err != nil {
+		return verdict{}, 0, err
+	}
+	project := filepath.Join(scratch, "project")
+	if err := e.tree.CopyTo(project); err != nil {
+		return verdict{}, 0, err
+	}
+	var conversation strings.Builder
+	for _, t := range turns {
+		fmt.Fprintf(&conversation, "<user>\n%s\n</user>\n", t.User)
+		if t.Agent != "" {
+			fmt.Fprintf(&conversation, "<engineer>\n%s\n</engineer>\n", t.Agent)
+		}
+	}
+	client, reviewer, read := "claude", claudeReviewer, readReview
+	if codex() {
+		client, reviewer, read = "codex", codexReviewer, readCodexReview
+	}
+	args, err := reviewer(scratch)
+	if err != nil {
+		return verdict{}, 0, err
+	}
+	if model != "" {
+		args = append(args, "--model", model)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), checkLimit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, client, args...)
+	cmd.Dir, cmd.Stdin = project, strings.NewReader(fmt.Sprintf(reviewPrompt, conversation.String(), change))
+	cmd.Env = append(os.Environ(), "STACKRUDDER_CHECK=off") // the reviewer's own session is not reviewed
+	stream, runErr := cmd.Output()
+	// Kept with the session, so a rejected proof can be explained later.
+	if err := os.WriteFile(filepath.Join(e.dir, "review.jsonl"), stream, 0o600); err != nil {
+		return verdict{}, 0, err
+	}
+	if ctx.Err() != nil {
+		return verdict{}, 0, fmt.Errorf("stopped after %s", checkLimit)
+	}
+	v, cost, err := read(stream, project, e.tree.Root)
+	if err != nil {
+		err = errors.Join(err, runErr)
+	}
+	return v, cost, err
+}
+
+func claudeReviewer(scratch string) ([]string, error) {
+	settings, err := reviewSettings(scratch)
+	if err != nil {
+		return nil, err
+	}
+	file := filepath.Join(scratch, "settings.json")
+	return []string{"--print", "--verbose", "--output-format", "stream-json", "--no-session-persistence", "--effort", "medium",
+		"--max-budget-usd", "2", "--setting-sources", "project,local", "--settings", file, "--strict-mcp-config",
+		"--disallowedTools", "Agent", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--json-schema", reviewSchema}, os.WriteFile(file, settings, 0o600)
+}
+
+// codexReviewer leaves out the user's configuration, because of its MCP servers.
+// shortcut: that also drops a custom model provider, and the check then reports that it did not finish; pass the provider on when someone needs it.
+func codexReviewer(scratch string) ([]string, error) {
+	file := filepath.Join(scratch, "schema.json")
+	args := []string{"exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--disable", "hooks",
+		"--sandbox", "workspace-write", "-c", `model_reasoning_effort="medium"`, "--output-schema", file}
+	if dir := goCache(); dir != "" {
+		args = append(args, "--add-dir", dir)
+	}
+	return args, os.WriteFile(file, []byte(reviewSchema), 0o600)
+}
+
+type toolRun struct {
+	command, output string
+	failed          bool
+}
+
+// lastFailure returns the output of the command's last run, if that run failed.
+func lastFailure(runs []toolRun, command string) (string, bool) {
+	for i := len(runs) - 1; i >= 0; i-- {
+		if work.Ends(runs[i].command, command) {
+			return runs[i].output, runs[i].failed
+		}
+	}
+	return "", false
+}
+
+// readReview accepts a defect only when the stream shows the named command failing.
+func readReview(stream []byte, project, original string) (verdict, float64, error) {
+	var (
+		v        *verdict
+		cost     float64
+		commands = map[string]string{} // tool call to command
+		runs     []toolRun
+	)
+	scanner := bufio.NewScanner(bytes.NewReader(stream))
+	scanner.Buffer(nil, 64<<20)
+	for scanner.Scan() {
+		var e struct {
+			Type    string
+			Cost    float64  `json:"total_cost_usd"`
+			Verdict *verdict `json:"structured_output"`
+			Message json.RawMessage
+		}
+		if err := json.Unmarshal(scanner.Bytes(), &e); err != nil {
+			return verdict{}, cost, fmt.Errorf("invalid stream: %w", err)
+		}
+		if e.Type == "result" {
+			v, cost = e.Verdict, e.Cost
+			continue
+		}
+		var message struct {
+			Content []struct {
+				Type, Name, ID string
+				Input          struct{ Command string }
+				Call           string `json:"tool_use_id"`
+				Error          bool   `json:"is_error"`
+				Content        json.RawMessage
+			}
+		}
+		if json.Unmarshal(e.Message, &message) != nil {
+			continue // some events carry plain text
+		}
+		for _, item := range message.Content {
+			switch item.Type {
+			case "tool_use":
+				if item.Name == "Bash" {
+					commands[item.ID] = strings.TrimSpace(item.Input.Command)
+				}
+			case "tool_result":
+				command, ok := commands[item.Call]
+				if !ok {
+					continue
+				}
+				text := plain(item.Content)
+				runs = append(runs, toolRun{command, text, item.Error && testFailed(text)})
+			}
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return verdict{}, cost, err
+	}
+	if v == nil {
+		return verdict{}, cost, errors.New("the reviewer gave no verdict")
+	}
+	return v.proven(runs, project, original), cost, nil
+}
+
+var exitCode = regexp.MustCompile(`Exit code (\d+)`)
+
+func testFailed(output string) bool {
+	m := exitCode.FindStringSubmatch(output)
+	return m != nil && isFailure(m[1])
+}
+
+// isFailure leaves out the codes for a command that could not start.
+func isFailure(code string) bool { return code != "0" && code != "126" && code != "127" }
+
+// readCodexReview is readReview for the events of codex exec, which report no cost.
+func readCodexReview(stream []byte, project, original string) (verdict, float64, error) {
+	var (
+		runs   []toolRun
+		answer string
+	)
+	scanner := bufio.NewScanner(bytes.NewReader(stream))
+	scanner.Buffer(nil, 64<<20)
+	for scanner.Scan() {
+		var e struct {
+			Type string
+			Item struct {
+				Type, Text, Command string
+				Output              string `json:"aggregated_output"`
+				Code                *int   `json:"exit_code"`
+			}
+		}
+		if err := json.Unmarshal(scanner.Bytes(), &e); err != nil {
+			return verdict{}, 0, fmt.Errorf("invalid stream: %w", err)
+		}
+		if e.Type != "item.completed" {
+			continue
+		}
+		switch e.Item.Type {
+		case "agent_message":
+			answer = e.Item.Text
+		case "command_execution":
+			runs = append(runs, toolRun{shellScript(e.Item.Command), e.Item.Output, e.Item.Code != nil && isFailure(strconv.Itoa(*e.Item.Code))})
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return verdict{}, 0, err
+	}
+	var v verdict
+	if err := json.Unmarshal([]byte(answer), &v); err != nil || v.Verdict == "" {
+		return v, 0, errors.New("the reviewer gave no verdict")
+	}
+	return v.proven(runs, project, original), 0, nil
+}
+
+// shellScript returns the script in a command such as: /bin/zsh -lc 'go test .'
+func shellScript(command string) string {
+	_, word, ok := strings.Cut(command, " -lc ")
+	if !ok {
+		return command
+	}
+	var script strings.Builder
+	var quote byte
+	for i := 0; i < len(word); i++ {
+		c := word[i]
+		switch {
+		case quote == 0 && (c == '\'' || c == '"'):
+			quote = c
+		case quote != 0 && c == quote:
+			quote = 0
+		case c == '\\' && i+1 < len(word) && (quote == 0 || quote == '"' && strings.IndexByte("\"\\$`", word[i+1]) >= 0):
+			i++
+			script.WriteByte(word[i])
+		default:
+			script.WriteByte(c)
+		}
+	}
+	return strings.TrimSpace(script.String())
+}
+
+// proven keeps a defect only when its command was seen failing and its test is there.
+func (v verdict) proven(runs []toolRun, project, original string) verdict {
+	if v.Verdict != "defect" {
+		return v
+	}
+	output, ok := lastFailure(runs, strings.TrimSpace(v.Command))
+	if !ok || !filepath.IsLocal(v.File) || !strings.Contains(filepath.Base(v.File), "stackrudder_proof") {
+		v.Verdict = "unproven"
+		return v
+	}
+	body, err := os.ReadFile(filepath.Join(project, v.File))
+	if _, exists := os.Lstat(filepath.Join(original, v.File)); err != nil || exists == nil || len(body) > 20_000 {
+		v.Verdict = "unproven"
+		return v
+	}
+	v.test, v.output = string(body), output
+	return v
+}
+
+// plain reads a tool result, which is a string or a list of text blocks.
+func plain(raw json.RawMessage) string {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return text
+	}
+	var blocks []struct{ Text string }
+	_ = json.Unmarshal(raw, &blocks) // any other shape counts as no text
+	for _, b := range blocks {
+		text += b.Text
+	}
+	return text
+}
+
+// goCache is empty without Go, which cannot build when its cache is out of reach.
+func goCache() string {
+	out, err := exec.Command("go", "env", "GOCACHE").Output()
+	if dir := strings.TrimSpace(string(out)); err == nil && filepath.IsAbs(dir) {
+		return dir
+	}
+	return ""
+}
+
+// reviewSettings confines the reviewer to its copy, with no network beyond this machine.
+func reviewSettings(scratch string) ([]byte, error) {
+	var s map[string]any
+	if err := json.Unmarshal(profiles.ClaudeSettings, &s); err != nil {
+		return nil, err
+	}
+	writable := []string{scratch}
+	if dir := goCache(); dir != "" {
+		writable = append(writable, dir)
+	}
+	s["permissions"].(map[string]any)["allow"] = []string{"Bash"}
+	s["sandbox"] = map[string]any{
+		"enabled": true, "autoAllowBashIfSandboxed": true, "allowUnsandboxedCommands": false,
+		"filesystem": map[string]any{"allowWrite": writable},
+		"network":    map[string]any{"allowLocalBinding": true},
+	}
+	return json.Marshal(s)
+}

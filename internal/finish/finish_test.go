@@ -1,0 +1,678 @@
+package finish
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/TheHypnoo/stackrudder/internal/work"
+)
+
+type project struct {
+	t          *testing.T
+	dir, state string
+	seen       string // what the reviewer received
+}
+
+func run(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command(args[0], args[1:]...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %v %s", args, err, out)
+	}
+	return string(out)
+}
+
+// setup creates a repository and a reviewer that runs the given shell script.
+func setup(t *testing.T, reviewer string) project {
+	t.Helper()
+	p := project{t: t, dir: t.TempDir(), state: t.TempDir()}
+	bin := t.TempDir()
+	p.seen = filepath.Join(bin, "seen")
+	script := "#!/bin/sh\ncat > '" + p.seen + "'\n" + reviewer + "\n"
+	for _, client := range []string{"claude", "codex"} {
+		if err := os.WriteFile(filepath.Join(bin, client), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("STACKRUDDER_CLIENT", "")
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("STACKRUDDER_CHECK", "always")
+	p.write("a.go", "package a\n")
+	run(t, p.dir, "git", "init", "-q")
+	run(t, p.dir, "git", "add", "-A")
+	run(t, p.dir, "git", "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-qm", "x")
+	return p
+}
+
+func (p project) write(name, body string) {
+	p.t.Helper()
+	path := filepath.Join(p.dir, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		p.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+func (p project) hook(event string, extra map[string]any) map[string]string {
+	p.t.Helper()
+	in := map[string]any{"session_id": "s1", "cwd": p.dir}
+	for k, v := range extra {
+		in[k] = v
+	}
+	body, _ := json.Marshal(in)
+	var out bytes.Buffer
+	if err := Hook(event, p.state, bytes.NewReader(body), &out); err != nil {
+		p.t.Fatal(err)
+	}
+	var all map[string]any
+	if out.Len() > 0 {
+		if err := json.Unmarshal(out.Bytes(), &all); err != nil {
+			p.t.Fatal(err)
+		}
+	}
+	got := map[string]string{}
+	for k, v := range all {
+		if more, ok := v.(map[string]any); ok {
+			v = more["additionalContext"]
+		}
+		got[k] = v.(string)
+	}
+	return got
+}
+
+// answer is a reviewer that writes a proof, runs "check it" with the given result and then gives its verdict.
+func answer(verdict, isError, result string) string {
+	return `echo 'the test' > x_stackrudder_proof_test.go
+cat <<'END'
+{"type":"system","message":"plain text"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"check it"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":` + isError + `,"content":"` + result + `"}]}}
+{"type":"result","total_cost_usd":0.5,"structured_output":{"verdict":"` + verdict + `","reason":"why","file":"x_stackrudder_proof_test.go","command":"check it"}}
+END`
+}
+
+func TestCheckVerdicts(t *testing.T) {
+	for name, c := range map[string]struct{ reviewer, decision, message string }{
+		"pass":                 {answer("pass", "false", "ok"), "", "found no defect"},
+		"proven":               {answer("defect", "true", "Exit code 1 want 2"), "block", "failing test: why"},
+		"test passed":          {answer("defect", "false", "ok"), "", "could not prove"},
+		"no such command":      {answer("defect", "true", "Exit code 127 not found"), "", "could not prove"},
+		"command not allowed":  {answer("defect", "true", "Permission denied"), "", "could not prove"},
+		"proof is missing":     {answer("defect", "true", "Exit code 1") + "\nrm x_stackrudder_proof_test.go", "", "could not prove"},
+		"reviewer is broken":   {"exit 1", "", "did not finish"},
+		"reviewer is rambling": {"echo hello", "", "did not finish"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := setup(t, c.reviewer)
+			p.hook("prompt", map[string]any{"prompt": "Add B"})
+			p.write("b.go", "package a // new\n")
+			got := p.hook("stop", map[string]any{"last_assistant_message": "Added B"})
+			if got["decision"] != c.decision || !strings.Contains(got["systemMessage"], c.message) {
+				t.Errorf("got %v", got)
+			}
+			if c.decision == "block" && (!strings.Contains(got["reason"], "the test") || !strings.Contains(got["reason"], "want 2")) {
+				t.Errorf("the agent needs the test and its output: %s", got["reason"])
+			}
+			seen, _ := os.ReadFile(p.seen)
+			for _, want := range []string{"Add B", "Added B", "+package a // new"} {
+				if !strings.Contains(string(seen), want) {
+					t.Errorf("the reviewer did not get %q", want)
+				}
+			}
+			if again := p.hook("stop", nil); len(again) != 0 {
+				t.Errorf("a request is checked once, got %v", again)
+			}
+			if status := run(t, p.dir, "git", "status", "--porcelain"); status != "?? b.go\n" {
+				t.Errorf("the project was changed: %s", status)
+			}
+		})
+	}
+}
+
+func TestNothingToCheck(t *testing.T) {
+	for name, change := range map[string]func(p project){
+		"no change":     func(p project) {},
+		"only text":     func(p project) { p.write("README.md", "hello") },
+		"only a secret": func(p project) { p.write("sub/.env.local", "TOKEN=1") },
+		"switched off":  func(p project) { p.write("b.go", "package a"); p.t.Setenv("STACKRUDDER_CHECK", "off") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := setup(t, answer("pass", "false", "ok"))
+			p.write("mine.go", "package a // the user's own pending work\n")
+			p.hook("prompt", map[string]any{"prompt": "Why?"})
+			change(p)
+			if got := p.hook("stop", nil); len(got) != 0 {
+				t.Errorf("got %v", got)
+			}
+			if _, err := os.Stat(p.seen); err == nil {
+				t.Error("the reviewer was started")
+			}
+		})
+	}
+}
+
+func TestChangeIsMeasuredFromTheRequest(t *testing.T) {
+	p := setup(t, answer("pass", "false", "ok"))
+	p.write("mine.go", "package a // the user's own pending work\n")
+	p.hook("prompt", map[string]any{"prompt": "Plan B"})
+	p.hook("stop", map[string]any{"last_assistant_message": "Shall I add B?"})
+	p.hook("prompt", map[string]any{"prompt": "yes"})
+	p.write("b.go", "package a // B\n")
+	p.write("sub/.env", "TOKEN=1")
+	working := map[string]any{"background_tasks": []map[string]string{{"type": "subagent", "status": "running"}}}
+	if got := p.hook("stop", working); len(got) != 0 {
+		t.Errorf("work goes on, got %v", got)
+	}
+	p.hook("prompt", map[string]any{"prompt": "the subagent finished"})
+	p.write("a.go", "package a // also this\n")
+	p.hook("stop", nil)
+	body, _ := os.ReadFile(p.seen)
+	seen := string(body)
+	for _, want := range []string{"Shall I add B?", "yes", "// B", "// also this"} {
+		if !strings.Contains(seen, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	for _, leaked := range []string{"pending work", "TOKEN"} {
+		if strings.Contains(seen, leaked) {
+			t.Errorf("the reviewer got %q", leaked)
+		}
+	}
+}
+
+func TestLinkedWorktreeStaysOutOfReach(t *testing.T) {
+	p := setup(t, "ls -a .. . >> \"$0.seen\"; "+answer("pass", "false", "ok"))
+	tree := filepath.Join(t.TempDir(), "linked")
+	run(t, p.dir, "git", "worktree", "add", "-q", tree)
+	p.dir = tree
+	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	p.write("b.go", "package a\n")
+	if got := p.hook("stop", nil); !strings.Contains(got["systemMessage"], "no defect") {
+		t.Fatalf("got %v", got)
+	}
+	listed, _ := os.ReadFile(filepath.Join(filepath.Dir(p.seen), "claude.seen"))
+	if !strings.Contains(string(listed), "b.go") || strings.Contains(string(listed), ".git\n") {
+		t.Errorf("the reviewer works in:\n%s", listed)
+	}
+}
+
+func TestOutsideGitNothingHappens(t *testing.T) {
+	p := project{t: t, dir: t.TempDir(), state: t.TempDir()}
+	if got := p.hook("prompt", map[string]any{"prompt": "x"}); len(got) != 0 {
+		t.Errorf("got %v", got)
+	}
+	if err := Hook("stop", p.state, strings.NewReader(`{"session_id":"../x","cwd":"/"}`), &bytes.Buffer{}); err == nil {
+		t.Error("a session id must not choose a path")
+	}
+}
+
+func TestPruneKeepsRecentSessions(t *testing.T) {
+	dir := t.TempDir()
+	for name, age := range map[string]time.Duration{"old": 8 * 24 * time.Hour, "new": time.Hour} {
+		path := filepath.Join(dir, "checks", name, "state.json")
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(-age)
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Prune(dir); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := os.ReadDir(filepath.Join(dir, "checks")); len(left) != 1 || left[0].Name() != "new" {
+		t.Errorf("left %v", left)
+	}
+}
+
+func TestLastFailure(t *testing.T) {
+	for name, c := range map[string]struct {
+		runs []toolRun
+		want bool
+	}{
+		"alone":            {[]toolRun{{"go test .", "out", true}}, true},
+		"ends a script":    {[]toolRun{{"cat > x <<'E'\nE\ngo test .", "out", true}}, true},
+		"after and":        {[]toolRun{{"cd a && go test .", "out", true}}, true},
+		"fixed afterwards": {[]toolRun{{"go test .", "out", true}, {"go test .", "ok", false}}, false},
+		"output was cut":   {[]toolRun{{"go test . | tail", "out", false}}, false},
+		"only mentioned":   {[]toolRun{{"false || echo go test .", "out", true}}, false},
+		"never ran":        {nil, false},
+	} {
+		if _, got := lastFailure(c.runs, "go test ."); got != c.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+	if _, got := lastFailure([]toolRun{{"false", "", true}}, ""); got {
+		t.Error("an empty command proves nothing")
+	}
+}
+
+func (p project) store() work.Store {
+	p.t.Helper()
+	s, err := work.For(p.state, p.dir, "s1")
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return s
+}
+
+func (p project) ran(command string, background bool) {
+	result := map[string]any{"stdout": ""}
+	if background {
+		result["backgroundTaskId"] = "b1"
+	}
+	p.hook("passed", map[string]any{"tool_input": map[string]any{"command": command}, "tool_response": result})
+}
+
+func TestOnlyRiskyChangesAreChecked(t *testing.T) {
+	for name, c := range map[string]struct {
+		file, answer string
+		want         bool
+	}{
+		"ordinary":       {"b.go", "Done.\n\nRisk: none", false},
+		"declared":       {"b.go", "Done.\n\n**Risk: high** (stored data)", true},
+		"only mentioned": {"b.go", "The risk is not high.", false},
+		"sensitive path": {"internal/auth/login.go", "Done.", true},
+		"migration":      {"db/001.sql", "Done.", true},
+		"similar name":   {"internal/author/a.go", "Done.", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := setup(t, answer("pass", "false", "ok"))
+			t.Setenv("STACKRUDDER_CHECK", "")
+			p.hook("prompt", map[string]any{"prompt": "Add B"})
+			p.write(c.file, "x")
+			got := p.hook("stop", map[string]any{"last_assistant_message": c.answer})
+			if (len(got) > 0) != c.want {
+				t.Errorf("got %v", got)
+			}
+		})
+	}
+}
+
+func TestTrackedWorkFromStartToEnd(t *testing.T) {
+	p := setup(t, answer("pass", "false", "ok"))
+	t.Setenv("STACKRUDDER_CHECK", "")
+	p.hook("prompt", map[string]any{"prompt": "Add B and C, and keep \"exactly this\""})
+	plan := work.Plan{Goal: "B and C", Check: "go test ./..."}
+	if err := json.Unmarshal([]byte(`{"goal":"B and C","check":"go test ./...","tasks":[{"title":"B","check":"go test -run B"},{"title":"C"}]}`), &plan); err != nil {
+		t.Fatal(err)
+	}
+	s := p.store()
+	if err := s.Start(plan); err != nil {
+		t.Fatal(err)
+	}
+	p.write("b.go", "package a // B\n")
+
+	refused := func(why string) {
+		t.Helper()
+		if missing, err := p.store().Done(1, ""); err != nil || !strings.Contains(missing, "go test -run B") {
+			t.Fatalf("%s: closed without proof: %q %v", why, missing, err)
+		}
+	}
+	refused("never ran")
+	p.ran("go test -run B", true)
+	refused("still running in the background")
+	p.ran("go test -run B | tail", false)
+	refused("a pipe hides the result")
+	p.ran("go test -run B && echo x > b.go", false)
+	refused("the code changed in the same command")
+	p.write("b.go", "package a // B again\n")
+	p.ran("cd . && go test -run B 2>&1", false)
+	if w, _ := s.Active(); w.Tasks[0].Status != work.Open {
+		t.Fatal("a claim about older code was accepted")
+	}
+	p.write("b.go", "package a // B once again\n")
+	refused("the code changed after the check")
+	p.write("sub/x.txt", "")
+	refused("new code")
+	p.ran("cd sub && go test -run B && stackrudder work done 1", false)
+	if w, _ := s.Active(); w.Tasks[0].Status != work.Open {
+		t.Fatal("a check of another directory was accepted")
+	}
+	if err := os.RemoveAll(filepath.Join(p.dir, "sub")); err != nil {
+		t.Fatal(err)
+	}
+	refused("the code changed again")
+	p.ran("go test -run B && stackrudder work done 1 'did it' 2>&1 | tail -5", false)
+	if w, _ := s.Active(); w.Tasks[0].Status != work.Done {
+		t.Fatal("the check passed in the same command")
+	}
+
+	// The agent stops early: once it is told what is missing, then the user is.
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "All done."}); got["decision"] != "block" || !strings.Contains(got["reason"], "task 2, C") {
+		t.Fatalf("got %v", got)
+	}
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Stopping."}); got["decision"] != "" || !strings.Contains(got["systemMessage"], "1 of 2") {
+		t.Fatalf("got %v", got)
+	}
+
+	// A new session gets the literal request, the change of plan and the state.
+	p.hook("prompt", map[string]any{"prompt": "C must be blue"})
+	p.hook("prompt", map[string]any{"prompt": "<task-notification>noise</task-notification>"})
+	context := p.hook("start", map[string]any{"session_id": "s2"})["hookSpecificOutput"]
+	for _, want := range []string{`keep "exactly this"`, "C must be blue", "1. [done] B", "2. [open] C"} {
+		if !strings.Contains(context, want) {
+			t.Errorf("missing %q in\n%s", want, context)
+		}
+	}
+	if strings.Contains(context, "noise") {
+		t.Error("a notification is not the user's message")
+	}
+
+	if _, err := s.Done(2, ""); err == nil {
+		t.Error("a task without a check needs an explanation")
+	}
+	p.write("c.go", "package a // C\n")
+	if _, err := s.Done(2, "looked at it"); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Shall I go on?"}); got["decision"] != "" || !strings.Contains(got["systemMessage"], "whole work") {
+		t.Fatalf("a question reaches the user, got %v", got)
+	}
+	p.ran("go test ./...", false)
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Done"}); !strings.Contains(got["systemMessage"], "found no defect") {
+		t.Fatalf("got %v", got)
+	}
+	seen, _ := os.ReadFile(p.seen)
+	for _, want := range []string{"exactly this", "C must be blue", "// B once again", "// C"} {
+		if !strings.Contains(string(seen), want) {
+			t.Errorf("the reviewer did not get %q", want)
+		}
+	}
+	if w, err := s.Active(); w != nil || err != nil {
+		t.Errorf("the work should have ended: %v %v", w, err)
+	}
+	if got := p.hook("start", nil); len(got) != 0 {
+		t.Errorf("nothing is left to continue, got %v", got)
+	}
+	if status := run(t, p.dir, "git", "status", "--porcelain"); status != "?? b.go\n?? c.go\n" {
+		t.Errorf("the project was changed: %s", status)
+	}
+}
+
+func TestDefectKeepsTheWorkOpen(t *testing.T) {
+	p := setup(t, answer("defect", "true", "Exit code 1"))
+	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	var plan work.Plan
+	if err := json.Unmarshal([]byte(`{"goal":"B","check":"go test ./...","tasks":[{"title":"B","check":"go test ./..."}]}`), &plan); err != nil {
+		t.Fatal(err)
+	}
+	s := p.store()
+	if err := s.Start(plan); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(plan); err == nil || !strings.Contains(err.Error(), "already tracked") {
+		t.Errorf("work in progress was replaced: %v", err)
+	}
+	p.write("b.go", "package a\n")
+	p.ran("go test ./...", false)
+	if missing, err := s.Done(1, ""); err != nil || missing != "" {
+		t.Fatal(err)
+	}
+	if got := p.hook("stop", nil); got["decision"] != "block" || !strings.Contains(got["reason"], "possible defect") {
+		t.Fatalf("got %v", got)
+	}
+	p.write("b.go", "package a // fixed\n")
+	if got := p.hook("stop", nil); got["decision"] != "block" || !strings.Contains(got["reason"], "final code") {
+		t.Fatalf("the fix needs its own proof, got %v", got)
+	}
+	p.ran("go test ./...", false)
+	if got := p.hook("stop", nil); !strings.Contains(got["systemMessage"], "work finished") {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func (p project) begin(plan work.Plan) work.Store {
+	p.t.Helper()
+	s := p.store()
+	if err := s.Start(plan); err != nil {
+		p.t.Fatal(err)
+	}
+	return s
+}
+
+func TestOtherConversationsAreLeftAlone(t *testing.T) {
+	p := setup(t, "exit 1")
+	t.Setenv("STACKRUDDER_CHECK", "")
+	p.hook("prompt", map[string]any{"prompt": "BIG REQUEST"})
+	p.hook("prompt", map[string]any{"session_id": "s2", "prompt": "Fix the typo"})
+	s := p.begin(work.Plan{Goal: "B", Check: "go test ./...", Tasks: []work.Task{{Title: "B"}}})
+	p.hook("prompt", map[string]any{"session_id": "s2", "prompt": "and that one"})
+	p.write("typo.go", "package a\n")
+	if got := p.hook("stop", map[string]any{"session_id": "s2", "last_assistant_message": "Fixed."}); len(got) != 0 {
+		t.Errorf("got %v", got)
+	}
+	if w, _ := s.Active(); strings.Join(w.Messages, "|") != "BIG REQUEST" {
+		t.Errorf("messages of another session: %q", w.Messages)
+	}
+
+	// A session that takes the work over brings what its user said since the work began.
+	other, err := work.For(p.state, p.dir, "s2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := other.Note("continuing"); err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := s.Active(); strings.Join(w.Messages, "|") != "BIG REQUEST|and that one" {
+		t.Errorf("got %q", w.Messages)
+	}
+	if got := p.hook("stop", map[string]any{"session_id": "s2", "last_assistant_message": "Done."}); got["decision"] != "block" {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestChangesBetweenRequestsAreNotTheAgents(t *testing.T) {
+	p := setup(t, "exit 1")
+	t.Setenv("STACKRUDDER_CHECK", "")
+	p.hook("prompt", map[string]any{"prompt": "What is a.go?"})
+	p.hook("stop", map[string]any{"last_assistant_message": "A package."})
+	p.write("db/migrations/001.sql", "create table x;\n") // a pull
+	p.hook("prompt", map[string]any{"prompt": "Thanks, tell me more"})
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Sure."}); len(got) != 0 {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestInterruptedRequestIsStillChecked(t *testing.T) {
+	p := setup(t, answer("pass", "false", "ok"))
+	t.Setenv("STACKRUDDER_CHECK", "")
+	p.hook("prompt", map[string]any{"prompt": "Add the table"})
+	s := p.begin(work.Plan{Goal: "B", Check: "go test ./...", Tasks: []work.Task{{Title: "B"}}})
+	p.write("db/migrations/001.sql", "create table x;\n")
+	p.hook("prompt", map[string]any{"prompt": "What is left?"}) // no stop before it
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Task 1."}); !strings.Contains(got["systemMessage"], "no defect") {
+		t.Errorf("only the interrupted change is checked, and the question needs no reminder: %v", got)
+	}
+	if w, _ := s.Active(); w == nil {
+		t.Error("the work ended")
+	}
+}
+
+func TestCodeNamedLikeASecretCounts(t *testing.T) {
+	p := setup(t, "exit 1")
+	t.Setenv("STACKRUDDER_CHECK", "")
+	p.hook("prompt", map[string]any{"prompt": "x"})
+	s := p.begin(work.Plan{Goal: "B", Check: "go test ./...", Tasks: []work.Task{{Title: "B"}}})
+	if _, err := s.Done(1, "looked"); err != nil {
+		t.Fatal(err)
+	}
+	left := func() int {
+		t.Helper()
+		w, err := s.Active()
+		if err != nil {
+			t.Fatal(err)
+		}
+		missing, err := s.Remaining(w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(missing)
+	}
+	for _, change := range []func(){
+		func() { p.write("internal/secrets/[store].go", "package secrets\n") },
+		func() { p.write("credentials.go", "package a\n") },
+		func() { p.write("credentials.go", "package a // edited\n") },
+		func() { run(t, p.dir, "rm", "credentials.go") },
+	} {
+		p.ran("go test ./...", false)
+		if left() != 0 {
+			t.Fatal("the proof was not recorded")
+		}
+		change()
+		if left() != 1 {
+			t.Error("the proof survived a change of code")
+		}
+	}
+	p.ran("go test ./...", false)
+	p.write("secrets/token", "x")
+	p.write("credentials.json", "x")
+	if left() != 0 {
+		t.Error("a secret entered the snapshot")
+	}
+}
+
+func TestSessionsCanOverlap(t *testing.T) {
+	p := setup(t, "exit 1")
+	s := p.begin(work.Plan{Goal: "B", Check: "true", Tasks: []work.Task{{Title: "B", Check: "true"}}})
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			if _, err := s.Tree.Take(); err != nil {
+				t.Error(err)
+			}
+		})
+		wg.Go(func() {
+			if _, err := s.Done(1, ""); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// codexAnswer is answer in the events of codex exec.
+func codexAnswer(verdict, code string) string {
+	return `echo 'the test' > x_stackrudder_proof_test.go
+cat <<'END'
+{"type":"thread.started","thread_id":"t"}
+{"type":"item.started","item":{"type":"command_execution","command":"/bin/zsh -lc 'check it'","aggregated_output":"","exit_code":null}}
+{"type":"item.completed","item":{"type":"command_execution","command":"/bin/zsh -lc 'check it'","aggregated_output":"want 2","exit_code":` + code + `}}
+{"type":"item.completed","item":{"type":"agent_message","text":"{\"verdict\":\"` + verdict + `\",\"reason\":\"why\",\"file\":\"x_stackrudder_proof_test.go\",\"command\":\"check it\"}"}}
+{"type":"turn.completed","usage":{}}
+END`
+}
+
+func TestCodexVerdicts(t *testing.T) {
+	for name, c := range map[string]struct{ reviewer, decision, message string }{
+		"pass":            {codexAnswer("pass", "0"), "", "found no defect"},
+		"proven":          {codexAnswer("defect", "1"), "block", "failing test: why"},
+		"test passed":     {codexAnswer("defect", "0"), "", "could not prove"},
+		"no such command": {codexAnswer("defect", "127"), "", "could not prove"},
+		"broken":          {"exit 1", "", "did not finish"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := setup(t, c.reviewer)
+			t.Setenv("STACKRUDDER_CLIENT", "codex")
+			p.hook("prompt", map[string]any{"prompt": "Add B"})
+			p.write("b.go", "package a // new\n")
+			got := p.hook("stop", map[string]any{"last_assistant_message": "Added B"})
+			if got["decision"] != c.decision || !strings.Contains(got["systemMessage"], c.message) {
+				t.Errorf("got %v", got)
+			}
+		})
+	}
+}
+
+func TestShellScript(t *testing.T) {
+	for command, want := range map[string]string{
+		`/bin/zsh -lc 'go test .'`: "go test .", `/bin/zsh -lc pwd`: "pwd", `go test`: "go test",
+		`/bin/zsh -lc "printf \"a\\n\" && echo \$HOME 'x'"`: `printf "a\n" && echo $HOME 'x'`,
+		`/bin/bash -lc 'echo '"'"'a'"'"''`:                  `echo 'a'`,
+	} {
+		if got := shellScript(command); got != want {
+			t.Errorf("%s: %s", command, got)
+		}
+	}
+}
+
+func TestCodexRunsTheChecksItself(t *testing.T) {
+	p := setup(t, codexAnswer("pass", "0"))
+	t.Setenv("STACKRUDDER_CLIENT", "codex")
+	t.Setenv("STACKRUDDER_CHECK", "")
+	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	s := p.begin(work.Plan{Goal: "B", Check: "echo suite >> ../ran && grep -q good b.go", Tasks: []work.Task{{Title: "B", Check: "echo task >> ../ran && grep good b.go"}}})
+	t.Cleanup(func() { _ = os.Remove(filepath.Join(p.dir, "..", "ran")) })
+	p.write("b.go", "bad\n")
+	if _, err := s.Done(1, ""); err == nil || !strings.Contains(err.Error(), "the check failed") {
+		t.Fatalf("got %v", err)
+	}
+	p.write("b.go", "good\n")
+	for range 2 { // the second time there is proof already
+		if missing, err := s.Done(1, ""); err != nil || missing != "" {
+			t.Fatal(missing, err)
+		}
+	}
+	if got := p.hook("stop", nil); got["decision"] != "block" || !strings.Contains(got["reason"], "stackrudder work check") {
+		t.Fatalf("got %v", got)
+	}
+	if err := s.Check(); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.hook("stop", nil); !strings.Contains(got["systemMessage"], "found no defect") {
+		t.Fatalf("got %v", got)
+	}
+	if ran, _ := os.ReadFile(filepath.Join(p.dir, "..", "ran")); string(ran) != "task\ntask\nsuite\n" {
+		t.Errorf("ran %q", ran)
+	}
+}
+
+// In Claude Code these commands run outside the sandbox and without asking the user.
+func TestClaudeNeverRunsTheChecksItself(t *testing.T) {
+	p := setup(t, "exit 1")
+	s := p.begin(work.Plan{Goal: "B", Check: "touch ran", Tasks: []work.Task{{Title: "B", Check: "touch ran"}}})
+	if _, err := s.Done(1, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Check(); err == nil {
+		t.Error("accepted")
+	}
+	if _, err := os.Stat(filepath.Join(p.dir, "ran")); err == nil {
+		t.Error("the check ran")
+	}
+}
+
+func TestCodexTrustIsRemembered(t *testing.T) {
+	p := project{t: t, dir: t.TempDir(), state: t.TempDir()}
+	t.Setenv("STACKRUDDER_CLIENT", "codex")
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine, err := CodexHooks(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if CodexTrusts(p.state, mine) {
+		t.Error("no hook has run")
+	}
+	p.hook("start", nil)
+	if !CodexTrusts(p.state, mine) || CodexTrusts(p.state, mine[1:]) {
+		t.Error("only the hooks that ran are trusted")
+	}
+}
