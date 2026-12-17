@@ -1,0 +1,36 @@
+# Copy to config.toml in a dedicated CODEX_HOME, next to CORE.md as AGENTS.md.
+default_permissions = "core"
+approval_policy = "on-request"
+
+[permissions.core]
+description = "Edit the workspace; keep credentials unreadable."
+extends = ":workspace"
+
+[permissions.core.filesystem]
+glob_scan_max_depth = 6
+"~/.ssh" = "deny"
+"~/.credentials" = "deny"
+"~/.aws/credentials" = "deny"
+"~/.config/gh/hosts.yml" = "deny"
+"~/Library/Keychains" = "deny"
+
+[permissions.core.filesystem.":workspace_roots"]
+"**/.env" = "deny"
+"**/.env.local" = "deny"
+"**/.env.*.local" = "deny"
+"**/.env.production" = "deny"
+"**/.env.staging" = "deny"
+"**/.env.development" = "deny"
+"**/*.pem" = "deny"
+"**/*.key" = "deny"
+"**/secrets/*" = "deny"
+
+[mcp_servers.engram]
+command = "engram"
+args = ["mcp", "--tools=agent"]
+# Codex does not pass its environment to servers by default.
+env_vars = ["ENGRAM_DATA_DIR"]
+
+[mcp_servers.codegraph]
+command = "codegraph"
+args = ["serve", "--mcp"]
