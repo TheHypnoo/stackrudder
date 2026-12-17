@@ -68,6 +68,10 @@ A server that your own `CLAUDE.md` mentions stays loaded, and so do the ones you
 `STACKRUDDER_MCP`, for example `engram,codegraph`. Servers from plugins are not left out
 yet, and Codex loads its servers as usual.
 
+Skills stay available, with a shorter list: Claude keeps every name and the descriptions
+of those you use most. If you have many, set `SLASH_COMMAND_TOOL_CHAR_BUDGET`, Claude's
+own variable, to more than the 12000 characters used here.
+
 ### Long work and the final check
 
 Both work in `stackrudder claude` and `stackrudder codex`, inside a Git project.
@@ -95,6 +99,10 @@ migrations, authentication or CI workflows. It costs about as much as a small
 change, and a check that fails or takes over six minutes never blocks you. The
 reviewer is the session's own client. In Codex it ignores your `config.toml`, so it
 needs the standard provider, and its cost is not reported.
+
+In a very large change the reviewer gets the longest files, usually generated ones, cut
+short, and reads the rest in its copy. Worktrees and other repositories inside the project
+are left out of the change and of the copy.
 
 Two sessions that edit the same checkout at once share their changes, so each may be
 checked for the other's. Use a worktree for each.

@@ -58,6 +58,12 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 		return nil, nil, err
 	}
 	env = append(env, "PATH="+bin+string(os.PathListSeparator)+lookup(env, "PATH"), work.Client+"=claude")
+	// Claude spends 1% of the window on skill descriptions, 10k tokens of a million. With less
+	// it keeps every name and drops the descriptions of the skills used least. In 18 trials
+	// each, 12,000 characters found the right skill as often as the default, 13 times.
+	if lookup(env, "SLASH_COMMAND_TOOL_CHAR_BUDGET") == "" {
+		env = append(env, "SLASH_COMMAND_TOOL_CHAR_BUDGET=12000")
+	}
 	instructions, worker := profiles.Core+"\n"+profiles.Work, profiles.Worker
 
 	model := lookup(env, "STACKRUDDER_WORKER_MODEL")

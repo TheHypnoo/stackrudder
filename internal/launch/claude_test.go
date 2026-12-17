@@ -182,3 +182,12 @@ func TestWorkerRunsOnACheaperModel(t *testing.T) {
 		}
 	}
 }
+
+func TestSkillListIsShorterUnlessTheUserChose(t *testing.T) {
+	for own, want := range map[string]string{"": "12000", "30000": "30000"} {
+		_, env, err := Claude(t.TempDir(), t.TempDir(), "/bin/echo", nil, []string{"PATH=/bin", "SLASH_COMMAND_TOOL_CHAR_BUDGET=" + own})
+		if err != nil || lookup(env, "SLASH_COMMAND_TOOL_CHAR_BUDGET") != want {
+			t.Errorf("%q: %v, %v", own, env, err)
+		}
+	}
+}
