@@ -71,12 +71,12 @@ func TestOnlyMemoryAndCodeIndexServersStart(t *testing.T) {
 
 func TestCodexLeadNamesNothingFromClaude(t *testing.T) {
 	text := CodexLead()
-	for _, gone := range []string{"Opus", "Fable", "haiku", "default model"} {
+	for _, gone := range []string{"Opus", "Fable", "haiku", "sonnet", "Sonnet"} {
 		if strings.Contains(text, gone) {
 			t.Errorf("%s is still there", gone)
 		}
 	}
-	if !strings.Contains(text, "This replaces the section about delegation.") || !strings.Contains(text, "- The `worker` agent: everything else") {
+	if !strings.Contains(text, "This replaces the section about delegation.") || !strings.Contains(text, "- The worker runs on a cheaper model than yours.\n\nGive the worker") {
 		t.Errorf("%s", text)
 	}
 }

@@ -33,11 +33,9 @@ var ClaudeSettings []byte
 //go:embed core/mcp.json
 var ClaudeServers []byte
 
-// CodexLead is Lead for Codex, where the program knows the model and there is one worker.
+// CodexLead is Lead for Codex, where the worker has one model, set by the program.
 func CodexLead() string {
-	return strings.NewReplacer(
-		"This section applies only while you are Opus, Fable or Mythos, and then replaces the one\nabout delegation. You", "This replaces the section about delegation. You",
-		"- `worker` with `model: haiku`: nothing is left to decide, as in renames, repeated edits,\n  texts, configuration, or a long command whose output you only need summarized.\n", "",
-		"`worker` with its default model: everything else", "The `worker` agent: everything else",
-	).Replace(Lead)
+	at := strings.Index(Lead, "- Choose the worker's model")
+	end := strings.Index(Lead, "\nGive the worker")
+	return Lead[:at] + "- The worker runs on a cheaper model than yours.\n" + Lead[end:]
 }

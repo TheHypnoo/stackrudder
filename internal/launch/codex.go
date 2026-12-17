@@ -152,9 +152,9 @@ func codexWorker(userHome, cache, model string) ([]string, error) {
 	if model == "" || model == "off" {
 		return nil, nil
 	}
-	file := filepath.Join(cache, "worker.toml")
 	text := "model = " + quote(model) + "\ndeveloper_instructions = " + quote(profiles.Worker) + "\n"
-	return []string{"-c", "agents.worker.description=" + quote(workerUse), "-c", "agents.worker.config_file=" + quote(file)}, write(file, []byte(text), 0o600)
+	file, err := keep(cache, "worker", ".toml", []byte(text))
+	return []string{"-c", "agents.worker.description=" + quote(workerUse), "-c", "agents.worker.config_file=" + quote(file)}, err
 }
 
 // ReplacedPrompt returns the file that the user's configuration puts in place of Codex's

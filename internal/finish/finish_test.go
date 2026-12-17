@@ -720,7 +720,7 @@ func TestAstraLeadsInCodex(t *testing.T) {
 	for _, dir := range []string{p.dir, t.TempDir()} { // outside Git too
 		for model, want := range map[string]bool{"gpt-6.3-astra": true, "gpt-6.2-sol": false, "": false} {
 			got := p.hook("start", map[string]any{"cwd": dir, "model": model})["hookSpecificOutput"]
-			if strings.Contains(got, "a cheaper model executes") != want {
+			if strings.Contains(got, "## Who does the work") != want {
 				t.Errorf("%s: %q", model, got)
 			}
 		}

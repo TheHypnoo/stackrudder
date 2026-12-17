@@ -3,6 +3,7 @@
 package launch
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -66,6 +67,13 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	if lookup(env, "SLASH_COMMAND_TOOL_CHAR_BUDGET") == "" {
 		env = append(env, "SLASH_COMMAND_TOOL_CHAR_BUDGET=12000")
 	}
+	mine, err := userSettings(userDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	if model := advisor(args, env, mine.Model, mine.AdvisorModel); model != "" {
+		settings["advisorModel"] = model
+	}
 	instructions, worker := profiles.Core+"\n"+profiles.Work, profiles.Worker
 
 	model := lookup(env, finish.WorkerModel)
@@ -92,11 +100,7 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 			worker += "\nThe user's own instructions:\n\n" + own + "\n"
 		}
 		settings["claudeMdExcludes"] = []string{file}
-		style, err := outputStyle(filepath.Join(userDir, "settings.json"))
-		if err != nil {
-			return nil, nil, err
-		}
-		if style == "Neutral" || style == "Gentleman" {
+		if mine.OutputStyle == "Neutral" || mine.OutputStyle == "Gentleman" {
 			settings["outputStyle"] = "default"
 		}
 		if err := write(filepath.Join(bin, "gentle-ai"), []byte(shim), 0o700); err != nil {
@@ -121,11 +125,12 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	if err != nil {
 		return nil, nil, err
 	}
-	settingsFile, instructionsFile := filepath.Join(cache, "settings.json"), filepath.Join(cache, "instructions.md")
-	if err := write(settingsFile, config, 0o600); err != nil {
+	settingsFile, err := keep(cache, "settings", ".json", config)
+	if err != nil {
 		return nil, nil, err
 	}
-	if err := write(instructionsFile, []byte(instructions), 0o600); err != nil {
+	instructionsFile, err := keep(cache, "instructions", ".md", []byte(instructions))
+	if err != nil {
 		return nil, nil, err
 	}
 	agents, err := json.Marshal(map[string]any{"worker": map[string]any{
@@ -162,19 +167,44 @@ func withoutGentleBlocks(body string) (string, error) {
 	return strings.TrimSpace(strings.Join(own, "")), nil
 }
 
-func outputStyle(file string) (string, error) {
+// userSettings reads the few keys of the user's Claude settings that StackRudder adapts to.
+func userSettings(userDir string) (s struct{ OutputStyle, Model, AdvisorModel string }, err error) {
+	file := filepath.Join(userDir, "settings.json")
 	body, err := os.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil
+		return s, nil
 	}
 	if err != nil {
-		return "", err
+		return s, err
 	}
-	var s struct{ OutputStyle string }
 	if err := json.Unmarshal(body, &s); err != nil {
-		return "", fmt.Errorf("%s: %w", file, err)
+		return s, fmt.Errorf("%s: %w", file, err)
 	}
-	return s.OutputStyle, nil
+	return s, nil
+}
+
+// advisor picks the model that Claude's own advisor tool consults: Opus for a session on
+// a cheaper model. Above Opus there is only Fable, which costs more and on some plans is
+// billed apart, so an Opus or Fable session gets one only when the user names it.
+func advisor(args, env []string, model, own string) string {
+	if chosen := lookup(env, "STACKRUDDER_ADVISOR"); chosen != "" || own != "" {
+		return strings.TrimSuffix(chosen, "off") // the user's own setting applies by itself
+	}
+	if m := lookup(env, "ANTHROPIC_MODEL"); m != "" {
+		model = m
+	}
+	for i, arg := range args {
+		if m, ok := strings.CutPrefix(arg, "--model="); ok {
+			model = m
+		} else if arg == "--model" && i+1 < len(args) {
+			model = args[i+1]
+		}
+	}
+	model = strings.ToLower(model)
+	if strings.Contains(model, "sonnet") || strings.Contains(model, "haiku") {
+		return "opus"
+	}
+	return "" // an unknown model may already be the strongest
 }
 
 func lookup(env []string, name string) string {
@@ -185,6 +215,18 @@ func lookup(env []string, name string) string {
 		}
 	}
 	return value
+}
+
+// keep writes a file named after its content, so that sessions started with different
+// settings never change the files of a session that is already running.
+// shortcut: old versions stay in the cache; they are small and few, remove them if that changes.
+func keep(dir, name, ext string, body []byte) (string, error) {
+	sum := sha256.Sum256(body)
+	file := filepath.Join(dir, fmt.Sprintf("%s-%x%s", name, sum[:6], ext))
+	if _, err := os.Stat(file); err == nil {
+		return file, nil
+	}
+	return file, write(file, body, 0o600)
 }
 
 // write replaces the file in one step, because sessions can start together.

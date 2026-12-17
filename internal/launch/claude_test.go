@@ -177,7 +177,7 @@ func TestWorkerRunsOnACheaperModel(t *testing.T) {
 			t.Errorf("%q: %+v", model, w)
 		}
 		body, err := os.ReadFile(args[3])
-		if err != nil || strings.Contains(string(body), "cheaper model executes") != (model != "off") {
+		if err != nil || strings.Contains(string(body), "## Who does the work") != (model != "off") {
 			t.Errorf("%q: the wrong instructions, %v", model, err)
 		}
 	}
@@ -189,5 +189,69 @@ func TestSkillListIsShorterUnlessTheUserChose(t *testing.T) {
 		if err != nil || lookup(env, "SLASH_COMMAND_TOOL_CHAR_BUDGET") != want {
 			t.Errorf("%q: %v, %v", own, env, err)
 		}
+	}
+}
+
+func TestAdvisorIsAStrongerModel(t *testing.T) {
+	for name, c := range map[string]struct {
+		args          []string
+		env, settings string
+		want          string
+	}{
+		"sonnet session":        {args: []string{"--model", "sonnet"}, want: "opus"},
+		"haiku by full name":    {args: []string{"--model=claude-haiku-5-5"}, want: "opus"},
+		"opus has none above":   {args: []string{"--model", "opus"}},
+		"fable neither":         {args: []string{"--model", "fable"}},
+		"model of the settings": {settings: `{"model":"sonnet"}`, want: "opus"},
+		"opus in the settings":  {settings: `{"model":"opus[1m]"}`},
+		"argument wins":         {args: []string{"--model", "sonnet"}, settings: `{"model":"opus"}`, want: "opus"},
+		"variable":              {env: "ANTHROPIC_MODEL=claude-haiku-5-5", want: "opus"},
+		"unknown model":         {},
+		"the user's own":        {args: []string{"--model", "sonnet"}, settings: `{"advisorModel":"fable"}`},
+		"off":                   {args: []string{"--model", "sonnet"}, env: "STACKRUDDER_ADVISOR=off"},
+		"chosen":                {args: []string{"--model", "opus"}, env: "STACKRUDDER_ADVISOR=fable", want: "fable"},
+	} {
+		user := t.TempDir()
+		if c.settings != "" {
+			if err := os.WriteFile(filepath.Join(user, "settings.json"), []byte(c.settings), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		args, _, err := Claude(user, t.TempDir(), "/bin/echo", c.args, []string{"PATH=/bin", c.env})
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		var got struct{ AdvisorModel *string }
+		body, _ := os.ReadFile(args[1])
+		if err := json.Unmarshal(body, &got); err != nil {
+			t.Fatal(name, err)
+		}
+		if (got.AdvisorModel == nil) != (c.want == "") || got.AdvisorModel != nil && *got.AdvisorModel != c.want {
+			t.Errorf("%s: %v", name, got.AdvisorModel)
+		}
+		if !slices.Equal(args[len(args)-len(c.args):], c.args) {
+			t.Errorf("%s: the model argument is the user's: %v", name, args)
+		}
+	}
+}
+
+// Sessions can run at once with different models, servers or advisors; none may change another's files.
+func TestSessionsKeepTheirOwnFiles(t *testing.T) {
+	user, cache := t.TempDir(), t.TempDir()
+	first, _, err := Claude(user, cache, "/bin/echo", []string{"--model", "sonnet"}, []string{"PATH=/bin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(first[1])
+	second, _, err := Claude(user, cache, "/bin/echo", []string{"--model", "opus"}, []string{"PATH=/bin", "STACKRUDDER_WORKER_MODEL=off"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.ReadFile(first[1]); first[1] == second[1] || first[3] == second[3] || string(after) != string(before) {
+		t.Errorf("the second session changed the first one's files: %s %s", first[1], second[1])
+	}
+	again, _, err := Claude(user, cache, "/bin/echo", []string{"--model", "sonnet"}, []string{"PATH=/bin"})
+	if err != nil || again[1] != first[1] {
+		t.Errorf("the same session should reuse its file: %v", err)
 	}
 }

@@ -168,8 +168,13 @@ func TestCodexWorker(t *testing.T) {
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		body, _ := os.ReadFile(filepath.Join(cache, "worker.toml"))
-		file := "agents.worker.config_file=" + quote(filepath.Join(cache, "worker.toml"))
+		found, _ := filepath.Glob(filepath.Join(cache, "worker-*.toml"))
+		var body []byte
+		file := "agents.worker.config_file="
+		if len(found) == 1 {
+			body, _ = os.ReadFile(found[0])
+			file += quote(found[0])
+		}
 		if c.want == "" {
 			if slices.Contains(args, file) || lookup(env, "STACKRUDDER_WORKER_MODEL") != "off" {
 				t.Errorf("%s: %v", name, args)

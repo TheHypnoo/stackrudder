@@ -37,17 +37,27 @@ session. Codex cannot skip its global file, so it runs from `~/.stackrudder/code
 which holds your text and links to the rest of your `~/.codex`: the sign-in, settings,
 servers, plugins and sessions are the same ones. Delete that directory to remove it.
 
-### An expensive model leads, a cheaper one writes
+### Each piece of work goes to the right model
 
-In `stackrudder claude`, a session on Opus, Fable or Mythos decides the approach and
-judges the result, and hands changes of more than about 20 lines to a `worker` agent on
-a cheaper model. The worker starts with the programming tools only, without your MCP
-servers and skills. In `stackrudder codex` the same happens while you use an Astra model,
-with the newest Sol your account offers as the worker. It needs StackRudder's hooks, because
-only they know which model runs, so `codex exec` does not do it.
+In `stackrudder claude` the model decides, piece by piece, who does the work. It does
+it itself by default, and hands a decided change of about a hundred lines or more, or a
+long command, to a `worker` agent on a cheaper model: Haiku when nothing is left to
+decide, Sonnet for new behavior with its tests. The worker starts with the programming
+tools only, without your MCP servers and skills.
 
-In the one change of about 150 lines that was measured, this halved what Opus wrote but
-did not lower the cost, because most of it was the context that Opus loads at the start.
+Upwards, a session on Sonnet or Haiku gets Claude's own advisor tool with Opus: at a hard
+decision the model can consult Opus, which reads the whole conversation, for about
+0.11 USD a time. Above Opus there is only Fable, which costs more and on some plans is
+billed apart, so an Opus session gets an advisor only when you set `STACKRUDDER_ADVISOR`.
+An `advisorModel` in your own settings is left as it is.
+
+In `stackrudder codex` the same split happens while you use an Astra model, with the
+newest Sol your account offers as the worker. It needs StackRudder's hooks, because only
+they know which model runs, so `codex exec` does not do it.
+
+In the one change of about 150 lines that was measured, delegating halved what Opus wrote
+but did not lower the cost, because most of it was the context that Opus loads at the
+start. That is why small pieces stay with the model that understood them.
 
 ### MCP servers are loaded on request
 
@@ -114,6 +124,7 @@ checked for the other's. Use a worktree for each.
 | `STACKRUDDER_CHECK=off` | No final check, reminders or restored work |
 | `STACKRUDDER_REVIEW_MODEL` | Model for the reviewer; by default, the session's |
 | `STACKRUDDER_WORKER_MODEL` | Model of the worker: by default `sonnet` in Claude and the newest Sol in Codex; `off` stops delegation |
+| `STACKRUDDER_ADVISOR` | Model of Claude's advisor: by default `opus` for a Sonnet or Haiku session and none for Opus or Fable; `off` for none |
 | `STACKRUDDER_MCP` | MCP servers that Claude always loads, separated by commas; `all` loads every one |
 | `STACKRUDDER_HOME` | Directory for the records instead of `~/.stackrudder` |
 
