@@ -334,6 +334,7 @@ func TestOnlyRiskyChangesAreChecked(t *testing.T) {
 			t.Setenv("STACKRUDDER_CHECK", "")
 			p.hook("prompt", map[string]any{"prompt": "Add B"})
 			p.write(c.file, "x")
+			p.write("b_test.go", "package a\n")
 			got := p.hook("stop", map[string]any{"last_assistant_message": c.answer})
 			if (len(got) > 0) != c.want {
 				t.Errorf("got %v", got)
@@ -492,6 +493,7 @@ func TestOtherConversationsAreLeftAlone(t *testing.T) {
 	s := p.begin(work.Plan{Goal: "B", Check: "go test ./...", Tasks: []work.Task{{Title: "B"}}})
 	p.hook("prompt", map[string]any{"session_id": "s2", "prompt": "and that one"})
 	p.write("typo.go", "package a\n")
+	p.write("typo_test.go", "package a\n")
 	if got := p.hook("stop", map[string]any{"session_id": "s2", "last_assistant_message": "Fixed."}); len(got) != 0 {
 		t.Errorf("got %v", got)
 	}
@@ -800,5 +802,38 @@ func TestLongConversationsSuggestAFreshStart(t *testing.T) {
 	p.begin(work.Plan{Goal: "B", Check: "go test ./...", Tasks: []work.Task{{Title: "B"}}})
 	if got := turn(claude(610_000)); !strings.Contains(got["systemMessage"], "continues the tracked work") {
 		t.Errorf("tracked work: %v", got)
+	}
+}
+
+func TestCodeWithoutATestIsQuestioned(t *testing.T) {
+	for name, c := range map[string]struct {
+		files  []string
+		answer string
+		want   bool
+	}{
+		"code only":        {[]string{"b.go"}, "Done.\n\nRisk: none", true},
+		"with a test":      {[]string{"b.go", "b_test.go"}, "Done.", false},
+		"test in a folder": {[]string{"src/b.ts", "tests/b.ts"}, "Done.", false},
+		"configuration":    {[]string{"package.json"}, "Done.", false},
+		"asks the user":    {[]string{"b.py"}, "Shall I add a test?", false},
+		"reviewed instead": {[]string{"b.go"}, "Done.\n\nRisk: high (data)", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := setup(t, answer("pass", "false", "ok"))
+			t.Setenv("STACKRUDDER_CHECK", "")
+			p.hook("prompt", map[string]any{"prompt": "Add B"})
+			for _, f := range c.files {
+				p.write(f, "x")
+			}
+			got := p.hook("stop", map[string]any{"last_assistant_message": c.answer})
+			if questioned := got["decision"] == "block" && strings.Contains(got["reason"], "no test"); questioned != c.want {
+				t.Fatalf("got %v", got)
+			}
+			if c.want {
+				if again := p.hook("stop", map[string]any{"last_assistant_message": "No test can show it: only a log line changed."}); again["decision"] == "block" {
+					t.Errorf("asked twice: %v", again)
+				}
+			}
+		})
 	}
 }

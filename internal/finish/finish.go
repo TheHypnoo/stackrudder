@@ -300,17 +300,36 @@ func (e session) stop() (map[string]any, error) {
 		}
 		return note(fmt.Sprintf("tracked work, %d of %d tasks closed. Next: %s", len(w.Tasks)-open(w), len(w.Tasks), missing[0])), nil
 	}
-	ended := s.Done
-	s.Done = true // one check for each request, whatever it finds
-	if err := e.save(s); err != nil || ended {
-		return nil, err
+	if s.Done {
+		return nil, e.save(s)
 	}
 	change, files, err := e.tree.Diff(s.Base, now)
-	if err != nil || !slices.ContainsFunc(files, isCode) || !wanted(e.Answer, files) {
+	if err != nil {
+		return nil, err
+	}
+	review := slices.ContainsFunc(files, isCode) && wanted(e.Answer, files)
+	// Without a review, the change itself shows whether a test came with new logic.
+	if !review && !s.Nudged && !asks(e.Answer) && untested(files) {
+		s.Nudged = true
+		return map[string]any{"decision": "block", "reason": "You changed code and no test. If the change alters behavior, add a test that fails " +
+			"without it and run it; if no test can show it, say why in one sentence. Then stop again with your answer to the user."}, e.save(s)
+	}
+	s.Done = true // one check for each request, whatever it finds
+	if err := e.save(s); err != nil || !review {
 		return nil, err
 	}
 	answer, _, err := e.check(s.Turns, change)
 	return answer, err
+}
+
+var (
+	source   = regexp.MustCompile(`(?i)\.(go|py|rb|rs|java|kt|kts|scala|cs|swift|php|c|cc|cpp|h|hpp|m|ex|exs|dart|[cm]?[jt]sx?|vue|svelte)$`)
+	testFile = regexp.MustCompile(`(?i)(^|/)(tests?|__tests__|specs?)/|_test\.(go|py|exs)$|(^|/)test_[^/]*\.py$|\.(test|spec)\.[cm]?[jt]sx?$|_spec\.rb$|tests?\.(java|kt|cs|swift|php)$`)
+)
+
+// untested reports a change to source code without a change to any test.
+func untested(files []string) bool {
+	return slices.ContainsFunc(files, source.MatchString) && !slices.ContainsFunc(files, testFile.MatchString)
 }
 
 // freshAt is the size from which a conversation costs clearly more than a new session that

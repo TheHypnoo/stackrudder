@@ -161,6 +161,9 @@ change, and a check that fails or takes over six minutes never blocks you. The
 reviewer is the session's own client. In Codex it ignores your `config.toml`, so it
 needs the standard provider, and its cost is not reported.
 
+When there is no review and source code changed without any test file, the agent is
+asked once to add a test that fails without the change, or to say why none can.
+
 In a very large change the reviewer gets the longest files, usually generated ones, cut
 short, and reads the rest in its copy. Worktrees and other repositories inside the project
 are left out of the change and of the copy.
