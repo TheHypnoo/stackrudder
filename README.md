@@ -32,8 +32,8 @@ The session adds deny rules for common secret files and leaves out commit
 attribution. Type `/context` to inspect what was loaded.
 
 If Gentle AI manages your instructions, its marked blocks are left out and your
-own text is kept. In Claude Code its hooks and output style are also off for the
-session. Codex cannot skip its global file, so it runs from `~/.stackrudder/codex`,
+own text is kept. In Claude Code its hooks, output style, reviewer agents and
+skills are also off for the session. Codex cannot skip its global file, so it runs from `~/.stackrudder/codex`,
 which holds your text and links to the rest of your `~/.codex`: the sign-in, settings,
 servers, plugins and sessions are the same ones. Delete that directory to remove it.
 

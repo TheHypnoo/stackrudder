@@ -106,6 +106,10 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 		if err := write(filepath.Join(bin, "gentle-ai"), []byte(shim), 0o700); err != nil {
 			return nil, nil, err
 		}
+		agents, skills := gentleExtras(lookup(env, "HOME"))
+		permissions := settings["permissions"].(map[string]any)
+		permissions["deny"] = append(permissions["deny"].([]any), agents...)
+		settings["skillOverrides"] = skills
 	} else if err := os.Remove(filepath.Join(bin, "gentle-ai")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, err
 	}
@@ -145,6 +149,27 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 }
 
 // withoutGentleBlocks keeps only what the user wrote. Blocks can be nested.
+// gentleAgents are the reviewers and judges that Gentle AI installs in the user's agents.
+var gentleAgents = []string{"jd-fix-agent", "jd-judge-a", "jd-judge-b", "review-readability", "review-refuter", "review-reliability", "review-resilience", "review-risk"}
+
+// gentleExtras hides Gentle AI's agents and the skills it records as installed, so a
+// session neither lists them every turn nor starts a second review of its own. A denied
+// skill would stay listed, so skills are turned off instead.
+func gentleExtras(home string) (agents []any, skills map[string]string) {
+	var state struct{ Skills []string }
+	if body, err := os.ReadFile(filepath.Join(home, ".gentle-ai", "state.json")); err == nil {
+		_ = json.Unmarshal(body, &state) // without the record only the agents are hidden
+	}
+	for _, a := range gentleAgents {
+		agents = append(agents, "Agent("+a+")")
+	}
+	skills = map[string]string{}
+	for _, s := range state.Skills {
+		skills[s] = "off"
+	}
+	return agents, skills
+}
+
 func withoutGentleBlocks(body string) (string, error) {
 	var own []string
 	open := ""

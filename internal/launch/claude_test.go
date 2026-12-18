@@ -255,3 +255,53 @@ func TestSessionsKeepTheirOwnFiles(t *testing.T) {
 		t.Errorf("the same session should reuse its file: %v", err)
 	}
 }
+
+func TestGentleAgentsAndSkillsAreHidden(t *testing.T) {
+	home := t.TempDir()
+	user := filepath.Join(home, ".claude")
+	for file, body := range map[string]string{
+		filepath.Join(user, "CLAUDE.md"):                gentle,
+		filepath.Join(home, ".gentle-ai", "state.json"): `{"skills":["judgment-day","chained-pr"]}`,
+	} {
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deny := func(claudeMD string) []string {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(user, "CLAUDE.md"), []byte(claudeMD), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		args, _, err := Claude(user, t.TempDir(), "/bin/stackrudder", nil, []string{"PATH=/usr/bin", "HOME=" + home})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var s struct {
+			Permissions    struct{ Deny []string }
+			SkillOverrides map[string]string
+		}
+		body, err := os.ReadFile(args[1])
+		if err != nil || json.Unmarshal(body, &s) != nil {
+			t.Fatal(err)
+		}
+		for name, state := range s.SkillOverrides {
+			s.Permissions.Deny = append(s.Permissions.Deny, state+" "+name)
+		}
+		return s.Permissions.Deny
+	}
+	got := deny(gentle)
+	for _, want := range []string{"Agent(jd-judge-a)", "Agent(review-risk)", "off judgment-day", "off chained-pr"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("%s is not denied: %v", want, got)
+		}
+	}
+	if !slices.Contains(got, "Read(.env)") {
+		t.Error("the profile's own rules were lost")
+	}
+	if got := deny("my rules\n"); slices.ContainsFunc(got, func(r string) bool { return strings.HasPrefix(r, "off ") || strings.HasPrefix(r, "Agent(") }) {
+		t.Errorf("without Gentle AI nothing is hidden: %v", got)
+	}
+}
