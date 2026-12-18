@@ -4,6 +4,7 @@
 package finish
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -112,6 +113,7 @@ type input struct {
 	Model      string                          `json:"model"` // not documented by Claude Code, which sends it since 2.1.351 or earlier
 	Prompt     string                          `json:"prompt"`
 	Answer     string                          `json:"last_assistant_message"`
+	Transcript string                          `json:"transcript_path"`
 	Background []struct{ Type, Status string } `json:"background_tasks"`
 	Tool       struct{ Command string }        `json:"tool_input"`
 	Result     struct {
@@ -129,6 +131,7 @@ type state struct {
 	At     time.Time // when the current request arrived
 	Done   bool      // the current request ended
 	Nudged bool      // the agent was already told what is missing
+	Long   int       // the size of the conversation the user was last told about, in steps of freshAt
 }
 
 // session joins what one event needs.
@@ -200,7 +203,9 @@ func Hook(event, home string, in io.Reader, out io.Writer) error {
 			err = e.work.Passed(e.Tool.Command)
 		}
 	case "stop":
-		answer, err = e.stop()
+		if answer, err = e.stop(); err == nil {
+			answer, err = e.fresh(answer)
+		}
 	default:
 		err = fmt.Errorf("unknown event %q", event)
 	}
@@ -306,6 +311,87 @@ func (e session) stop() (map[string]any, error) {
 	}
 	answer, _, err := e.check(s.Turns, change)
 	return answer, err
+}
+
+// freshAt is the size from which a conversation costs clearly more than a new session that
+// starts from the saved work: each turn reads it all again, and a new one starts at about 30k.
+const freshAt = 200_000
+
+// fresh tells the user, once for each step of freshAt, how much each turn now reads again.
+func (e session) fresh(answer map[string]any) (map[string]any, error) {
+	size := contextSize(e.Transcript)
+	if size < freshAt || answer["decision"] == "block" { // a blocked agent goes on working
+		return answer, nil
+	}
+	s, err := e.load()
+	if err != nil || size/freshAt <= s.Long {
+		return answer, err
+	}
+	s.Long = size / freshAt
+	if err := e.save(s); err != nil {
+		return nil, err
+	}
+	w, err := e.work.Active()
+	if err != nil {
+		return nil, err
+	}
+	text := fmt.Sprintf("StackRudder: each turn of this conversation now reads %dk tokens again. A new session costs a fraction of that per turn", (size+500)/1_000)
+	if w != nil {
+		text += " and continues the tracked work where it is."
+	} else {
+		text += "; to carry the work over, ask the agent to track it with `stackrudder work start` first."
+	}
+	if answer == nil {
+		answer = map[string]any{}
+	}
+	if before, ok := answer["systemMessage"].(string); ok {
+		text = before + "\n" + text
+	}
+	answer["systemMessage"] = text
+	return answer, nil
+}
+
+// contextSize reads how many tokens the last turn of a transcript read, from the usage that
+// Claude Code and Codex write there. It is zero when the transcript says nothing.
+func contextSize(transcript string) int {
+	f, err := os.Open(transcript)
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err == nil && info.Size() > 1<<20 {
+		_, _ = f.Seek(-1<<20, io.SeekEnd) // the last turn is near the end
+	}
+	var size int
+	lines := bufio.NewScanner(f)
+	lines.Buffer(make([]byte, 0, 64<<10), 16<<20)
+	for lines.Scan() {
+		var line struct {
+			Message struct {
+				Usage struct {
+					Input  int `json:"input_tokens"`
+					Read   int `json:"cache_read_input_tokens"`
+					Create int `json:"cache_creation_input_tokens"`
+				} `json:"usage"`
+			} `json:"message"`
+			Payload struct {
+				Info struct {
+					Last struct {
+						Input int `json:"input_tokens"`
+					} `json:"last_token_usage"`
+				} `json:"info"`
+			} `json:"payload"`
+		}
+		if json.Unmarshal(lines.Bytes(), &line) != nil {
+			continue
+		}
+		if u := line.Message.Usage; u.Input+u.Read+u.Create > 0 {
+			size = u.Input + u.Read + u.Create
+		} else if n := line.Payload.Info.Last.Input; n > 0 {
+			size = n
+		}
+	}
+	return size
 }
 
 // finishWork checks the whole change once and then ends the tracked work.

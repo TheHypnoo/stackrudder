@@ -3,6 +3,7 @@ package finish
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -759,5 +760,45 @@ func TestResumedWorkSaysWhetherTheCodeWorked(t *testing.T) {
 				t.Errorf("the code changed, got\n%s", got)
 			}
 		})
+	}
+}
+
+func TestLongConversationsSuggestAFreshStart(t *testing.T) {
+	p := setup(t, "exit 1")
+	t.Setenv("STACKRUDDER_CHECK", "")
+	transcript := filepath.Join(t.TempDir(), "t.jsonl")
+	turn := func(line string) map[string]string {
+		t.Helper()
+		f, err := os.OpenFile(transcript, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintln(f, line)
+		f.Close()
+		p.hook("prompt", map[string]any{"prompt": "go on"})
+		return p.hook("stop", map[string]any{"last_assistant_message": "Done.", "transcript_path": transcript})
+	}
+	claude := func(read int) string {
+		return fmt.Sprintf(`{"type":"assistant","message":{"usage":{"input_tokens":3,"cache_read_input_tokens":%d,"cache_creation_input_tokens":1000,"output_tokens":50}}}`, read)
+	}
+	if got := turn(claude(150_000)); got["systemMessage"] != "" {
+		t.Errorf("a short conversation: %v", got)
+	}
+	got := turn(claude(240_000))
+	if !strings.Contains(got["systemMessage"], "241k tokens") || !strings.Contains(got["systemMessage"], "new session") {
+		t.Errorf("a long one: %v", got)
+	}
+	if got := turn(claude(260_000)); got["systemMessage"] != "" {
+		t.Errorf("said once for each 200k: %v", got)
+	}
+	codex := `{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":900000},"last_token_usage":{"input_tokens":420000,"cached_input_tokens":400000}}}}`
+	if got := turn(codex); !strings.Contains(got["systemMessage"], "420k tokens") {
+		t.Errorf("Codex reports it differently: %v", got)
+	}
+
+	// With tracked work the new session continues it.
+	p.begin(work.Plan{Goal: "B", Check: "go test ./...", Tasks: []work.Task{{Title: "B"}}})
+	if got := turn(claude(610_000)); !strings.Contains(got["systemMessage"], "continues the tracked work") {
+		t.Errorf("tracked work: %v", got)
 	}
 }

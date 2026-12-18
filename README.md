@@ -99,6 +99,13 @@ that does the work stops early it is told once what is missing; other sessions a
 left alone. Run `stackrudder work show` to read the state yourself, or
 `stackrudder work` for help.
 
+**Long conversations.** Every turn reads the whole conversation again, so a turn
+at 400k tokens costs over ten times one in a new session, which starts at about 30k.
+When a turn ends above 200k, and again at each further 200k, you are told the size
+and that a new session (`/clear` in Claude Code) continues the tracked work. The
+size comes from the transcript the client names in its hook, so any client that
+gives one is covered.
+
 So that work can start from your own words, the latest messages of every session are
 kept in `~/.stackrudder/checks` and removed after a week without use.
 
