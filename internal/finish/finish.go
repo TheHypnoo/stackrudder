@@ -94,8 +94,18 @@ func CodexTrusts(home string, hooks []string) bool {
 	return err == nil && string(body) == strings.Join(hooks, "\n")
 }
 
-func rememberTrust(home string) error {
+// Self is this program's file. Through a link named after a client it would be that client,
+// so hooks and Codex's trust use the file the link points to.
+func Self() (string, error) {
 	binary, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(binary)
+}
+
+func rememberTrust(home string) error {
+	binary, err := Self()
 	if err != nil {
 		return err
 	}

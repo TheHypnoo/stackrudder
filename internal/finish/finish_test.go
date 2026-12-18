@@ -700,7 +700,7 @@ func TestClaudeNeverRunsTheChecksItself(t *testing.T) {
 func TestCodexTrustIsRemembered(t *testing.T) {
 	p := project{t: t, dir: t.TempDir(), state: t.TempDir()}
 	t.Setenv("STACKRUDDER_CLIENT", "codex")
-	binary, err := os.Executable()
+	binary, err := Self()
 	if err != nil {
 		t.Fatal(err)
 	}

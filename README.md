@@ -129,7 +129,9 @@ own variable, to more than the 12000 characters used here.
 
 Both work in `stackrudder claude` and `stackrudder codex`, inside a Git project.
 Codex asks once whether you trust StackRudder's three hooks; nothing below happens
-until you accept, and `codex exec` skips them without asking.
+until you accept. `codex exec` and programs that use `codex app-server` skip them
+without asking, so accept them first in `stackrudder codex` in a terminal; after that,
+`codex app-server` runs them too.
 
 **Long work.** For a request with several results, the agent runs
 `stackrudder work start` and the program keeps your literal messages, the tasks

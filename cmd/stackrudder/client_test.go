@@ -39,8 +39,17 @@ func TestLinkNamedAfterTheClient(t *testing.T) {
 		}
 		return strings.TrimSpace(string(got))
 	}
-	if got := run(); !strings.Contains(got, "--settings") || !strings.HasSuffix(got, "-p hi") {
+	got := run()
+	if !strings.Contains(got, "--settings") || !strings.HasSuffix(got, "-p hi") {
 		t.Errorf("the session did not get StackRudder: %q", got)
+	}
+	// Hooks must call this program by its own name: under the link's name it is the client.
+	settings, err := os.ReadFile(strings.Fields(got)[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(settings), "stackrudder' hook start") {
+		t.Errorf("hooks run through the link: %s", settings)
 	}
 	if got := run("STACKRUDDER_CLIENT=claude"); got != "-p hi" {
 		t.Errorf("inside a session the real client should run unchanged: %q", got)

@@ -32,7 +32,7 @@ func start(client string, args []string) error {
 	if err != nil {
 		return err
 	}
-	binary, err := os.Executable()
+	binary, err := finish.Self()
 	if err != nil {
 		return err
 	}
@@ -63,7 +63,7 @@ func start(client string, args []string) error {
 		if hooks, err := finish.CodexHooks(binary); err != nil {
 			return err
 		} else if !finish.CodexTrusts(records, hooks) {
-			fmt.Fprintln(os.Stderr, "Codex asks once, in an interactive session, whether you trust StackRudder's three hooks. Until you accept them there are no kept messages, reminders or final check.")
+			fmt.Fprintln(os.Stderr, "Codex runs StackRudder's three hooks only once you trust them, and asks only in an interactive session: run `stackrudder codex` in a terminal once and accept them. Until then, there and in programs that use codex app-server, there are no kept messages, reminders or final check.")
 		}
 	}
 	return syscall.Exec(path, append([]string{path}, args...), env)
@@ -71,11 +71,8 @@ func start(client string, args []string) error {
 
 // realClient finds the client in PATH, passing over links to this program.
 func realClient(name string) (string, error) {
-	self, err := os.Executable()
+	self, err := finish.Self()
 	if err != nil {
-		return "", err
-	}
-	if self, err = filepath.EvalSymlinks(self); err != nil {
 		return "", err
 	}
 	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
