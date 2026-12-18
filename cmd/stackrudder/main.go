@@ -24,6 +24,7 @@ func main() {
 }
 
 const usage = `Usage: stackrudder (claude|codex) [CLIENT ARGUMENTS...]
+       stackrudder install [--servers] | stackrudder uninstall
        stackrudder claude --with SERVER[,SERVER...] [CLIENT ARGUMENTS...]
        stackrudder mcp SERVER QUESTION
        stackrudder work (start|show|add|done|drop|note|abandon)
@@ -71,6 +72,9 @@ Read a JSON array of synthetic launches and responses; write a JSON report.
 func run(args []string, in io.Reader, out, stderr io.Writer) int {
 	if len(args) == 2 && args[0] == "hook" {
 		return runHook(args[1], in, out, stderr)
+	}
+	if len(args) > 0 && (args[0] == "install" || args[0] == "uninstall") {
+		return runInstall(args, out, stderr)
 	}
 	if len(args) > 0 && args[0] == "work" {
 		return runWork(args[1:], out, stderr)

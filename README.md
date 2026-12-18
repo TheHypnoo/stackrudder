@@ -20,19 +20,17 @@ stackrudder codex
 ```
 
 Arguments go to the client unchanged, for example `stackrudder claude -p "..."`.
-StackRudder reads your configuration and never changes it, so there is nothing to uninstall:
-start `claude` or `codex` as usual to work without StackRudder. Windows is not
-supported yet.
+StackRudder reads your configuration and never changes it: start `claude` or `codex`
+as usual to work without StackRudder. Windows is not supported yet.
 
 Programs that run the client themselves, such as Orca, t3code or an Agent SDK app,
-use StackRudder through a link named after the client. Point the program's client
-path at the link, or put its directory first in `PATH`:
-
-```sh
-mkdir -p ~/.stackrudder/bin
-ln -s "$(command -v stackrudder)" ~/.stackrudder/bin/claude
-ln -s "$(command -v stackrudder)" ~/.stackrudder/bin/codex
-```
+use StackRudder through a link named after the client. `stackrudder install` creates
+`~/.stackrudder/bin/claude` and `~/.stackrudder/bin/codex`; point the program's client
+path at one, or put the directory first in `PATH` as the command shows.
+`stackrudder install --servers` also adds, to each client that lacks them, the memory
+and code servers the instructions use (`engram` and `codegraph`, when installed) and
+Context7 for current library docs. `stackrudder uninstall` removes exactly what
+install added and leaves your other links and servers alone.
 
 The link finds the real client further along `PATH`. The program's own
 `--settings`, `--append-system-prompt` and `--agents` are joined with StackRudder's,
