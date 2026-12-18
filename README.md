@@ -24,6 +24,21 @@ StackRudder reads your configuration and never changes it, so there is nothing t
 start `claude` or `codex` as usual to work without StackRudder. Windows is not
 supported yet.
 
+Programs that run the client themselves, such as Orca, t3code or an Agent SDK app,
+use StackRudder through a link named after the client. Point the program's client
+path at the link, or put its directory first in `PATH`:
+
+```sh
+mkdir -p ~/.stackrudder/bin
+ln -s "$(command -v stackrudder)" ~/.stackrudder/bin/claude
+ln -s "$(command -v stackrudder)" ~/.stackrudder/bin/codex
+```
+
+The link finds the real client further along `PATH`. The program's own
+`--settings`, `--append-system-prompt` and `--agents` are joined with StackRudder's,
+and `codex app-server` works the same way. Clients that a session starts itself,
+such as the final reviewer, run without the layer.
+
 Instructions come in layers. The core applies to everyone. Your own
 `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md` adds personal rules, such as
 "commit, push and open the pull request without asking". The repository's

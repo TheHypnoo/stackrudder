@@ -10,14 +10,19 @@ import (
 
 	"github.com/TheHypnoo/stackrudder/internal/finish"
 	"github.com/TheHypnoo/stackrudder/internal/launch"
+	"github.com/TheHypnoo/stackrudder/internal/work"
 )
 
 // start replaces this process, so the terminal belongs to the client alone.
 // shortcut: Windows has no equivalent call and reports an error; add a child process there when it is supported.
 func start(client string, args []string) error {
-	path, err := exec.LookPath(client)
+	path, err := realClient(client)
 	if err != nil {
 		return err
+	}
+	// The reviewer and other clients that a session starts run as they are.
+	if os.Getenv(work.Client) != "" {
+		return syscall.Exec(path, append([]string{path}, args...), os.Environ())
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -62,6 +67,27 @@ func start(client string, args []string) error {
 		}
 	}
 	return syscall.Exec(path, append([]string{path}, args...), env)
+}
+
+// realClient finds the client in PATH, passing over links to this program.
+func realClient(name string) (string, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if self, err = filepath.EvalSymlinks(self); err != nil {
+		return "", err
+	}
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		path, err := exec.LookPath(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		if target, err := filepath.EvalSymlinks(path); err == nil && target != self {
+			return path, nil
+		}
+	}
+	return "", fmt.Errorf("%s is not in PATH, apart from links to StackRudder", name)
 }
 
 func envOr(name, fallback string) string {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/TheHypnoo/stackrudder/internal/orchestration"
@@ -13,7 +14,14 @@ import (
 	"github.com/TheHypnoo/stackrudder/internal/replay"
 )
 
-func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
+func main() {
+	// Under the name of a client, through a link, this program is that client for programs
+	// that run it by name.
+	if name := filepath.Base(os.Args[0]); name == "claude" || name == "codex" {
+		os.Exit(run(append([]string{name}, os.Args[1:]...), os.Stdin, os.Stdout, os.Stderr))
+	}
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
 
 const usage = `Usage: stackrudder (claude|codex) [CLIENT ARGUMENTS...]
        stackrudder claude --with SERVER[,SERVER...] [CLIENT ARGUMENTS...]

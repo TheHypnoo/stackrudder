@@ -29,12 +29,11 @@ func Command(binary string) string {
 // environment for the client. userDir is the user's Claude Code directory and
 // binary is this program, which the session calls to check finished changes.
 func Claude(userDir, cache, binary string, args, env []string) ([]string, []string, error) {
-	for _, arg := range args {
-		if strings.HasPrefix(arg, "--settings") || strings.HasPrefix(arg, "--append-system-prompt") || strings.HasPrefix(arg, "--agents") {
-			return nil, nil, fmt.Errorf("%s is already used by StackRudder; put it in your own settings, instructions or agents directory", arg)
-		}
-	}
 	args, with, err := takeWith(args)
+	if err != nil {
+		return nil, nil, err
+	}
+	args, theirs, err := callerOptions(args)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -132,6 +131,10 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 		}
 	}
 
+	for _, extra := range theirs.settings {
+		merge(settings, extra)
+	}
+	instructions += theirs.prompt
 	config, err := json.Marshal(settings)
 	if err != nil {
 		return nil, nil, err
@@ -144,15 +147,92 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	if err != nil {
 		return nil, nil, err
 	}
-	agents, err := json.Marshal(map[string]any{"worker": map[string]any{
+	theirs.agents["worker"] = map[string]any{
 		"description": workerUse,
 		"prompt":      worker, "model": model, // Without the user's MCP servers and skills it starts with a fraction of the context.
 		"tools": []string{"Bash", "Read", "Edit", "Write"},
-	}})
+	}
+	agents, err := json.Marshal(theirs.agents)
 	if err != nil {
 		return nil, nil, err
 	}
 	return append([]string{"--settings", settingsFile, "--append-system-prompt-file", instructionsFile, "--agents", string(agents)}, args...), env, nil
+}
+
+// caller holds the options that a program driving Claude passes and StackRudder also uses.
+type caller struct {
+	settings []map[string]any
+	prompt   string
+	agents   map[string]any
+}
+
+// callerOptions takes --settings, --append-system-prompt(-file) and --agents out of args,
+// so that they are joined with StackRudder's instead of replacing them.
+func callerOptions(args []string) (rest []string, c caller, err error) {
+	c.agents = map[string]any{}
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--" {
+			return append(rest, args[i:]...), c, nil
+		}
+		name, value, inline := strings.Cut(args[i], "=")
+		if !slices.Contains([]string{"--settings", "--append-system-prompt", "--append-system-prompt-file", "--agents"}, name) {
+			rest = append(rest, args[i])
+			continue
+		}
+		if !inline {
+			if i++; i == len(args) {
+				return nil, c, fmt.Errorf("%s needs a value", name)
+			}
+			value = args[i]
+		}
+		switch name {
+		case "--settings":
+			body := []byte(value)
+			if !strings.HasPrefix(strings.TrimSpace(value), "{") {
+				if body, err = os.ReadFile(value); err != nil {
+					return nil, c, err
+				}
+			}
+			var one map[string]any
+			if err := json.Unmarshal(body, &one); err != nil {
+				return nil, c, fmt.Errorf("--settings: %w", err)
+			}
+			c.settings = append(c.settings, one)
+		case "--append-system-prompt":
+			c.prompt += "\n" + value + "\n"
+		case "--append-system-prompt-file":
+			body, err := os.ReadFile(value)
+			if err != nil {
+				return nil, c, err
+			}
+			c.prompt += "\n" + string(body) + "\n"
+		case "--agents":
+			if err := json.Unmarshal([]byte(value), &c.agents); err != nil {
+				return nil, c, fmt.Errorf("--agents: %w", err)
+			}
+		}
+	}
+	return rest, c, nil
+}
+
+// merge adds src to dst: objects are joined, lists are appended and other values replaced,
+// so a caller's hooks and rules run next to StackRudder's.
+func merge(dst, src map[string]any) {
+	for k, v := range src {
+		switch v := v.(type) {
+		case map[string]any:
+			if d, ok := dst[k].(map[string]any); ok {
+				merge(d, v)
+				continue
+			}
+		case []any:
+			if d, ok := dst[k].([]any); ok {
+				dst[k] = append(d, v...)
+				continue
+			}
+		}
+		dst[k] = v
+	}
 }
 
 // userSettings reads the few keys of the user's Claude settings that StackRudder adapts to.

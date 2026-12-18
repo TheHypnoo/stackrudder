@@ -117,12 +117,12 @@ func TestUnsafeInputIsRefused(t *testing.T) {
 		files map[string]string
 		args  []string
 	}{
-		"unclosed block": {files: map[string]string{"CLAUDE.md": "a\n<!-- gentle-ai:persona -->\nmaybe mine\n"}},
-		"stray end":      {files: map[string]string{"CLAUDE.md": "<!-- /gentle-ai:a -->\n<!-- gentle-ai:b -->\n<!-- /gentle-ai:b -->\n"}},
-		"broken config":  {files: map[string]string{"CLAUDE.md": gentle, "settings.json": "{"}},
-		"own settings":   {args: []string{"--settings=x.json"}},
-		"own prompt":     {args: []string{"--append-system-prompt", "x"}},
-		"own agents":     {args: []string{"--agents", "{}"}},
+		"unclosed block":  {files: map[string]string{"CLAUDE.md": "a\n<!-- gentle-ai:persona -->\nmaybe mine\n"}},
+		"stray end":       {files: map[string]string{"CLAUDE.md": "<!-- /gentle-ai:a -->\n<!-- gentle-ai:b -->\n<!-- /gentle-ai:b -->\n"}},
+		"broken config":   {files: map[string]string{"CLAUDE.md": gentle, "settings.json": "{"}},
+		"broken settings": {args: []string{"--settings", "{"}},
+		"missing file":    {args: []string{"--settings=/nowhere/x.json"}},
+		"no value":        {args: []string{"--agents"}},
 	} {
 		if _, err := start(t, c.files, c.args...); err == nil {
 			t.Errorf("%s was accepted", name)
@@ -361,5 +361,45 @@ func TestAnySystemCanBeDescribed(t *testing.T) {
 	write(filepath.Join(home, ".stackrudder", "systems.json"), `[{"name":"Bad","command":"../../bin/sh"}]`)
 	if _, _, err := Claude(user, cache, "/bin/stackrudder", nil, []string{"PATH=/usr/bin", "HOME=" + home}); err == nil {
 		t.Error("a command outside the session's directory was accepted")
+	}
+}
+
+// Programs that drive Claude, such as Orca or the Agent SDK, pass these options themselves.
+func TestCallerOptionsAreMerged(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "extra.md")
+	if err := os.WriteFile(file, []byte("FROM FILE"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := start(t, nil, "--settings", `{"fastMode":false,"permissions":{"deny":["Bash(x)"]},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"theirs"}]}]}}`,
+		"--append-system-prompt", "EXTRA", "--append-system-prompt-file="+file, "--agents", `{"helper":{"description":"d","prompt":"p"}}`, "-p", "hi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(s.args[6:], []string{"-p", "hi"}) {
+		t.Errorf("args: %q", s.args)
+	}
+	body, _ := os.ReadFile(s.args[1])
+	var settings map[string]any
+	if err := json.Unmarshal(body, &settings); err != nil || settings["fastMode"] != false {
+		t.Errorf("their setting is missing: %s", body)
+	}
+	if !slices.Contains(s.settings.Permissions.Deny, "Bash(x)") || !slices.Contains(s.settings.Permissions.Deny, "Read(.env)") {
+		t.Errorf("deny rules: %v", s.settings.Permissions.Deny)
+	}
+	var commands []string
+	for _, g := range s.settings.Hooks["Stop"] {
+		for _, h := range g.Hooks {
+			commands = append(commands, h.Command)
+		}
+	}
+	if len(commands) != 2 || !slices.Contains(commands, "theirs") {
+		t.Errorf("Stop hooks: %v", commands)
+	}
+	if !strings.Contains(s.instructions, "# Working agreement") || !strings.Contains(s.instructions, "EXTRA") || !strings.Contains(s.instructions, "FROM FILE") {
+		t.Error("their prompt or ours is missing")
+	}
+	var agents map[string]any
+	if err := json.Unmarshal([]byte(s.args[5]), &agents); err != nil || agents["worker"] == nil || agents["helper"] == nil {
+		t.Errorf("agents: %s", s.args[5])
 	}
 }
