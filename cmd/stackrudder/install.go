@@ -16,6 +16,10 @@ import (
 
 var clients = []string{"claude", "codex"}
 
+// links are the names install puts in StackRudder's bin: the clients, and this program
+// so that its own commands work wherever it was built.
+var links = []string{"claude", "codex", "stackrudder"}
+
 // server is one MCP server that install can add: a command, or else a URL.
 type server struct {
 	name, url string
@@ -66,7 +70,7 @@ func install(withServers bool, out io.Writer) error {
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		return err
 	}
-	for _, name := range clients {
+	for _, name := range links {
 		link := filepath.Join(bin, name)
 		target, err := os.Readlink(link)
 		switch {
@@ -86,7 +90,7 @@ func install(withServers bool, out io.Writer) error {
 			return err
 		}
 	}
-	fmt.Fprintf(out, "Installed %s/claude and %s/codex.\nPut them first in PATH, for example with this line in ~/.zshrc or ~/.bashrc:\n  export PATH=\"%s:$PATH\"\nPrograms that start claude or codex by name then run them through StackRudder. Undo it all with: stackrudder uninstall\n", bin, bin, bin)
+	fmt.Fprintf(out, "Installed %s/claude, %s/codex and %s/stackrudder.\nPut them first in PATH, for example with this line in ~/.zshrc or ~/.bashrc:\n  export PATH=\"%s:$PATH\"\nPrograms that start claude or codex by name then run them through StackRudder. Undo it all with: stackrudder uninstall\n", bin, bin, bin, bin)
 	return nil
 }
 
@@ -150,7 +154,7 @@ func uninstall(out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	for _, name := range clients {
+	for _, name := range links {
 		link := filepath.Join(home, "bin", name)
 		if target, err := os.Readlink(link); err == nil && target == self {
 			if err := os.Remove(link); err != nil {

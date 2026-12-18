@@ -26,7 +26,9 @@ as usual to work without StackRudder. Windows is not supported yet.
 Programs that run the client themselves, such as Orca, t3code or an Agent SDK app,
 use StackRudder through a link named after the client. `stackrudder install` creates
 `~/.stackrudder/bin/claude` and `~/.stackrudder/bin/codex`; point the program's client
-path at one, or put the directory first in `PATH` as the command shows.
+path at one, or put the directory first in `PATH` as the command shows. The same
+directory gets a `stackrudder` link, so its commands work even when the program was
+built outside `PATH`.
 `stackrudder install --servers` also adds, to each client that lacks them, the memory
 and code servers the instructions use (`engram` and `codegraph`, when installed) and
 Context7 for current library docs. `stackrudder uninstall` removes exactly what

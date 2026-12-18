@@ -45,7 +45,7 @@ func TestInstallAndUninstall(t *testing.T) {
 	}
 
 	said := cmd("install", "--servers")
-	for _, name := range []string{"claude", "codex"} {
+	for _, name := range []string{"claude", "codex", "stackrudder"} {
 		if target, err := os.Readlink(filepath.Join(home, "bin", name)); err != nil || target != self {
 			t.Errorf("%s link: %q %v", name, target, err)
 		}
@@ -83,8 +83,10 @@ func TestInstallAndUninstall(t *testing.T) {
 
 	os.Remove(calls)
 	cmd("uninstall")
-	if _, err := os.Lstat(filepath.Join(home, "bin", "claude")); err == nil {
-		t.Error("the claude link is still there")
+	for _, name := range []string{"claude", "stackrudder"} {
+		if _, err := os.Lstat(filepath.Join(home, "bin", name)); err == nil {
+			t.Errorf("the %s link is still there", name)
+		}
 	}
 	if _, err := os.Lstat(filepath.Join(home, "bin", "codex")); err != nil {
 		t.Error("a link that is not StackRudder's was removed")
