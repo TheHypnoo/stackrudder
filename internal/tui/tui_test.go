@@ -1,0 +1,151 @@
+package tui
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/TheHypnoo/stackrudder/internal/settings"
+)
+
+func put(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func records(t *testing.T) string {
+	home := t.TempDir()
+	put(t, filepath.Join(home, "checks", "s1", "state.json"), `{"Turns":[{"User":"first"},{"User":"fix the\nlogin bug"}],"Done":false}`)
+	put(t, filepath.Join(home, "checks", "s1", "root"), "/src/shop\n")
+	put(t, filepath.Join(home, "checks", "s2", "state.json"), `{"Turns":[{"User":"old"}],"Done":true}`)
+	put(t, filepath.Join(home, "checks", "checks.jsonl"), `{"session":"s1","outcome":"pass","reason":"fine","cost_usd":0.25,"seconds":40}`+"\n"+
+		`{"session":"s1","outcome":"defect","reason":"refund rounds down","cost_usd":0.5,"seconds":60}`+"\n")
+	put(t, filepath.Join(home, "work", "shop-0123456789ab", "work.json"), `{"goal":"Refunds in cents","check":"go test ./...","branch":"feat/refunds",
+		"tasks":[{"id":1,"title":"Round refunds","status":"done"},{"id":2,"title":"Show refunds","status":"open"}]}`)
+	put(t, filepath.Join(home, "checks", "s3", "state.json"), `{"Turns":[{"User":"idle"}],"Done":true}`)
+	put(t, filepath.Join(home, "checks", "s3", "root"), "/src/shop\n")
+	old := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(filepath.Join(home, "checks", "s3", "state.json"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+func TestRecordsAreRead(t *testing.T) {
+	home := records(t)
+	sessions, err := Sessions(home)
+	if err != nil || len(sessions) != 3 {
+		t.Fatalf("Sessions = %v, %v", sessions, err)
+	}
+	var open Session
+	for _, s := range sessions {
+		if s.ID == "s1" {
+			open = s
+		}
+		if s.ID == "s3" && s.Root != "" {
+			t.Error("a session idle for two hours is shown as open")
+		}
+	}
+	if open.Root != "/src/shop" || open.Turns != 2 || !open.Working || open.Request != "fix the\nlogin bug" {
+		t.Errorf("session s1 = %+v", open)
+	}
+	projects, err := Works(home)
+	if err != nil || len(projects) != 1 || projects[0].Name != "shop" || projects[0].Done() != 1 {
+		t.Errorf("Works = %+v, %v", projects, err)
+	}
+	checks, err := Checks(home)
+	if err != nil || len(checks) != 2 || checks[0].Outcome != "defect" {
+		t.Errorf("Checks = %+v, %v; want newest first", checks, err)
+	}
+}
+
+func TestNoRecordsIsNotAnError(t *testing.T) {
+	m := New(t.TempDir(), Actions{})
+	if m.message != "" || !strings.Contains(m.View(), "No sessions yet") {
+		t.Errorf("message %q, view:\n%s", m.message, m.View())
+	}
+}
+
+func press(m tea.Model, keys ...string) tea.Model {
+	for _, k := range keys {
+		var msg tea.KeyMsg
+		switch k {
+		case "enter":
+			msg = tea.KeyMsg{Type: tea.KeyEnter}
+		case "backspace":
+			msg = tea.KeyMsg{Type: tea.KeyBackspace}
+		case "ctrl+u":
+			msg = tea.KeyMsg{Type: tea.KeyCtrlU}
+		default:
+			msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+		}
+		m, _ = m.Update(msg)
+	}
+	return m
+}
+
+func TestTabsShowTheRecords(t *testing.T) {
+	m := tea.Model(New(records(t), Actions{}))
+	if v := m.View(); !strings.Contains(v, "shop") || !strings.Contains(v, "fix the login bug") || !strings.Contains(v, "ended") {
+		t.Errorf("sessions view:\n%s", v)
+	}
+	m = press(m, "2")
+	if v := m.View(); !strings.Contains(v, "1/2") || !strings.Contains(v, "Refunds in cents") {
+		t.Errorf("work view:\n%s", v)
+	}
+	m = press(m, "enter")
+	if v := m.View(); !strings.Contains(v, "Round refunds") || !strings.Contains(v, "go test ./...") {
+		t.Errorf("tasks view:\n%s", v)
+	}
+	m = press(m, "3")
+	if v := m.View(); !strings.Contains(v, "2 checks") || !strings.Contains(v, "1 sent back") || !strings.Contains(v, "$0.75") || !strings.Contains(v, "refund rounds down") {
+		t.Errorf("checks view:\n%s", v)
+	}
+}
+
+func TestASettingIsEditedAndSaved(t *testing.T) {
+	home := t.TempDir()
+	m := press(New(home, Actions{}), "4", "enter", "e", "n", "g", "x", "backspace", "enter")
+	values, err := settings.Load(home)
+	if err != nil || values[settings.Known[0].Name] != "eng" {
+		t.Fatalf("saved %v, %v", values, err)
+	}
+	if v := m.View(); !strings.Contains(v, "eng") || !strings.Contains(v, "Saved") {
+		t.Errorf("view:\n%s", v)
+	}
+	press(m, "enter", "ctrl+u", "enter")
+	if values, _ := settings.Load(home); len(values) != 0 {
+		t.Errorf("an empty value should go back to the default, saved %v", values)
+	}
+}
+
+func TestUninstallAsksTwice(t *testing.T) {
+	calls := 0
+	a := Actions{Install: func(bool, io.Writer) error { return nil }, Uninstall: func(io.Writer) error { calls++; return nil }}
+	m := press(New(t.TempDir(), a), "4", "u")
+	if !strings.Contains(m.View(), "Press u again") {
+		t.Fatalf("view:\n%s", m.View())
+	}
+	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("u")})
+	if cmd == nil {
+		t.Fatal("the second u did not start the uninstall")
+	}
+	m, _ = m.Update(cmd())
+	if calls != 1 {
+		t.Errorf("uninstall ran %d times", calls)
+	}
+	press(m, "u", "j", "u")
+	if calls != 1 {
+		t.Error("a key between the two presses should cancel the confirmation")
+	}
+}

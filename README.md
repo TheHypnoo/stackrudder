@@ -48,6 +48,12 @@ With Claude Code, your plugins, skills, MCP servers, hooks and permissions stay.
 The session adds deny rules for common secret files and leaves out commit
 attribution. Type `/context` to inspect what was loaded.
 
+`stackrudder` with no arguments, in a terminal, opens an interface with four tabs:
+the sessions and what each was last asked, the tracked work of each checkout with its
+tasks, the final checks with their outcome and cost, and Setup, which shows the links
+and each client's servers, runs install, install with servers and uninstall, and edits
+the settings.
+
 ### Other systems are off in the session
 
 Another system installed in your clients, such as Gentle AI, would do StackRudder's

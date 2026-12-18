@@ -20,10 +20,14 @@ func main() {
 	if name := filepath.Base(os.Args[0]); name == "claude" || name == "codex" {
 		os.Exit(run(append([]string{name}, os.Args[1:]...), os.Stdin, os.Stdout, os.Stderr))
 	}
+	if len(os.Args) == 1 && interactive() {
+		os.Exit(runUI())
+	}
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
-const usage = `Usage: stackrudder (claude|codex) [CLIENT ARGUMENTS...]
+const usage = `Usage: stackrudder                (in a terminal: sessions, work, checks and setup)
+       stackrudder (claude|codex) [CLIENT ARGUMENTS...]
        stackrudder install [--servers] | stackrudder uninstall
        stackrudder claude --with SERVER[,SERVER...] [CLIENT ARGUMENTS...]
        stackrudder mcp SERVER QUESTION
