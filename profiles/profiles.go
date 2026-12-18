@@ -33,6 +33,11 @@ var ClaudeSettings []byte
 //go:embed core/mcp.json
 var ClaudeServers []byte
 
+// Systems describes other setups that StackRudder turns off in its sessions.
+//
+//go:embed core/systems.json
+var Systems []byte
+
 // CodexLead is Lead for Codex, where the worker has one model, set by the program.
 func CodexLead() string {
 	at := strings.Index(Lead, "- Choose the worker's model")

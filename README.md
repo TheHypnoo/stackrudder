@@ -31,12 +31,37 @@ With Claude Code, your plugins, skills, MCP servers, hooks and permissions stay.
 The session adds deny rules for common secret files and leaves out commit
 attribution. Type `/context` to inspect what was loaded.
 
-If Gentle AI manages your instructions, its marked blocks are left out and your
-own text is kept. In Claude Code its hooks, output style, reviewer agents and
-skills are also off for the session. Codex cannot skip its global file, so it runs from `~/.stackrudder/codex`,
-which holds your text and links to the rest of your `~/.codex`: the sign-in, settings,
-servers, plugins and sessions are the same ones. Its skills are off there too, unless
-your `config.toml` has its own `skills.config` list. Delete that directory to remove it.
+### Other systems are off in the session
+
+Another system installed in your clients, such as Gentle AI, would do StackRudder's
+job a second time. Its parts stay installed and are off only in StackRudder's sessions:
+its marked blocks in your instructions (your own text is kept), the command its hooks
+run, its output style, its agents and its skills. Codex cannot skip its global
+instructions file, so when that file has such blocks the session runs from
+`~/.stackrudder/codex`, which holds your text and links to the rest of your `~/.codex`:
+the sign-in, settings, servers, plugins and sessions are the same ones. Delete that
+directory to remove it. In Codex, skills stay on when your `config.toml` has its own
+`skills.config` list, which the session would otherwise replace.
+
+StackRudder knows Gentle AI. Describe any other system in `~/.stackrudder/systems.json`
+(or `$STACKRUDDER_HOME/systems.json`); paths are relative to your home directory:
+
+```json
+[{
+  "name": "My setup",
+  "detect": ".my-setup",
+  "block": "my-setup",
+  "command": "my-setup",
+  "styles": ["My style"],
+  "agents": ["my-reviewer"],
+  "skills": ["my-skill"],
+  "skillsFrom": {"file": ".my-setup/state.json", "key": "skills"}
+}]
+```
+
+A system counts as installed when `detect` exists or your instructions contain its
+blocks, written `<!-- my-setup:id -->` … `<!-- /my-setup:id -->`. Every field but
+`name` is optional.
 
 ### Each piece of work goes to the right model
 

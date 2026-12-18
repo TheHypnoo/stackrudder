@@ -205,15 +205,17 @@ func TestCodexTurnsOffGentleSkills(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, ".gentle-ai", "state.json"), []byte(`{"skills":["judgment-day","chained-pr"]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	const off = `skills.config=[{name="chained-pr",enabled=false},{name="judgment-day",enabled=false}]`
 	for name, c := range map[string]struct {
-		agents, config, want string
+		agents, config, home, want string
 	}{
-		"own skill list": {gentle, "[[skills.config]]\nname = \"x\"\nenabled = false\n", ""},
-		"Gentle AI":      {gentle, "", `skills.config=[{name="chained-pr",enabled=false},{name="judgment-day",enabled=false}]`},
-		"own AGENTS.md":  {"my rules\n", "", ""},
+		"own skill list":       {gentle, "[[skills.config]]\nname = \"x\"\nenabled = false\n", home, ""},
+		"Gentle AI":            {gentle, "", home, off},
+		"installed, no blocks": {"my rules\n", "", home, off},
+		"not installed":        {"my rules\n", "", t.TempDir(), ""},
 	} {
 		user := codexHome(t, map[string]string{"AGENTS.md": c.agents, "config.toml": c.config})
-		args, _, err := codex(t, user, filepath.Join(t.TempDir(), "own"), []string{"hi"}, []string{"HOME=" + home})
+		args, _, err := codex(t, user, filepath.Join(t.TempDir(), "own"), []string{"hi"}, []string{"HOME=" + c.home})
 		if err != nil {
 			t.Fatal(name, err)
 		}

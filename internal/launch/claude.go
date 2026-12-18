@@ -10,21 +10,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/TheHypnoo/stackrudder/internal/finish"
 	"github.com/TheHypnoo/stackrudder/internal/work"
 	"github.com/TheHypnoo/stackrudder/profiles"
 )
-
-const (
-	blockStart = "<!-- gentle-ai:"
-	blockEnd   = "<!-- /gentle-ai:"
-)
-
-// Gentle AI hooks in the user's settings cannot be removed for one session, so
-// the command they run is replaced.
-const shim = "#!/bin/sh\necho 'gentle-ai is off in StackRudder sessions' >&2\nexit 0\n"
 
 const workerUse = "Carries out a change or a long command that is already decided, on a cheaper model. Needs the user's words, the decision, the files and the check."
 
@@ -89,29 +81,44 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, err
 	}
-	own := string(body)
-	if strings.Contains(own, blockStart) {
-		own, err = withoutGentleBlocks(own)
-		if err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", file, err)
-		}
+	all, installed, err := installedSystems(env, string(body))
+	if err != nil {
+		return nil, nil, err
+	}
+	own, replaced, err := ownText(string(body), installed)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", file, err)
+	}
+	if replaced {
 		if own != "" {
 			instructions += "\n" + own + "\n"
 			worker += "\nThe user's own instructions:\n\n" + own + "\n"
 		}
 		settings["claudeMdExcludes"] = []string{file}
-		if mine.OutputStyle == "Neutral" || mine.OutputStyle == "Gentleman" {
+	} else {
+		own = string(body)
+	}
+	if err := silence(bin, all, installed); err != nil {
+		return nil, nil, err
+	}
+	// Their agents and skills would be listed every turn and could start a second review.
+	// A denied skill stays listed, so skills are turned off instead.
+	skills, deny := map[string]string{}, settings["permissions"].(map[string]any)["deny"].([]any)
+	home := lookup(env, "HOME")
+	for _, s := range installed {
+		if slices.Contains(s.Styles, mine.OutputStyle) {
 			settings["outputStyle"] = "default"
 		}
-		if err := write(filepath.Join(bin, "gentle-ai"), []byte(shim), 0o700); err != nil {
-			return nil, nil, err
+		for _, a := range s.Agents {
+			deny = append(deny, "Agent("+a+")")
 		}
-		agents, skills := gentleExtras(lookup(env, "HOME"))
-		permissions := settings["permissions"].(map[string]any)
-		permissions["deny"] = append(permissions["deny"].([]any), agents...)
+		for _, k := range s.skills(home) {
+			skills[k] = "off"
+		}
+	}
+	settings["permissions"].(map[string]any)["deny"] = deny
+	if len(skills) > 0 {
 		settings["skillOverrides"] = skills
-	} else if err := os.Remove(filepath.Join(bin, "gentle-ai")); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, err
 	}
 
 	if keep := lookup(env, "STACKRUDDER_MCP"); keep != "all" {
@@ -146,50 +153,6 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 		return nil, nil, err
 	}
 	return append([]string{"--settings", settingsFile, "--append-system-prompt-file", instructionsFile, "--agents", string(agents)}, args...), env, nil
-}
-
-// withoutGentleBlocks keeps only what the user wrote. Blocks can be nested.
-// gentleAgents are the reviewers and judges that Gentle AI installs in the user's agents.
-var gentleAgents = []string{"jd-fix-agent", "jd-judge-a", "jd-judge-b", "review-readability", "review-refuter", "review-reliability", "review-resilience", "review-risk"}
-
-// gentleExtras hides Gentle AI's agents and the skills it records as installed, so a
-// session neither lists them every turn nor starts a second review of its own. A denied
-// skill would stay listed, so skills are turned off instead.
-func gentleExtras(home string) (agents []any, skills map[string]string) {
-	var state struct{ Skills []string }
-	if body, err := os.ReadFile(filepath.Join(home, ".gentle-ai", "state.json")); err == nil {
-		_ = json.Unmarshal(body, &state) // without the record only the agents are hidden
-	}
-	for _, a := range gentleAgents {
-		agents = append(agents, "Agent("+a+")")
-	}
-	skills = map[string]string{}
-	for _, s := range state.Skills {
-		skills[s] = "off"
-	}
-	return agents, skills
-}
-
-func withoutGentleBlocks(body string) (string, error) {
-	var own []string
-	open := ""
-	for line := range strings.Lines(body) {
-		mark := strings.TrimSpace(line)
-		switch {
-		case open == "" && strings.HasPrefix(mark, blockStart):
-			open = strings.TrimPrefix(mark, blockStart)
-		case open == "" && strings.HasPrefix(mark, blockEnd):
-			return "", fmt.Errorf("unexpected %s", mark)
-		case open == "":
-			own = append(own, line)
-		case mark == blockEnd+open:
-			open = ""
-		}
-	}
-	if open != "" {
-		return "", fmt.Errorf("block %s%s is not closed", blockStart, open)
-	}
-	return strings.TrimSpace(strings.Join(own, "")), nil
 }
 
 // userSettings reads the few keys of the user's Claude settings that StackRudder adapts to.

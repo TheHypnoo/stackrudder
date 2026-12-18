@@ -1,0 +1,11 @@
+[
+  {
+    "name": "Gentle AI",
+    "detect": ".gentle-ai",
+    "block": "gentle-ai",
+    "command": "gentle-ai",
+    "styles": ["Neutral", "Gentleman"],
+    "agents": ["jd-fix-agent", "jd-judge-a", "jd-judge-b", "review-readability", "review-refuter", "review-reliability", "review-resilience", "review-risk"],
+    "skillsFrom": {"file": ".gentle-ai/state.json", "key": "skills"}
+  }
+]

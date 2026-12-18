@@ -301,7 +301,65 @@ func TestGentleAgentsAndSkillsAreHidden(t *testing.T) {
 	if !slices.Contains(got, "Read(.env)") {
 		t.Error("the profile's own rules were lost")
 	}
+	if err := os.RemoveAll(filepath.Join(home, ".gentle-ai")); err != nil {
+		t.Fatal(err)
+	}
 	if got := deny("my rules\n"); slices.ContainsFunc(got, func(r string) bool { return strings.HasPrefix(r, "off ") || strings.HasPrefix(r, "Agent(") }) {
 		t.Errorf("without Gentle AI nothing is hidden: %v", got)
+	}
+}
+
+func TestAnySystemCanBeDescribed(t *testing.T) {
+	home := t.TempDir()
+	user := filepath.Join(home, ".claude")
+	write := func(file, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(home, ".stackrudder", "systems.json"), `[{"name":"Other","block":"other","command":"other-cli",
+		"styles":["Loud"],"agents":["judge"],"skills":["plan-it"],"skillsFrom":{"file":".other/list.json","key":"installed"}}]`)
+	write(filepath.Join(home, ".other", "list.json"), `{"installed":["ship-it"]}`)
+	write(filepath.Join(user, "settings.json"), `{"outputStyle":"Loud"}`)
+	write(filepath.Join(user, "CLAUDE.md"), "mine\n<!-- other:rules -->\nTHEIRS\n<!-- /other:rules -->\n")
+	cache := t.TempDir()
+	args, env, err := Claude(user, cache, "/bin/stackrudder", nil, []string{"PATH=/usr/bin", "HOME=" + home})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Excludes       []string `json:"claudeMdExcludes"`
+		OutputStyle    string
+		Permissions    struct{ Deny []string }
+		SkillOverrides map[string]string
+	}
+	body, err := os.ReadFile(args[1])
+	if err != nil || json.Unmarshal(body, &s) != nil {
+		t.Fatal(err)
+	}
+	instructions, err := os.ReadFile(args[3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Excludes) != 1 || s.OutputStyle != "default" || !slices.Contains(s.Permissions.Deny, "Agent(judge)") ||
+		s.SkillOverrides["plan-it"] != "off" || s.SkillOverrides["ship-it"] != "off" || s.SkillOverrides["judgment-day"] != "" {
+		t.Errorf("%+v", s)
+	}
+	if text := string(instructions); !strings.Contains(text, "mine") || strings.Contains(text, "THEIRS") {
+		t.Error("the system's text is still there, or the user's is gone")
+	}
+	hook := exec.Command("/bin/sh", "-c", "other-cli --anything")
+	hook.Env = env
+	if out, err := hook.Output(); err != nil || len(out) != 0 {
+		t.Errorf("its hooks still run: %q, %v", out, err)
+	}
+
+	write(filepath.Join(home, ".stackrudder", "systems.json"), `[{"name":"Bad","command":"../../bin/sh"}]`)
+	if _, _, err := Claude(user, cache, "/bin/stackrudder", nil, []string{"PATH=/usr/bin", "HOME=" + home}); err == nil {
+		t.Error("a command outside the session's directory was accepted")
 	}
 }

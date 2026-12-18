@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,8 +24,8 @@ var (
 )
 
 // Codex returns the arguments and environment for the client. userHome is the
-// user's Codex directory. Codex always loads its AGENTS.md, so when Gentle AI
-// wrote it, the session uses ownHome instead, which links to everything else there. The
+// user's Codex directory. Codex always loads its AGENTS.md, so when another system
+// such as Gentle AI wrote in it, the session uses ownHome instead, which links to everything else there. The
 // session can write to records, and runs binary as the command "stackrudder" from cache.
 func Codex(userHome, ownHome, records, cache, binary string, args, env []string) ([]string, []string, error) {
 	if userHome == ownHome { // started from inside a StackRudder session
@@ -61,37 +60,43 @@ func Codex(userHome, ownHome, records, cache, binary string, args, env []string)
 	if err != nil {
 		return nil, nil, err
 	}
-	if !strings.Contains(body, blockStart) {
-		config, err := os.ReadFile(filepath.Join(userHome, "config.toml"))
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, nil, err
-		}
-		if ownDeveloperText.Match(config) {
-			return nil, nil, fmt.Errorf("developer_instructions in config.toml would be replaced; move that text to %s", file)
-		}
-		return append([]string{"-c", "developer_instructions=" + quote(instructions)}, args...), env, nil
+	all, installed, err := installedSystems(env, body)
+	if err != nil {
+		return nil, nil, err
 	}
-	users, err := withoutGentleBlocks(body)
+	users, replaced, err := ownText(body, installed)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", file, err)
 	}
-	if err := write(filepath.Join(ownHome, "AGENTS.md"), []byte(strings.TrimSpace(instructions+"\n"+users)+"\n"), 0o600); err != nil {
-		return nil, nil, err
-	}
-	if err := errors.Join(linkHome(userHome, ownHome), write(filepath.Join(bin, "gentle-ai"), []byte(shim), 0o700)); err != nil {
+	if err := silence(bin, all, installed); err != nil {
 		return nil, nil, err
 	}
 	config, err := os.ReadFile(filepath.Join(userHome, "config.toml"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, err
 	}
-	// A list of the user's own would be replaced, so then their skills stay as they set them.
-	if _, skills := gentleExtras(lookup(env, "HOME")); len(skills) > 0 && !bytes.Contains(config, []byte("skills.config")) {
-		var off []string
-		for _, name := range slices.Sorted(maps.Keys(skills)) {
+	var off []string
+	for _, s := range installed {
+		for _, name := range s.skills(lookup(env, "HOME")) {
 			off = append(off, fmt.Sprintf("{name=%q,enabled=false}", name))
 		}
-		args = append([]string{"-c", "skills.config=[" + strings.Join(off, ",") + "]"}, args...)
+	}
+	// A list of the user's own would be replaced, so then their skills stay as they set them.
+	if len(off) > 0 && !bytes.Contains(config, []byte("skills.config")) {
+		slices.Sort(off)
+		args = append([]string{"-c", "skills.config=[" + strings.Join(slices.Compact(off), ",") + "]"}, args...)
+	}
+	if !replaced {
+		if ownDeveloperText.Match(config) {
+			return nil, nil, fmt.Errorf("developer_instructions in config.toml would be replaced; move that text to %s", file)
+		}
+		return append([]string{"-c", "developer_instructions=" + quote(instructions)}, args...), env, nil
+	}
+	if err := write(filepath.Join(ownHome, "AGENTS.md"), []byte(strings.TrimSpace(instructions+"\n"+users)+"\n"), 0o600); err != nil {
+		return nil, nil, err
+	}
+	if err := linkHome(userHome, ownHome); err != nil {
+		return nil, nil, err
 	}
 	env = append(env, "CODEX_HOME="+ownHome)
 	if lookup(env, "CODEX_SQLITE_HOME") == "" { // a variable, so that the reviewer's Codex gets it too
