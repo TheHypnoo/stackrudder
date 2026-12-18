@@ -190,6 +190,10 @@ checked for the other's. Use a worktree for each.
 | `STACKRUDDER_MCP` | MCP servers that Claude always loads, separated by commas; `all` loads every one |
 | `STACKRUDDER_HOME` | Directory for the records instead of `~/.stackrudder` |
 
+All but `STACKRUDDER_HOME` can also live in `~/.stackrudder/settings.json`, which the
+Setup tab of `stackrudder` edits. A session uses the file for each variable that is not
+set, so programs started outside a shell, such as Orca from the Dock, get them too.
+
 ### Prepare the nine-run pilot offline
 
 ```sh

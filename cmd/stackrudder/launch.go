@@ -10,6 +10,7 @@ import (
 
 	"github.com/TheHypnoo/stackrudder/internal/finish"
 	"github.com/TheHypnoo/stackrudder/internal/launch"
+	"github.com/TheHypnoo/stackrudder/internal/settings"
 	"github.com/TheHypnoo/stackrudder/internal/work"
 )
 
@@ -41,6 +42,9 @@ func start(client string, args []string) error {
 		return err
 	}
 	if err := finish.Prune(records); err != nil {
+		return err
+	}
+	if err := settings.Apply(records); err != nil {
 		return err
 	}
 	env := os.Environ()

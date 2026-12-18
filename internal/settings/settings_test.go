@@ -1,0 +1,42 @@
+package settings
+
+import (
+	"os"
+	"testing"
+)
+
+func TestSavedSettingsApplyOnlyWhenTheVariableIsUnset(t *testing.T) {
+	home := t.TempDir()
+	if err := Save(home, map[string]string{"STACKRUDDER_MCP": "engram,codegraph", "STACKRUDDER_CHECK": "always", "STACKRUDDER_ADVISOR": ""}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(home)
+	if err != nil || got["STACKRUDDER_MCP"] != "engram,codegraph" || len(got) != 2 {
+		t.Fatalf("Load = %v, %v; an empty value means the default and is not kept", got, err)
+	}
+	t.Setenv("STACKRUDDER_CHECK", "off")
+	os.Unsetenv("STACKRUDDER_MCP")
+	t.Cleanup(func() { os.Unsetenv("STACKRUDDER_MCP") })
+	if err := Apply(home); err != nil {
+		t.Fatal(err)
+	}
+	if v := os.Getenv("STACKRUDDER_MCP"); v != "engram,codegraph" {
+		t.Errorf("STACKRUDDER_MCP = %q, want the saved value", v)
+	}
+	if v := os.Getenv("STACKRUDDER_CHECK"); v != "off" {
+		t.Errorf("STACKRUDDER_CHECK = %q, the variable set by the user wins", v)
+	}
+}
+
+func TestNoFileMeansNoSettings(t *testing.T) {
+	got, err := Load(t.TempDir())
+	if err != nil || len(got) != 0 {
+		t.Fatalf("Load = %v, %v", got, err)
+	}
+}
+
+func TestOnlyKnownSettingsAreSaved(t *testing.T) {
+	if err := Save(t.TempDir(), map[string]string{"PATH": "/x"}); err == nil {
+		t.Fatal("an unknown name was saved")
+	}
+}
