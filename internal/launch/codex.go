@@ -1,10 +1,12 @@
 package launch
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -78,6 +80,18 @@ func Codex(userHome, ownHome, records, cache, binary string, args, env []string)
 	}
 	if err := errors.Join(linkHome(userHome, ownHome), write(filepath.Join(bin, "gentle-ai"), []byte(shim), 0o700)); err != nil {
 		return nil, nil, err
+	}
+	config, err := os.ReadFile(filepath.Join(userHome, "config.toml"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, err
+	}
+	// A list of the user's own would be replaced, so then their skills stay as they set them.
+	if _, skills := gentleExtras(lookup(env, "HOME")); len(skills) > 0 && !bytes.Contains(config, []byte("skills.config")) {
+		var off []string
+		for _, name := range slices.Sorted(maps.Keys(skills)) {
+			off = append(off, fmt.Sprintf("{name=%q,enabled=false}", name))
+		}
+		args = append([]string{"-c", "skills.config=[" + strings.Join(off, ",") + "]"}, args...)
 	}
 	env = append(env, "CODEX_HOME="+ownHome)
 	if lookup(env, "CODEX_SQLITE_HOME") == "" { // a variable, so that the reviewer's Codex gets it too

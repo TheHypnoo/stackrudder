@@ -35,7 +35,8 @@ If Gentle AI manages your instructions, its marked blocks are left out and your
 own text is kept. In Claude Code its hooks, output style, reviewer agents and
 skills are also off for the session. Codex cannot skip its global file, so it runs from `~/.stackrudder/codex`,
 which holds your text and links to the rest of your `~/.codex`: the sign-in, settings,
-servers, plugins and sessions are the same ones. Delete that directory to remove it.
+servers, plugins and sessions are the same ones. Its skills are off there too, unless
+your `config.toml` has its own `skills.config` list. Delete that directory to remove it.
 
 ### Each piece of work goes to the right model
 
