@@ -151,6 +151,11 @@ request and your latest ten messages word for word. The
 size comes from the transcript the client names in its hook, so any client that
 gives one is covered.
 
+**Two sessions in one checkout.** When a session starts in a checkout where another
+one worked in the last hour, the agent tells you at the start of its first answer,
+since both may change the same files. A Claude Code session that ended does not count;
+Codex has no end event, so there the hour decides.
+
 So that work can start from your own words, the latest messages of every session are
 kept in `~/.stackrudder/checks` and removed after a week without use.
 

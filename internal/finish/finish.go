@@ -42,6 +42,7 @@ var hooks = []hook{
 	{"UserPromptSubmit", "prompt", "", "", 30 * time.Second},
 	{"PostToolUse", "passed", "Bash", "", 30 * time.Second},
 	{"Stop", "stop", "", "StackRudder is checking the work", checkLimit + time.Minute},
+	{"SessionEnd", "end", "", "", 30 * time.Second},
 }
 
 func (h hook) command(binary string) string {
@@ -66,11 +67,12 @@ func Hooks(binary string) map[string]any {
 }
 
 // CodexHooks returns the same hooks as Codex settings. Codex adds them to the user's own.
-// PostToolUse is missing because it does not say there whether the command failed.
+// PostToolUse is missing because it does not say there whether the command failed, and
+// SessionEnd because Codex has no such event.
 func CodexHooks(binary string) ([]string, error) {
 	var all []string
 	for _, h := range hooks {
-		if h.name == "passed" {
+		if h.name == "passed" || h.name == "end" {
 			continue
 		}
 		command, err := json.Marshal(h.command(binary)) // a JSON string is also a TOML string
@@ -169,6 +171,12 @@ func Hook(event, home string, in io.Reader, out io.Writer) error {
 	if e.dir, err = work.SessionDir(home, e.Session); err != nil {
 		return err
 	}
+	if event == "end" { // a session that ended no longer shares the checkout
+		if err := os.Remove(filepath.Join(e.dir, "root")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
 	lead := ""
 	if event == "start" && codex() {
 		if err := rememberTrust(home); err != nil {
@@ -221,6 +229,12 @@ func starting(text string) map[string]any {
 }
 
 func (e session) start(lead string) (map[string]any, error) {
+	if ago, err := e.neighbour(); err != nil {
+		return nil, err
+	} else if ago > 0 {
+		lead = strings.TrimSpace(lead + "\n" + fmt.Sprintf("Another session worked in this same checkout %d min ago, so both may change the same files. "+
+			"Tell the user this in one sentence at the start of your first answer; a separate worktree avoids it.", int(ago.Minutes())))
+	}
 	w, err := e.work.Active()
 	if err != nil {
 		return nil, err
@@ -237,6 +251,39 @@ func (e session) start(lead string) (map[string]any, error) {
 	}
 	text := "Tracked work is in progress in this project. StackRudder kept it outside the conversation, and the user's messages below are literal. Compare it with `git status` and continue with the first open task when the user wants to go on. If their message is about something else, answer that and leave the tracked work as it is.\n\n" + w.Text(true, e.tree.Branch()) + "\n" + sound
 	return starting(strings.TrimSpace(lead + "\n" + text)), nil
+}
+
+// neighbour records this session's checkout and returns how long ago another session last
+// worked in the same one, or zero when none did within the last hour.
+func (e session) neighbour() (time.Duration, error) {
+	if err := os.MkdirAll(e.dir, 0o700); err != nil {
+		return 0, err
+	}
+	if err := os.WriteFile(filepath.Join(e.dir, "root"), []byte(e.tree.Root), 0o600); err != nil {
+		return 0, err
+	}
+	roots, err := filepath.Glob(filepath.Join(filepath.Dir(e.dir), "*", "root"))
+	if err != nil {
+		return 0, err
+	}
+	var nearest time.Duration
+	for _, path := range roots {
+		dir := filepath.Dir(path)
+		if dir == e.dir {
+			continue
+		}
+		if body, err := os.ReadFile(path); err != nil || string(body) != e.tree.Root {
+			continue // another checkout, or a session removed meanwhile
+		}
+		for _, file := range []string{path, filepath.Join(dir, "state.json")} {
+			if info, err := os.Stat(file); err == nil {
+				if ago := time.Since(info.ModTime()); ago < time.Hour && (nearest == 0 || ago < nearest) {
+					nearest = max(ago, time.Minute)
+				}
+			}
+		}
+	}
+	return nearest, nil
 }
 
 func (e session) prompt() error {

@@ -135,7 +135,7 @@ func TestFinishedChangesAreChecked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for event, want := range map[string]string{"SessionStart": "start", "UserPromptSubmit": "prompt", "PostToolUse": "passed", "Stop": "stop"} {
+	for event, want := range map[string]string{"SessionStart": "start", "UserPromptSubmit": "prompt", "PostToolUse": "passed", "Stop": "stop", "SessionEnd": "end"} {
 		if got := s.settings.Hooks[event]; len(got) != 1 || got[0].Hooks[0].Command != `'/opt/it'\''s/stackrudder' hook `+want {
 			t.Errorf("%s: %v", event, got)
 		}

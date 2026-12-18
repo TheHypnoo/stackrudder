@@ -436,7 +436,7 @@ func TestTrackedWorkFromStartToEnd(t *testing.T) {
 	if w, err := s.Active(); w != nil || err != nil {
 		t.Errorf("the work should have ended: %v %v", w, err)
 	}
-	if got := p.hook("start", nil); len(got) != 0 {
+	if got := p.hook("start", nil); strings.Contains(got["hookSpecificOutput"], "Tracked work") {
 		t.Errorf("nothing is left to continue, got %v", got)
 	}
 	if status := run(t, p.dir, "git", "status", "--porcelain"); status != "?? b.go\n?? c.go\n" {
@@ -835,5 +835,40 @@ func TestCodeWithoutATestIsQuestioned(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestASecondSessionInTheSameCheckoutIsWarned(t *testing.T) {
+	p := setup(t, "exit 1")
+	if got := p.hook("start", nil); len(got) != 0 {
+		t.Errorf("the first session: %v", got)
+	}
+	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	got := p.hook("start", map[string]any{"session_id": "s2"})["hookSpecificOutput"]
+	if !strings.Contains(got, "Another session") || !strings.Contains(got, "same files") {
+		t.Errorf("the second session: %q", got)
+	}
+	if got := p.hook("start", nil); !strings.Contains(got["hookSpecificOutput"], "Another session") {
+		t.Errorf("the first one, resumed, is told as well: %v", got)
+	}
+	p.hook("end", map[string]any{"session_id": "s2"})
+	if got := p.hook("start", nil); len(got) != 0 {
+		t.Errorf("a session that ended: %v", got)
+	}
+	p.hook("start", map[string]any{"session_id": "s2"})
+
+	// A session elsewhere, or one that ended long ago, is not a neighbour.
+	other := setup(t, "exit 1")
+	other.state = p.state
+	if got := other.hook("start", map[string]any{"session_id": "s3"}); len(got) != 0 {
+		t.Errorf("another checkout: %v", got)
+	}
+	old := time.Now().Add(-2 * time.Hour)
+	for _, s := range []string{"s1", "s2"} {
+		_ = os.Chtimes(filepath.Join(p.state, "checks", s, "state.json"), old, old)
+		_ = os.Chtimes(filepath.Join(p.state, "checks", s, "root"), old, old)
+	}
+	if got := p.hook("start", map[string]any{"session_id": "s4"}); len(got) != 0 {
+		t.Errorf("sessions idle for two hours: %v", got)
 	}
 }
