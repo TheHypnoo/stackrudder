@@ -1,17 +1,19 @@
 # StackRudder
 
-Local tools for measuring and directing coding agents across development environments.
+A layer over Claude Code and Codex that adds what they do not do by themselves:
+work that survives compaction and new sessions, a final check by an independent
+reviewer, the right model for each piece of work, and a short shared profile. Your
+own configuration stays as it is.
 
-**Status: local prototype.** Plan a terminal task, collect a single Codex turn
-and compare evidence offline with Go 1.27.5. Only the opt-in `run` and
-`workflow` commands launch Codex and can consume provider quota. No daemon is required.
+**Status: prototype.** Built with Go 1.27.5. Tested on macOS and, for the test
+suite, Linux. The other commands below are offline tools for measuring agents.
 
 ### Try the short core profile
 
 Build the command, then start a client in any project through it:
 
 ```sh
-go build -o /usr/local/bin/stackrudder ./cmd/stackrudder
+go install ./cmd/stackrudder   # into $(go env GOPATH)/bin, which must be on your PATH
 cd /path/to/project
 stackrudder claude
 stackrudder codex
