@@ -238,7 +238,10 @@ func (s Store) Hear(text string) error {
 			return err
 		}
 		recent = append(recent, heard{time.Now(), text})
-		return write(s.heard, recent[max(0, len(recent)-10):])
+		if len(recent) > 11 { // the first request, which usually says what the work is, and the latest ten
+			recent = append(recent[:1], recent[len(recent)-10:]...)
+		}
+		return write(s.heard, recent)
 	})
 }
 

@@ -65,6 +65,25 @@ func TestMessagesArriveTogether(t *testing.T) {
 	}
 }
 
+func TestLateWorkKeepsTheFirstRequest(t *testing.T) {
+	s := project(t)
+	for i := range 15 {
+		if err := s.Hear(fmt.Sprint("m", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Start(plan("go test", "a")); err != nil {
+		t.Fatal(err)
+	}
+	w, err := s.Active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(w.Messages, " "); got != "m0 m5 m6 m7 m8 m9 m10 m11 m12 m13 m14" {
+		t.Errorf("kept: %s", got)
+	}
+}
+
 func TestBriefTextIsBounded(t *testing.T) {
 	w := Work{Goal: "g", Messages: []string{"first " + strings.Repeat("x", 50_000)}}
 	for i := range 100 {

@@ -787,7 +787,7 @@ func TestLongConversationsSuggestAFreshStart(t *testing.T) {
 		t.Errorf("a short conversation: %v", got)
 	}
 	got := turn(claude(240_000))
-	if !strings.Contains(got["systemMessage"], "241k tokens") || !strings.Contains(got["systemMessage"], "new session") {
+	if !strings.Contains(got["systemMessage"], "241k tokens") || !strings.Contains(got["systemMessage"], "new session") || !strings.Contains(got["systemMessage"], "first request") {
 		t.Errorf("a long one: %v", got)
 	}
 	if got := turn(claude(260_000)); got["systemMessage"] != "" {

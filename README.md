@@ -145,7 +145,9 @@ left alone. Run `stackrudder work show` to read the state yourself, or
 **Long conversations.** Every turn reads the whole conversation again, so a turn
 at 400k tokens costs over ten times one in a new session, which starts at about 30k.
 When a turn ends above 200k, and again at each further 200k, you are told the size
-and that a new session (`/clear` in Claude Code) continues the tracked work. The
+and that a new session (`/clear` in Claude Code) continues the tracked work. Without
+tracked work you are told to ask for it first; work started late still keeps your first
+request and your latest ten messages word for word. The
 size comes from the transcript the client names in its hook, so any client that
 gives one is covered.
 

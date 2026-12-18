@@ -358,7 +358,7 @@ func (e session) fresh(answer map[string]any) (map[string]any, error) {
 	if w != nil {
 		text += " and continues the tracked work where it is."
 	} else {
-		text += "; to carry the work over, ask the agent to track it with `stackrudder work start` first."
+		text += "; to carry the work over, ask the agent to track it first. The tracked work keeps your first request and your latest messages word for word."
 	}
 	if answer == nil {
 		answer = map[string]any{}
