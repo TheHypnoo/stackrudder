@@ -15,9 +15,10 @@ import (
 	"github.com/TheHypnoo/stackrudder/internal/launch"
 )
 
-// askServer answers a question with one MCP server that the session did not load.
-func askServer(server, question string, out, stderr io.Writer) int {
-	answer, err := helper(server, question)
+// askServer answers a question, or with write makes a change, through one MCP server that
+// the session did not load.
+func askServer(server, question string, write bool, out, stderr io.Writer) int {
+	answer, err := helper(server, question, write)
 	if answer != "" {
 		fmt.Fprintln(out, answer)
 	}
@@ -28,12 +29,12 @@ func askServer(server, question string, out, stderr io.Writer) int {
 	return 0
 }
 
-func helper(server, question string) (string, error) {
+func helper(server, question string, write bool) (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	args, env, err := launch.Helper(envOr("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")), server, os.Environ())
+	args, env, err := launch.Helper(envOr("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")), server, write, os.Environ())
 	if err != nil {
 		return "", err
 	}
@@ -54,7 +55,10 @@ func helper(server, question string) (string, error) {
 		return "", errors.Join(failed, fmt.Errorf("unexpected answer from claude: %w\n%s", err, notices.String()))
 	}
 	if len(result.Denials) > 0 {
-		return result.Result, fmt.Errorf("%s was blocked, because %s does not declare it read-only. To use it, the user can exit and run: stackrudder claude --with '%s' --continue", result.Denials[0].Tool, server, server)
+		if write {
+			return result.Result, fmt.Errorf("%s was blocked", result.Denials[0].Tool)
+		}
+		return result.Result, fmt.Errorf("%s was blocked, because %s does not declare it read-only. To use it, run: stackrudder mcp --write '%s' 'the exact change'", result.Denials[0].Tool, server, server)
 	}
 	if result.IsError && failed == nil {
 		failed = errors.New("the helper stopped before it finished")

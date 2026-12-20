@@ -21,7 +21,7 @@ func TestServerAnswers(t *testing.T) {
 		code             int
 	}{
 		"answer":   {client: `printf '{"result":"got: %s"}' "$(cat)"`, out: "got: --what?\n"},
-		"blocked":  {client: `echo '{"result":"partly","permission_denials":[{"tool_name":"mcp__notes__set"}]}'`, out: "partly\n", err: "stackrudder claude --with 'notes' --continue", code: 1},
+		"blocked":  {client: `echo '{"result":"partly","permission_denials":[{"tool_name":"mcp__notes__set"}]}'`, out: "partly\n", err: "stackrudder mcp --write 'notes'", code: 1},
 		"stopped":  {client: `echo '{"is_error":true}'; exit 1`, err: "exit status 1", code: 1},
 		"no json":  {client: `echo hello`, err: "unexpected answer", code: 1},
 		"no login": {client: `echo 'not signed in' >&2; exit 1`, err: "not signed in", code: 1},
@@ -33,5 +33,16 @@ func TestServerAnswers(t *testing.T) {
 		if code := run([]string{"mcp", "notes", "--what?"}, nil, &out, &stderr); code != c.code || out.String() != c.out || !strings.Contains(stderr.String(), c.err) {
 			t.Errorf("%s: %d %q %q", name, code, out.String(), stderr.String())
 		}
+	}
+	client := `echo "$@" > "$HOME/args"; echo '{"result":"done"}'`
+	if err := os.WriteFile(filepath.Join(home, "claude"), []byte("#!/bin/sh\n"+client+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := run([]string{"mcp", "--write", "notes", "set it to red"}, nil, &out, &stderr); code != 0 || out.String() != "done\n" {
+		t.Errorf("write: %d %q %q", code, out.String(), stderr.String())
+	}
+	if args, _ := os.ReadFile(filepath.Join(home, "args")); !strings.Contains(string(args), "--allowedTools mcp__notes") {
+		t.Errorf("the helper was started with %s", args)
 	}
 }

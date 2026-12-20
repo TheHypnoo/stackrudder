@@ -107,14 +107,14 @@ func TestUnknownServerIsReported(t *testing.T) {
 	if args, _, err := Claude(user, t.TempDir(), "/bin/echo", []string{"--", "--with"}, nil); err != nil || !slices.Equal(args[6:], []string{"--", "--with"}) {
 		t.Errorf("a prompt was read as an option: %v, %v", args, err)
 	}
-	if _, _, err := Helper(user, "nope", nil); err == nil || !strings.Contains(err.Error(), "claude.ai Sentry") {
+	if _, _, err := Helper(user, "nope", false, nil); err == nil || !strings.Contains(err.Error(), "claude.ai Sentry") {
 		t.Errorf("%v", err)
 	}
 }
 
 func TestHelperOnlyReadsOneServer(t *testing.T) {
 	user := install(t, "")
-	args, env, err := Helper(user, "sentry", nil)
+	args, env, err := Helper(user, "sentry", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,8 +128,26 @@ func TestHelperOnlyReadsOneServer(t *testing.T) {
 	if !slices.Equal(env, []string{"MCP_CONNECTION_NONBLOCKING=0"}) {
 		t.Errorf("a connector would be missing at the start: %v", env)
 	}
-	if _, env, err = Helper(user, "rea", nil); err != nil || !slices.Contains(env, "ENABLE_CLAUDEAI_MCP_SERVERS=false") {
+	if _, env, err = Helper(user, "rea", false, nil); err != nil || !slices.Contains(env, "ENABLE_CLAUDEAI_MCP_SERVERS=false") {
 		t.Errorf("a local server waits for the connectors: %v, %v", env, err)
+	}
+}
+
+func TestHelperWritesOnlyToItsServer(t *testing.T) {
+	user := install(t, "")
+	args, _, err := Helper(user, "sentry", true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	option := func(name string) string { return args[slices.Index(args, name)+1] }
+	if got := strings.Join(hidden(t, []byte(option("--settings"))), ","); got != "claude.ai PostHog,local,posthog,rea,shared" {
+		t.Errorf("hidden %s", got)
+	}
+	if option("--permission-mode") != "default" || option("--allowedTools") != "mcp__claude_ai_Sentry" || option("--tools") != "ToolSearch" || option("--model") != "claude-sonnet-5-5" {
+		t.Errorf("%v", args)
+	}
+	if !strings.Contains(option("--system-prompt"), "nothing more") {
+		t.Errorf("prompt %q", option("--system-prompt"))
 	}
 }
 
@@ -142,5 +160,41 @@ func TestServerNamesThatLookAlike(t *testing.T) {
 	}
 	if got, err := hide([]string{"@s/x", "c++", "rea"}, nil, nil, "Use c++, also @s/x. Read already."); err != nil || !slices.Equal(got, []string{"rea"}) {
 		t.Errorf("%v, %v", got, err)
+	}
+}
+
+func TestAChangeThroughTheHelperIsAlwaysAsked(t *testing.T) {
+	user := install(t, "")
+	args, _, err := Claude(user, t.TempDir(), "/bin/echo", nil, []string{"PATH=/bin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(args[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct{ Permissions struct{ Ask []string } }
+	if err := json.Unmarshal(body, &s); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(s.Permissions.Ask, "Bash(stackrudder mcp --write *)") {
+		t.Errorf("ask rules %v", s.Permissions.Ask)
+	}
+}
+
+func TestProjectServersAreFoundThroughALink(t *testing.T) {
+	user := install(t, "")
+	inside, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(filepath.Dir(inside), link); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Join(link, "sub"))
+	t.Setenv("PWD", filepath.Join(link, "sub")) // the shell's path, which Getwd returns
+	if got := servers(user, nil); !slices.Contains(got, "local") {
+		t.Errorf("servers %v; Claude keys projects by their real path", got)
 	}
 }

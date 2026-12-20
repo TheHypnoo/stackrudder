@@ -121,7 +121,11 @@ took the start of a session from 51k to 31k tokens.
   have allowed it. The helper cannot change anything: Claude Code blocks there every tool
   that its server does not declare read-only, even one your settings allow.
 - **To change something**, or for a server that does not declare which tools only read,
-  load it: `stackrudder claude --with sentry`. Add `--continue` to resume a conversation.
+  the model runs `stackrudder mcp --write sentry 'the exact change'`. The session always
+  asks you to approve that command, even if you allow `stackrudder mcp`, and then a helper
+  on Sonnet with only that server's tools makes the change and reports it. No restart.
+- **To work with a server at length**, load it: `stackrudder claude --with sentry`. Add
+  `--continue` to resume a conversation.
 
 A server that your own `CLAUDE.md` mentions stays loaded, and so do the ones you list in
 `STACKRUDDER_MCP`, for example `engram,codegraph`. Servers from plugins are not left out
