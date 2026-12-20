@@ -47,7 +47,7 @@ func Codex(userHome, ownHome, records, cache, binary string, args, env []string)
 	for _, hook := range hooks {
 		own = append(own, "-c", hook)
 	}
-	worker, err := codexWorker(userHome, cache, lookup(env, finish.WorkerModel))
+	worker, err := codexWorker(userHome, cache, lookup(env, finish.WorkerModel), lookup(env, "STACKRUDDER_WORKER_EFFORT"))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -160,7 +160,7 @@ func linkHome(user, own string) error {
 // askFeature gives the agent Codex's question tool outside plan mode.
 const askFeature = "default_mode_request_user_input"
 
-func codexWorker(userHome, cache, model string) ([]string, error) {
+func codexWorker(userHome, cache, model, effort string) ([]string, error) {
 	if model == "" {
 		var catalog struct {
 			Models []struct{ Slug, Visibility string }
@@ -180,6 +180,9 @@ func codexWorker(userHome, cache, model string) ([]string, error) {
 		return nil, nil
 	}
 	text := "model = " + quote(model) + "\ndeveloper_instructions = " + quote(profiles.Worker) + "\n"
+	if effort != "" {
+		text += "model_reasoning_effort = " + quote(effort) + "\n"
+	}
 	file, err := keep(cache, "worker", ".toml", []byte(text))
 	return []string{"-c", "agents.worker.description=" + quote(workerUse), "-c", "agents.worker.config_file=" + quote(file)}, err
 }

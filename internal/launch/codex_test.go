@@ -251,3 +251,17 @@ func TestCodexOffersItsQuestionTool(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexWorkerEffort(t *testing.T) {
+	user, cache := codexHome(t, nil), t.TempDir()
+	if _, _, err := Codex(user, "/own", t.TempDir(), cache, "/bin/echo", []string{"hi"}, []string{"PATH=/bin", "STACKRUDDER_WORKER_MODEL=m", "STACKRUDDER_WORKER_EFFORT=low"}); err != nil {
+		t.Fatal(err)
+	}
+	found, _ := filepath.Glob(filepath.Join(cache, "worker-*.toml"))
+	if len(found) != 1 {
+		t.Fatal(found)
+	}
+	if body, _ := os.ReadFile(found[0]); !strings.HasSuffix(string(body), "model_reasoning_effort = \"low\"\n") {
+		t.Errorf("%s", body)
+	}
+}

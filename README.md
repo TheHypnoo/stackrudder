@@ -210,6 +210,8 @@ checked for the other's. Use a worktree for each.
 | `STACKRUDDER_WORKER_MODEL` | Model of the worker: by default `sonnet` in Claude and the newest Sol in Codex; `off` stops delegation |
 | `STACKRUDDER_ADVISOR` | Model of Claude's advisor: by default `opus` for a Sonnet or Haiku session and none for Opus or Fable; `off` for none |
 | `STACKRUDDER_MCP` | MCP servers that Claude always loads, separated by commas; `all` loads every one |
+| `STACKRUDDER_REVIEW_EFFORT` | Reasoning effort of the reviewer; `medium` by default |
+| `STACKRUDDER_WORKER_EFFORT` | Reasoning effort of Codex's worker; the model's default unless set |
 | `STACKRUDDER_RISK_PATHS` | More paths whose change is risky, such as `src/billing/**,*.proto` |
 | `STACKRUDDER_IGNORE_PATHS` | Paths whose change never counts for the check, such as `docs/**,*.snap` |
 | `STACKRUDDER_HOME` | Directory for the records instead of `~/.stackrudder` |

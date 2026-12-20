@@ -204,13 +204,21 @@ func cause(stream []byte, runErr error) string {
 	return ""
 }
 
+// reviewEffort is the user's choice, or medium, which kept the reviewer within its time.
+func reviewEffort() string {
+	if own := os.Getenv("STACKRUDDER_REVIEW_EFFORT"); own != "" {
+		return own
+	}
+	return "medium"
+}
+
 func claudeReviewer(scratch string) ([]string, error) {
 	settings, err := reviewSettings(scratch)
 	if err != nil {
 		return nil, err
 	}
 	file := filepath.Join(scratch, "settings.json")
-	return []string{"--print", "--verbose", "--output-format", "stream-json", "--no-session-persistence", "--effort", "medium",
+	return []string{"--print", "--verbose", "--output-format", "stream-json", "--no-session-persistence", "--effort", reviewEffort(),
 		"--max-budget-usd", "2", "--setting-sources", "project,local", "--settings", file, "--strict-mcp-config",
 		"--disallowedTools", "Agent", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--json-schema", reviewSchema}, os.WriteFile(file, settings, 0o600)
 }
@@ -220,7 +228,7 @@ func claudeReviewer(scratch string) ([]string, error) {
 func codexReviewer(scratch string) ([]string, error) {
 	file := filepath.Join(scratch, "schema.json")
 	args := []string{"exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--disable", "hooks",
-		"--sandbox", "workspace-write", "-c", `model_reasoning_effort="medium"`, "--output-schema", file}
+		"--sandbox", "workspace-write", "-c", "model_reasoning_effort=" + strconv.Quote(reviewEffort()), "--output-schema", file}
 	if dir := goCache(); dir != "" {
 		args = append(args, "--add-dir", dir)
 	}

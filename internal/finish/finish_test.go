@@ -1063,6 +1063,7 @@ func TestCodexReviewerArgs(t *testing.T) {
 	p := setup(t, `echo "$@" > '`+args+"'\n"+codexAnswer("pass", "0"))
 	t.Setenv("STACKRUDDER_CLIENT", "codex")
 	t.Setenv("STACKRUDDER_REVIEW_MODEL", "")
+	t.Setenv("STACKRUDDER_REVIEW_EFFORT", "high")
 	codexHome := t.TempDir()
 	t.Setenv("CODEX_HOME", codexHome)
 	if err := os.WriteFile(filepath.Join(codexHome, "config.toml"), []byte("model = \"x\"\ncli_auth_credentials_store = \"keyring\"\n\n[profiles.a]\ncli_auth_credentials_store = \"file\"\n"), 0o600); err != nil {
@@ -1076,7 +1077,7 @@ func TestCodexReviewerArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`cli_auth_credentials_store="keyring"`, "--model sol-2"} {
+	for _, want := range []string{`cli_auth_credentials_store="keyring"`, "--model sol-2", `model_reasoning_effort="high"`} {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("missing %s in %s", want, got)
 		}
