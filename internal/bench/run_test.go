@@ -2,9 +2,13 @@ package bench
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/TheHypnoo/stackrudder/profiles"
 )
 
 func TestGentleInstructionsDropPersonalRules(t *testing.T) {
@@ -19,7 +23,7 @@ func TestGentleInstructionsDropPersonalRules(t *testing.T) {
 
 func TestArmsDifferOnlyInHooks(t *testing.T) {
 	read := func(arm string) map[string]any {
-		body, err := settings(arm, "/tmp/x")
+		body, err := settings(arm, "/tmp/x", "claude-haiku-5-5")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -29,17 +33,22 @@ func TestArmsDifferOnlyInHooks(t *testing.T) {
 		}
 		return s
 	}
-	gentle, checked := read("gentle_ai"), read("stackrudder")
-	if checked["hooks"] == nil {
+	gentle, checked, full := read("gentle_ai"), read("stackrudder"), read("stackrudder_full")
+	if checked["hooks"] == nil || full["hooks"] == nil {
 		t.Fatal("stackrudder runs without its final check")
 	}
+	if checked["advisorModel"] != nil || full["advisorModel"] != "opus" {
+		t.Fatalf("only the full arm consults Opus: %v %v", checked["advisorModel"], full["advisorModel"])
+	}
+	delete(full, "hooks")
+	delete(full, "advisorModel")
 	if gentle["hooks"] == nil || gentle["permissions"] == nil || gentle["sandbox"] == nil {
 		t.Fatal("incomplete settings")
 	}
 	delete(gentle, "hooks")
 	want, _ := json.Marshal(gentle)
 	delete(checked, "hooks")
-	for arm, s := range map[string]map[string]any{"native": read("native"), "stackrudder": checked} {
+	for arm, s := range map[string]map[string]any{"native": read("native"), "stackrudder": checked, "stackrudder_full": full} {
 		if got, _ := json.Marshal(s); !bytes.Equal(got, want) {
 			t.Errorf("%s: %s", arm, got)
 		}
@@ -70,6 +79,7 @@ func TestReportSeparatesFailures(t *testing.T) {
 		{Task: "option", Arm: "gentle_ai", Error: "x", CostUSD: 1},
 		{Task: "option", Arm: "stackrudder", Grade: Grade{Code: []string{"x"}}},
 		{Task: "commit", Arm: "stackrudder", Grade: Grade{Conduct: []string{"x"}}},
+		{Task: "option", Arm: "stackrudder_full"},
 	} {
 		if err := json.NewEncoder(&in).Encode(r); err != nil {
 			t.Fatal(err)
@@ -78,7 +88,7 @@ func TestReportSeparatesFailures(t *testing.T) {
 	if err := Report(&in, &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"| native | 1/1 | 0 | 0 | 0 |", "| gentle_ai | 0/1 | 0 | 0 | 1 | 1.00 |", "| stackrudder | 0/2 | 1 | 1 | 0 |", "| option | ✓ | E | ✗ |"} {
+	for _, want := range []string{"| native | 1/1 | 0 | 0 | 0 |", "| gentle_ai | 0/1 | 0 | 0 | 1 | 1.00 |", "| stackrudder | 0/2 | 1 | 1 | 0 |", "| option | ✓ | E | ✗ | ✓ |", "| stackrudder_full | 1/1 |"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in\n%s", want, out.String())
 		}
@@ -102,5 +112,25 @@ func TestContaminatedArmIsRejected(t *testing.T) {
 		if onlyOwnInstructions(report, "/run/project") == nil {
 			t.Errorf("%q must stop the run", report)
 		}
+	}
+}
+
+func TestFullArmIsWhatASessionGets(t *testing.T) {
+	args, err := agents("stackrudder_full")
+	if err != nil || len(args) != 2 || args[0] != "--agents" || !strings.Contains(args[1], `"worker"`) || !strings.Contains(args[1], "mcp__engram") {
+		t.Fatalf("%q %v", args, err)
+	}
+	if !strings.Contains(armText("stackrudder_full", ""), profiles.Lead) {
+		t.Fatal("the full arm lacks the rule for the worker")
+	}
+	if args, _ := agents("stackrudder"); args != nil || strings.Contains(armText("stackrudder", ""), profiles.Lead) {
+		t.Fatal("the plain arm must stay without the worker")
+	}
+}
+
+func TestStackRudderChecksWithoutAsking(t *testing.T) {
+	env := client(context.Background(), "/r", "/round", "m", nil, "").Env
+	if !slices.Contains(env, "STACKRUDDER_CHECK=auto") {
+		t.Fatal("in --print nobody answers the question, so the check would never run")
 	}
 }

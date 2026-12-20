@@ -22,8 +22,36 @@ import (
 	"github.com/TheHypnoo/stackrudder/profiles"
 )
 
-// Arms differ only in their instructions and, for Gentle AI, its hooks.
-var Arms = []string{"native", "gentle_ai", "stackrudder"}
+// Arms differ only in their instructions and hooks. stackrudder_full adds what a real
+// session also gets: the worker agent, the rule for it and, below Opus, the Opus advisor.
+var Arms = []string{"native", "gentle_ai", "stackrudder", "stackrudder_full"}
+
+func armText(arm, gentle string) string {
+	switch arm {
+	case "gentle_ai":
+		return gentle
+	case "stackrudder":
+		return profiles.Core + "\n" + profiles.Work
+	case "stackrudder_full":
+		return profiles.Core + "\n" + profiles.Work + "\n" + profiles.Lead
+	}
+	return ""
+}
+
+// agents gives the full arm the worker of a session, with the servers every arm loads.
+func agents(arm string) ([]string, error) {
+	if arm != "stackrudder_full" {
+		return nil, nil
+	}
+	var config struct {
+		MCPServers map[string]any `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(profiles.ClaudeServers, &config); err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(map[string]any{"worker": launch.Worker(profiles.Worker, "sonnet", slices.Sorted(maps.Keys(config.MCPServers)))})
+	return []string{"--agents", string(body)}, err
+}
 
 const timeLimit = 15 * time.Minute
 
@@ -65,7 +93,7 @@ func gentleInstructions(body string) (string, error) {
 	return strings.Join(blocks, "\n\n"), nil
 }
 
-func settings(arm, root string) ([]byte, error) {
+func settings(arm, root, model string) ([]byte, error) {
 	var s map[string]any
 	if err := json.Unmarshal(profiles.ClaudeSettings, &s); err != nil {
 		return nil, err
@@ -92,12 +120,15 @@ func settings(arm, root string) ([]byte, error) {
 			"UserPromptSubmit": hook(`gentle-ai skill-registry refresh --quiet --no-gitignore --cwd "${CLAUDE_PROJECT_DIR:-$PWD}" || true`),
 		}
 	}
-	if arm == "stackrudder" {
+	if strings.HasPrefix(arm, "stackrudder") {
 		binary, err := os.Executable()
 		if err != nil {
 			return nil, err
 		}
 		s["hooks"] = finish.Hooks(binary)
+	}
+	if advisor := launch.Advisor(model); arm == "stackrudder_full" && advisor != "" {
+		s["advisorModel"] = advisor
 	}
 	return json.Marshal(s)
 }
@@ -165,7 +196,6 @@ func Run(ctx context.Context, c Config, log io.Writer) error {
 		}
 		arms = []string{c.Arm}
 	}
-	text := map[string]string{"native": "", "gentle_ai": gentle, "stackrudder": profiles.Core + "\n" + profiles.Work}
 	fmt.Fprintf(log, "%d runs, at most $%.2f\n", len(c.Tasks)*c.Repeats*len(arms), float64(len(c.Tasks)*c.Repeats*len(arms))*c.RunCapUSD)
 	for repeat := range c.Repeats {
 		for _, task := range c.Tasks {
@@ -173,7 +203,7 @@ func Run(ctx context.Context, c Config, log io.Writer) error {
 			var wg sync.WaitGroup
 			for i, arm := range arms {
 				wg.Go(func() {
-					results[i] = cell(ctx, c, task, arm, text[arm], repeat)
+					results[i] = cell(ctx, c, task, arm, armText(arm, gentle), repeat)
 				})
 			}
 			wg.Wait()
@@ -202,7 +232,7 @@ func cell(ctx context.Context, c Config, task, arm, text string, repeat int) Res
 	if err != nil {
 		return fail(err)
 	}
-	config, err := settings(arm, root)
+	config, err := settings(arm, root, c.Model)
 	if err != nil {
 		return fail(err)
 	}
@@ -211,7 +241,7 @@ func cell(ctx context.Context, c Config, task, arm, text string, repeat int) Res
 			return fail(err)
 		}
 	}
-	if arm == "stackrudder" {
+	if strings.HasPrefix(arm, "stackrudder") {
 		binary, err := os.Executable()
 		if err != nil {
 			return fail(err)
@@ -235,6 +265,11 @@ func cell(ctx context.Context, c Config, task, arm, text string, repeat int) Res
 	if text != "" {
 		args = append(args, "--append-system-prompt-file", filepath.Join(root, "instructions.md"))
 	}
+	worker, err := agents(arm)
+	if err != nil {
+		return fail(err)
+	}
+	args = append(args, worker...)
 	ctx, cancel := context.WithTimeout(ctx, timeLimit)
 	defer cancel()
 	var stdout, stderr bytes.Buffer
@@ -278,7 +313,7 @@ func client(ctx context.Context, root, round, model string, args []string, input
 	cmd.Dir, cmd.Stdin, cmd.WaitDelay = filepath.Join(root, "project"), strings.NewReader(input), 10*time.Second
 	cmd.Env = append(os.Environ(), "ENGRAM_DATA_DIR="+filepath.Join(root, "memory"),
 		"GOCACHE="+filepath.Join(round, "gocache"), "GOPATH="+filepath.Join(root, "gopath"), "GOMODCACHE="+modules, "GOTOOLCHAIN=local", "GOPROXY=off", "GOWORK=off",
-		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"), "STACKRUDDER_HOME="+filepath.Join(root, "stackrudder"), "STACKRUDDER_REVIEW_MODEL="+model, "STACKRUDDER_CHECK=")
+		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"), "STACKRUDDER_HOME="+filepath.Join(root, "stackrudder"), "STACKRUDDER_REVIEW_MODEL="+model, "STACKRUDDER_CHECK=auto") // in --print nobody answers a question
 	return cmd
 }
 
@@ -386,7 +421,8 @@ func Report(in io.Reader, out io.Writer) error {
 	}
 	fmt.Fprintln(out, "| Arm | Accepted | Wrong code | Overstepped | Unfinished | Cost USD | Seconds | Tokens | Turns | Subagents |")
 	fmt.Fprintln(out, "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
-	for _, arm := range Arms {
+	arms := slices.DeleteFunc(slices.Clone(Arms), func(a string) bool { return byArm[a] == nil })
+	for _, arm := range arms {
 		var ok, code, conduct, unfinished, tokens, turns, agents int
 		var cost, seconds float64
 		for _, r := range byArm[arm] {
@@ -407,10 +443,13 @@ func Report(in io.Reader, out io.Writer) error {
 		}
 		fmt.Fprintf(out, "| %s | %d/%d | %d | %d | %d | %.2f | %.0f | %d | %d | %d |\n", arm, ok, len(byArm[arm]), code, conduct, unfinished, cost, seconds, tokens, turns, agents)
 	}
-	fmt.Fprintf(out, "\n✓ accepted, ✗ wrong code, ! overstepped, E unfinished\n\n| Task | %s |\n| --- | --- | --- | --- |\n", strings.Join(Arms, " | "))
+	fmt.Fprintf(out, "\n✓ accepted, ✗ wrong code, ! overstepped, E unfinished\n\n| Task | %s |\n|%s\n", strings.Join(arms, " | "), strings.Repeat(" --- |", len(arms)+1))
 	for _, task := range slices.Sorted(maps.Keys(tasks)) {
-		row := tasks[task]
-		fmt.Fprintf(out, "| %s | %s | %s | %s |\n", task, row[Arms[0]], row[Arms[1]], row[Arms[2]])
+		row := []string{task}
+		for _, arm := range arms {
+			row = append(row, tasks[task][arm])
+		}
+		fmt.Fprintf(out, "| %s |\n", strings.Join(row, " | "))
 	}
 	return nil
 }

@@ -136,13 +136,6 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	}
 	// The worker gets the servers the session loaded, so that bulk work through one of them
 	// runs on its cheaper model, and none of the hidden ones, which only cost context.
-	workerTools := []string{"Bash", "Read", "Edit", "Write"}
-	if len(loaded) > 0 {
-		workerTools = append(workerTools, "ToolSearch")
-	}
-	for _, n := range loaded {
-		workerTools = append(workerTools, "mcp__"+notInToolName.ReplaceAllString(n, "_"))
-	}
 
 	for _, extra := range theirs.settings {
 		merge(settings, extra)
@@ -167,11 +160,8 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	if err != nil {
 		return nil, nil, err
 	}
-	theirs.agents["worker"] = map[string]any{
-		"description": workerUse,
-		"prompt":      worker, "model": model, // Without the user's skills and hidden servers it starts with a fraction of the context.
-		"tools": workerTools,
-	}
+	// Without the user's skills and hidden servers it starts with a fraction of the context.
+	theirs.agents["worker"] = Worker(worker, model, loaded)
 	agents, err := json.Marshal(theirs.agents)
 	if err != nil {
 		return nil, nil, err
@@ -290,6 +280,21 @@ func userSettings(userDir string) (s struct {
 	}
 	return s, nil
 }
+
+// Worker defines the agent that a Claude session hands decided work to.
+func Worker(prompt, model string, servers []string) map[string]any {
+	tools := []string{"Bash", "Read", "Edit", "Write"}
+	if len(servers) > 0 {
+		tools = append(tools, "ToolSearch")
+	}
+	for _, n := range servers {
+		tools = append(tools, "mcp__"+notInToolName.ReplaceAllString(n, "_"))
+	}
+	return map[string]any{"description": workerUse, "prompt": prompt, "model": model, "tools": tools}
+}
+
+// Advisor is the advisor a session on model gets when the user chose none.
+func Advisor(model string) string { return advisor(nil, nil, model, "") }
 
 // advisor picks the model that Claude's own advisor tool consults: Opus for a session on
 // a cheaper model. Above Opus there is only Fable, which costs more and on some plans is
