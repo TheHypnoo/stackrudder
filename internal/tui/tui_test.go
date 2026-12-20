@@ -3,6 +3,7 @@ package tui
 import (
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/TheHypnoo/stackrudder/internal/settings"
+	"github.com/TheHypnoo/stackrudder/internal/snapshot"
 )
 
 func put(t *testing.T, path, body string) {
@@ -28,7 +30,8 @@ func records(t *testing.T) string {
 	put(t, filepath.Join(home, "checks", "s1", "state.json"), `{"Turns":[{"User":"first"},{"User":"fix the\nlogin bug"}],"Done":false}`)
 	put(t, filepath.Join(home, "checks", "s1", "root"), "/src/shop\n")
 	put(t, filepath.Join(home, "checks", "s2", "state.json"), `{"Turns":[{"User":"old"}],"Done":true}`)
-	put(t, filepath.Join(home, "checks", "checks.jsonl"), `{"session":"s1","outcome":"pass","reason":"fine","cost_usd":0.25,"seconds":40}`+"\n"+
+	put(t, filepath.Join(home, "checks", "checks.jsonl"), `{"session":"s3","outcome":"pass","reason":"codex","cost_usd":0,"tokens":41600,"seconds":20}`+"\n"+
+		`{"session":"s1","outcome":"pass","reason":"fine","cost_usd":0.25,"seconds":40}`+"\n"+
 		`{"session":"s1","outcome":"defect","reason":"refund rounds down","cost_usd":0.5,"seconds":60}`+"\n")
 	put(t, filepath.Join(home, "work", "shop-0123456789ab", "work.json"), `{"goal":"Refunds in cents","check":"go test ./...","branch":"feat/refunds",
 		"tasks":[{"id":1,"title":"Round refunds","status":"done"},{"id":2,"title":"Show refunds","status":"open"}]}`)
@@ -64,7 +67,7 @@ func TestRecordsAreRead(t *testing.T) {
 		t.Errorf("Works = %+v, %v", projects, err)
 	}
 	checks, err := Checks(home)
-	if err != nil || len(checks) != 2 || checks[0].Outcome != "defect" {
+	if err != nil || len(checks) != 3 || checks[0].Outcome != "defect" {
 		t.Errorf("Checks = %+v, %v; want newest first", checks, err)
 	}
 }
@@ -108,7 +111,7 @@ func TestTabsShowTheRecords(t *testing.T) {
 		t.Errorf("tasks view:\n%s", v)
 	}
 	m = press(m, "3")
-	if v := m.View(); !strings.Contains(v, "2 checks") || !strings.Contains(v, "1 sent back") || !strings.Contains(v, "$0.75") || !strings.Contains(v, "refund rounds down") {
+	if v := m.View(); !strings.Contains(v, "3 checks") || !strings.Contains(v, "1 sent back") || !strings.Contains(v, "$0.75 + 42k tok") || !strings.Contains(v, "42k tok ") || !strings.Contains(v, "refund rounds down") {
 		t.Errorf("checks view:\n%s", v)
 	}
 }
@@ -147,5 +150,30 @@ func TestUninstallAsksTwice(t *testing.T) {
 	press(m, "u", "j", "u")
 	if calls != 1 {
 		t.Error("a key between the two presses should cancel the confirmation")
+	}
+}
+
+func TestChecksTellWhenTheCodeChanged(t *testing.T) {
+	home, repo := t.TempDir(), t.TempDir()
+	if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	put(t, filepath.Join(repo, "a.go"), "package a\n")
+	tree, err := snapshot.Current(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(home, "checks", "checks.jsonl"), `{"outcome":"pass","root":"`+repo+`","tree":"`+tree+`"}`+"\n")
+	if checks, err := Checks(home); err != nil || checks[0].Changed {
+		t.Fatalf("unchanged code reads as changed: %+v %v", checks, err)
+	}
+	put(t, filepath.Join(repo, "a.go"), "package a // later\n")
+	checks, err := Checks(home)
+	if err != nil || !checks[0].Changed {
+		t.Fatalf("a later change went unseen: %+v %v", checks, err)
+	}
+	m := New(home, Actions{})
+	if v := press(m, "3").View(); !strings.Contains(v, "[code changed since]") {
+		t.Errorf("checks view:\n%s", v)
 	}
 }

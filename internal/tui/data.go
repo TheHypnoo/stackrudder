@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/TheHypnoo/stackrudder/internal/finish"
+	"github.com/TheHypnoo/stackrudder/internal/snapshot"
 	"github.com/TheHypnoo/stackrudder/internal/work"
 )
 
@@ -126,5 +127,16 @@ func Checks(home string) ([]finish.Record, error) {
 		}
 	}
 	slices.Reverse(all)
+	// The newest check of each checkout tells whether its code changed since.
+	seen := map[string]bool{}
+	for i, r := range all {
+		if r.Tree == "" || seen[r.Root] {
+			continue
+		}
+		seen[r.Root] = true
+		if now, err := snapshot.Current(r.Root); err == nil { // a checkout that is gone says nothing
+			all[i].Changed = now != r.Tree
+		}
+	}
 	return all, lines.Err()
 }

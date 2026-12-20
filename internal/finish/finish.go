@@ -162,6 +162,10 @@ type Record struct {
 	Reason  string   `json:"reason,omitempty"`
 	Notes   []string `json:"notes,omitempty"`
 	CostUSD float64  `json:"cost_usd"`
+	Tokens  int      `json:"tokens,omitempty"` // instead of a cost, from Codex, which bills by plan or by its own prices
+	Root    string   `json:"root,omitempty"`
+	Tree    string   `json:"tree,omitempty"` // the files that were checked, as a Git tree
+	Changed bool     `json:"-"`              // the checkout differs from Tree now, for readers that compare them
 	Seconds float64  `json:"seconds"`
 }
 
@@ -679,11 +683,11 @@ func (e session) check(turns []turn, change string) (answer map[string]any, bloc
 	change = fit(change, maxChange)
 	started := time.Now()
 	v, cost, err := e.review(turns, change, reviewModel(e.Model))
-	record := Record{Session: e.Session, Outcome: v.Verdict, Reason: v.Reason, Notes: v.Notes, CostUSD: cost, Seconds: time.Since(started).Seconds()}
+	record := Record{Session: e.Session, Outcome: v.Verdict, Reason: v.Reason, Notes: v.Notes, CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds()}
 	if err != nil {
 		record.Outcome, record.Reason = "error", err.Error()
 	}
-	if err := appendRecord(filepath.Join(e.logs, "checks.jsonl"), record); err != nil {
+	if err := e.receipt(&record); err != nil {
 		return nil, false, err
 	}
 	notes := ""
@@ -709,6 +713,13 @@ func (e session) check(turns []turn, change string) (answer map[string]any, bloc
 		return note("the independent check suspects a problem but could not prove it: " + v.Reason + notes), false, nil
 	}
 	return note("the independent check did not finish: " + limit(record.Reason, 200)), false, nil
+}
+
+// receipt records which files were checked, so that a later change to them shows, and keeps the record.
+func (e session) receipt(r *Record) error {
+	r.Root = e.tree.Root
+	r.Tree, _ = e.tree.Take() // shortcut: the record is kept without its tree if taking it fails
+	return appendRecord(filepath.Join(e.logs, "checks.jsonl"), *r)
 }
 
 func reviewModel(session string) string {
@@ -756,7 +767,7 @@ func (e session) tryFix() (map[string]any, error) {
 		}
 		return os.WriteFile(file, []byte(p.Test), 0o644)
 	})
-	record := Record{Session: e.Session, Outcome: "fixed", Reason: "the test that showed the defect passes", CostUSD: cost, Seconds: time.Since(started).Seconds()}
+	record := Record{Session: e.Session, Outcome: "fixed", Reason: "the test that showed the defect passes", CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds()}
 	output, failed := lastFailure(v.ran, p.Command)
 	switch {
 	case err != nil:
@@ -766,7 +777,7 @@ func (e session) tryFix() (map[string]any, error) {
 	case !slices.ContainsFunc(v.ran, func(r toolRun) bool { return work.Ends(r.command, p.Command) }):
 		record.Outcome, record.Reason = "error", "the test was not run again"
 	}
-	if err := appendRecord(filepath.Join(e.logs, "checks.jsonl"), record); err != nil {
+	if err := e.receipt(&record); err != nil {
 		return nil, err
 	}
 	switch record.Outcome {

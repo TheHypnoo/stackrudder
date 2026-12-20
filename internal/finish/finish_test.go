@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TheHypnoo/stackrudder/internal/snapshot"
 	"github.com/TheHypnoo/stackrudder/internal/work"
 )
 
@@ -622,7 +623,7 @@ cat <<'END'
 {"type":"item.started","item":{"type":"command_execution","command":"/bin/zsh -lc 'check it'","aggregated_output":"","exit_code":null}}
 {"type":"item.completed","item":{"type":"command_execution","command":"/bin/zsh -lc 'check it'","aggregated_output":"want 2","exit_code":` + code + `}}
 {"type":"item.completed","item":{"type":"agent_message","text":"{\"verdict\":\"` + verdict + `\",\"reason\":\"why\",\"file\":\"x_stackrudder_proof_test.go\",\"command\":\"check it\"}"}}
-{"type":"turn.completed","usage":{}}
+{"type":"turn.completed","usage":{"input_tokens":1200,"cached_input_tokens":1000,"output_tokens":300}}
 END`
 }
 
@@ -642,6 +643,10 @@ func TestCodexVerdicts(t *testing.T) {
 			got := p.hook("stop", map[string]any{"last_assistant_message": "Added B"})
 			if got["decision"] != c.decision || !strings.Contains(got["systemMessage"], c.message) {
 				t.Errorf("got %v", got)
+			}
+			records, _ := os.ReadFile(filepath.Join(p.state, "checks", "checks.jsonl"))
+			if name != "broken" && !strings.Contains(string(records), `"tokens":1500`) {
+				t.Errorf("Codex reports tokens, not a cost: %s", records)
 			}
 		})
 	}
@@ -1000,7 +1005,11 @@ fi`)
 		t.Errorf("tried twice: %v", again)
 	}
 	records, _ := os.ReadFile(filepath.Join(p.state, "checks", "checks.jsonl"))
-	if !strings.Contains(string(records), `"outcome":"fixed"`) || !strings.Contains(string(records), `"notes":["b.go`) {
+	now, err := snapshot.Current(p.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(records), `"outcome":"fixed"`) || !strings.Contains(string(records), `"notes":["b.go`) || !strings.Contains(string(records), `"tree":"`+now+`"`) {
 		t.Errorf("records: %s", records)
 	}
 }

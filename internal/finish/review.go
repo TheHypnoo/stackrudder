@@ -45,6 +45,7 @@ type verdict struct {
 	Notes                          []string
 	test, output                   string    // read by this program, not reported by the reviewer
 	ran                            []toolRun // the reviewer's commands
+	tokens                         int       // read and written, where the client reports no cost
 }
 
 func (v verdict) handoff() string {
@@ -238,12 +239,17 @@ func readCodexReview(stream []byte, project, original string) (verdict, float64,
 	var (
 		runs   []toolRun
 		answer string
+		tokens int
 	)
 	scanner := bufio.NewScanner(bytes.NewReader(stream))
 	scanner.Buffer(nil, 64<<20)
 	for scanner.Scan() {
 		var e struct {
-			Type string
+			Type  string
+			Usage struct {
+				Input  int `json:"input_tokens"`
+				Output int `json:"output_tokens"`
+			}
 			Item struct {
 				Type, Text, Command string
 				Output              string `json:"aggregated_output"`
@@ -253,6 +259,7 @@ func readCodexReview(stream []byte, project, original string) (verdict, float64,
 		if err := json.Unmarshal(scanner.Bytes(), &e); err != nil {
 			return verdict{}, 0, fmt.Errorf("invalid stream: %w", err)
 		}
+		tokens += e.Usage.Input + e.Usage.Output // only turn.completed carries it
 		if e.Type != "item.completed" {
 			continue
 		}
@@ -268,9 +275,9 @@ func readCodexReview(stream []byte, project, original string) (verdict, float64,
 	}
 	var v verdict
 	if err := json.Unmarshal([]byte(answer), &v); err != nil || v.Verdict == "" {
-		return v, 0, errors.New("the reviewer gave no verdict")
+		return verdict{tokens: tokens}, 0, errors.New("the reviewer gave no verdict")
 	}
-	v.ran = runs
+	v.ran, v.tokens = runs, tokens
 	return v.proven(runs, project, original), 0, nil
 }
 

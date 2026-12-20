@@ -237,7 +237,7 @@ var (
 	green   = lipgloss.NewStyle().Foreground(lipgloss.Color("42"))
 	red     = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
 	yellow  = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
-	outcome = map[string]lipgloss.Style{"pass": green, "defect": red, "unproven": yellow, "error": dim}
+	outcome = map[string]lipgloss.Style{"pass": green, "defect": red, "unproven": yellow, "error": dim, "fixed": green, "not fixed": red}
 )
 
 func (m Model) View() string {
@@ -340,19 +340,32 @@ func (m Model) workView() []string {
 
 func (m Model) checkView() []string {
 	if len(m.checks) == 0 {
-		return []string{dim.Render("No final checks yet. They run when a session ends a risky code change.")}
+		return []string{dim.Render("No final checks yet. They run when you accept the check of a risky change.")}
 	}
 	count := map[string]int{}
-	cost := 0.0
+	cost, tokens := 0.0, 0
 	for _, r := range m.checks {
 		count[r.Outcome]++
 		cost += r.CostUSD
+		tokens += r.Tokens
 	}
-	lines := []string{fmt.Sprintf("%d checks  %s  %s  %s  %s  $%.2f", len(m.checks),
+	spent := fmt.Sprintf("$%.2f", cost)
+	if tokens > 0 {
+		spent += fmt.Sprintf(" + %dk tok", (tokens+500)/1_000)
+	}
+	lines := []string{fmt.Sprintf("%d checks  %s  %s  %s  %s  %s", len(m.checks),
 		green.Render(fmt.Sprintf("%d passed", count["pass"])), red.Render(fmt.Sprintf("%d sent back", count["defect"])),
-		yellow.Render(fmt.Sprintf("%d unproven", count["unproven"])), dim.Render(fmt.Sprintf("%d failed to run", count["error"])), cost), ""}
+		yellow.Render(fmt.Sprintf("%d unproven", count["unproven"])), dim.Render(fmt.Sprintf("%d failed to run", count["error"])), spent), ""}
 	for i, r := range m.checks {
-		lines = append(lines, outcome[r.Outcome].Render(fmt.Sprintf("%-8s", r.Outcome))+m.row(i, fmt.Sprintf("$%.3f %4.0fs  %s", r.CostUSD, r.Seconds, oneLine(r.Reason))))
+		spent := fmt.Sprintf("$%.3f", r.CostUSD)
+		if r.CostUSD == 0 && r.Tokens > 0 {
+			spent = fmt.Sprintf("%dk tok", (r.Tokens+500)/1_000)
+		}
+		reason := oneLine(r.Reason)
+		if r.Changed {
+			reason = "[code changed since] " + reason
+		}
+		lines = append(lines, outcome[r.Outcome].Render(fmt.Sprintf("%-9s", r.Outcome))+m.row(i, fmt.Sprintf("%-8s %4.0fs  %s", spent, r.Seconds, reason)))
 	}
 	return lines
 }

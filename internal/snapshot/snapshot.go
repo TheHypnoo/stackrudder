@@ -60,6 +60,20 @@ func (r Repository) git(args ...string) (string, error) {
 }
 
 // Take stores the working tree, new files included, and returns its tree.
+// Current returns the tree of the checkout at dir now, comparable with any taken before.
+func Current(dir string) (string, error) {
+	store, err := os.MkdirTemp("", "stackrudder-tree-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(store)
+	r, err := Open(dir, store)
+	if err != nil {
+		return "", err
+	}
+	return r.Take()
+}
+
 func (r Repository) Take() (string, error) {
 	index, err := Repository{Root: r.Root}.git("rev-parse", "--path-format=absolute", "--git-path", "index")
 	if err != nil {
