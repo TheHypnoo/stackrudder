@@ -3,8 +3,6 @@ package main
 import (
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/TheHypnoo/stackrudder/internal/finish"
@@ -37,13 +35,7 @@ func runDoctor(out io.Writer) int {
 			default:
 				lines = append(lines, "✗ Codex has not run StackRudder's hooks: run stackrudder codex in a terminal once and accept them")
 			}
-			user := os.Getenv("CODEX_HOME")
-			if user == "" {
-				if dir, err := os.UserHomeDir(); err == nil {
-					user = filepath.Join(dir, ".codex")
-				}
-			}
-			if file := launch.ReplacedPrompt(user); file != "" {
+			if file := launch.ReplacedPrompt(finish.CodexHome()); file != "" {
 				lines = append(lines, "· Codex's config.toml replaces its built-in instructions with "+file+"; remove model_instructions_file unless you want that")
 			}
 		}

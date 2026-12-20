@@ -1181,3 +1181,23 @@ func TestStatusLine(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestPathPatterns(t *testing.T) {
+	t.Setenv("STACKRUDDER_IGNORE_PATHS", "**/*.snap, **/fixtures/*.json, docs/**, *.lock, src/gen.go")
+	for file, want := range map[string]bool{
+		"a/b/c.snap":            true,
+		"c.snap":                true,
+		"pkg/fixtures/one.json": true,
+		"fixtures/one.json":     true,
+		"docs/a/b.md":           true,
+		"web/yarn.lock":         true,
+		"src/gen.go":            true,
+		"other/src/gen.go":      false,
+		"a/b/c.go":              false,
+		"pkg/fixtures/a/b.json": false,
+	} {
+		if got := matches("STACKRUDDER_IGNORE_PATHS", file); got != want {
+			t.Errorf("%s: got %v, want %v", file, got, want)
+		}
+	}
+}

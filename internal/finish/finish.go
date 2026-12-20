@@ -486,7 +486,8 @@ func Approve(home, session string) error {
 }
 
 // Status prints one line for Claude's status line: the session's tracked work and a risky
-// change that waits for its check. It prints nothing when there is neither.
+// change that waits for its check. It prints nothing when there is neither. A held change
+// stays shown until its check runs, since declining the check leaves it unchecked.
 func Status(home string, in io.Reader, out io.Writer) error {
 	var i input
 	if err := json.NewDecoder(in).Decode(&i); err != nil {
@@ -763,7 +764,8 @@ func counted(files []string) []string {
 }
 
 // matches reports whether file fits one of the comma-separated patterns in the variable:
-// "dir/**" for everything under dir, otherwise a pattern for the whole path or for its name.
+// "dir/**" for everything under dir, "**/pattern" at any depth, otherwise a pattern for the
+// whole path or for its name.
 func matches(variable, file string) bool {
 	for _, pattern := range strings.Split(os.Getenv(variable), ",") {
 		pattern = strings.TrimSpace(pattern)
@@ -772,6 +774,18 @@ func matches(variable, file string) bool {
 		}
 		if whole, _ := path.Match(pattern, file); whole && pattern != "" {
 			return true
+		}
+		if rest, ok := strings.CutPrefix(pattern, "**/"); ok { // path.Match has no "**": try each directory depth
+			for at := file; ; {
+				if m, _ := path.Match(rest, at); m {
+					return true
+				}
+				_, after, more := strings.Cut(at, "/")
+				if !more {
+					break
+				}
+				at = after
+			}
 		}
 		if name, _ := path.Match(pattern, path.Base(file)); name && pattern != "" {
 			return true

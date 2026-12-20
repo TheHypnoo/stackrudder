@@ -74,7 +74,7 @@ func start(client string, args []string) error {
 		}
 	case "codex":
 		own := filepath.Join(home, ".stackrudder", "codex")
-		user := envOr("CODEX_HOME", filepath.Join(home, ".codex"))
+		user := finish.CodexHome()
 		args, env, err = launch.Codex(user, own, filepath.Join(records, "work"), filepath.Join(cache, "stackrudder", "codex"), binary, args, env)
 		if err != nil {
 			return err

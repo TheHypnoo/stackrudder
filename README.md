@@ -215,7 +215,7 @@ checked for the other's. Use a worktree for each.
 | `STACKRUDDER_REVIEW_EFFORT` | Reasoning effort of the reviewer; `medium` by default |
 | `STACKRUDDER_WORKER_EFFORT` | Reasoning effort of Codex's worker; the model's default unless set |
 | `STACKRUDDER_RISK_PATHS` | More paths whose change is risky, such as `src/billing/**,*.proto` |
-| `STACKRUDDER_IGNORE_PATHS` | Paths whose change never counts for the check, such as `docs/**,*.snap` |
+| `STACKRUDDER_IGNORE_PATHS` | Paths whose change never counts for the check, such as `docs/**,**/fixtures/*.json,*.snap` |
 | `STACKRUDDER_HOME` | Directory for the records instead of `~/.stackrudder` |
 
 All but `STACKRUDDER_HOME` can also live in `~/.stackrudder/settings.json`, which the

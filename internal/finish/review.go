@@ -241,15 +241,23 @@ func codexReviewer(scratch string) ([]string, error) {
 
 var authStoreLine = regexp.MustCompile(`(?m)^\s*cli_auth_credentials_store\s*=\s*"([a-z]+)"`)
 
+// CodexHome is the directory of the user's Codex, or empty when no home directory is known.
+func CodexHome() string {
+	if home := os.Getenv("CODEX_HOME"); home != "" {
+		return home
+	}
+	user, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(user, ".codex")
+}
+
 // authStore reads where the user's Codex keeps its login, from the top of its config.toml.
 func authStore() string {
-	home := os.Getenv("CODEX_HOME")
+	home := CodexHome()
 	if home == "" {
-		user, err := os.UserHomeDir()
-		if err != nil {
-			return ""
-		}
-		home = filepath.Join(user, ".codex")
+		return ""
 	}
 	config, err := os.ReadFile(filepath.Join(home, "config.toml"))
 	if err != nil {

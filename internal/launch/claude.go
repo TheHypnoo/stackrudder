@@ -147,7 +147,8 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	for _, extra := range theirs.settings {
 		merge(settings, extra)
 	}
-	// shortcut: a status line from the project's .claude settings is replaced; read those files if one is reported.
+	// shortcut: a statusLine in the project's .claude settings is replaced by this one, not wrapped,
+	// because only the caller's and the user's settings are read; read the project's if one is reported.
 	line, _ := settings["statusLine"].(map[string]any)
 	if line == nil {
 		line = mine.StatusLine
