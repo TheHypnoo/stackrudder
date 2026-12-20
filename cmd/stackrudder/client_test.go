@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A program that runs "claude" gets StackRudder through a link with that name, and the
@@ -53,5 +55,38 @@ func TestLinkNamedAfterTheClient(t *testing.T) {
 	}
 	if got := run("STACKRUDDER_CLIENT=claude"); got != "-p hi" {
 		t.Errorf("inside a session the real client should run unchanged: %q", got)
+	}
+}
+
+// Two StackRudder programs in PATH, such as an installed one and a new build, must not start
+// each other forever: each one skips the programs the launch already passed through.
+func TestTwoBuildsInPathReachTheRealClient(t *testing.T) {
+	dir := t.TempDir()
+	ours, other, real, home := filepath.Join(dir, "ours"), filepath.Join(dir, "other"), filepath.Join(dir, "real"), filepath.Join(dir, "home")
+	for _, d := range []string{ours, other, real, filepath.Join(home, ".claude")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, d := range []string{ours, other} {
+		binary := filepath.Join(d, "stackrudder")
+		if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
+			t.Fatalf("%s", out)
+		}
+		if err := os.Symlink(binary, filepath.Join(d, "claude")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(real, "claude"), []byte("#!/bin/sh\necho real \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(ours, "claude"), "-p", "hi")
+	cmd.Dir = dir
+	cmd.Env = []string{"PATH=" + ours + ":" + other + ":" + real + ":/usr/bin:/bin", "HOME=" + home, "XDG_CACHE_HOME=" + filepath.Join(dir, "cache")}
+	got, err := cmd.CombinedOutput()
+	if err != nil || !strings.HasPrefix(string(got), "real --settings") {
+		t.Fatalf("%v: %q", err, got)
 	}
 }

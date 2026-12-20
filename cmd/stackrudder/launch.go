@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/TheHypnoo/stackrudder/internal/finish"
@@ -16,7 +18,18 @@ import (
 
 // start replaces this process, so the terminal belongs to the client alone.
 // shortcut: Windows has no equivalent call and reports an error; add a child process there when it is supported.
+// seen lists the StackRudder programs a launch passed through. With two of them in PATH, an
+// installed one and a new build, each would otherwise take the other for the client.
+const seen = "STACKRUDDER_SEEN"
+
 func start(client string, args []string) error {
+	self, err := finish.Self()
+	if err != nil {
+		return err
+	}
+	if err := os.Setenv(seen, strings.Join(append(filepath.SplitList(os.Getenv(seen)), self), string(os.PathListSeparator))); err != nil {
+		return err
+	}
 	path, err := realClient(client)
 	if err != nil {
 		return err
@@ -79,12 +92,13 @@ func realClient(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	ours := append(filepath.SplitList(os.Getenv(seen)), self)
 	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
 		path, err := exec.LookPath(filepath.Join(dir, name))
 		if err != nil {
 			continue
 		}
-		if target, err := filepath.EvalSymlinks(path); err == nil && target != self {
+		if target, err := filepath.EvalSymlinks(path); err == nil && !slices.Contains(ours, target) {
 			return path, nil
 		}
 	}
