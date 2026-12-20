@@ -198,3 +198,29 @@ func TestProjectServersAreFoundThroughALink(t *testing.T) {
 		t.Errorf("servers %v; Claude keys projects by their real path", got)
 	}
 }
+
+func TestWorkerGetsTheLoadedServers(t *testing.T) {
+	for keep, want := range map[string][]string{
+		"none":  {"Bash", "Read", "Edit", "Write", "ToolSearch", "mcp__claude_ai_Sentry"},
+		"all":   {"Bash", "Read", "Edit", "Write", "ToolSearch", "mcp__claude_ai_PostHog", "mcp__claude_ai_Sentry", "mcp__local", "mcp__posthog", "mcp__rea", "mcp__shared"},
+		"empty": {"Bash", "Read", "Edit", "Write"},
+	} {
+		user := install(t, "")
+		args := []string{"--with", "sentry"}
+		if keep == "empty" {
+			args = nil
+			keep = "nothing-matches"
+		}
+		got, _, err := Claude(user, t.TempDir(), "/bin/echo", args, []string{"PATH=/bin", "STACKRUDDER_MCP=" + keep})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var agents map[string]struct{ Tools []string }
+		if err := json.Unmarshal([]byte(got[slices.Index(got, "--agents")+1]), &agents); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(agents["worker"].Tools, want) {
+			t.Errorf("%s: worker tools %v, want %v", keep, agents["worker"].Tools, want)
+		}
+	}
+}

@@ -47,6 +47,9 @@ the safe behavior is a small addition, add it and say so.
 
 If the same fix fails twice, change the hypothesis or report what blocks you.
 
+To copy a file's exact content into a tool or another file, read it with `cat`: Read adds
+line numbers.
+
 ## Delegation
 
 A subagent rereads what you already know, so it pays off only for a broad search

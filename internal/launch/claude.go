@@ -122,8 +122,9 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 		settings["skillOverrides"] = skills
 	}
 
+	loaded := servers(userDir, env)
 	if keep := lookup(env, "STACKRUDDER_MCP"); keep != "all" {
-		hidden, err := hide(servers(userDir, env), with, strings.Split(keep, ","), own)
+		hidden, err := hide(loaded, with, strings.Split(keep, ","), own)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -131,6 +132,16 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 			settings["deniedMcpServers"] = denied(hidden)
 			instructions += "\n" + strings.TrimSpace(profiles.Servers) + " " + strings.Join(hidden, ", ") + ".\n"
 		}
+		loaded = slices.DeleteFunc(loaded, func(n string) bool { return slices.Contains(hidden, n) })
+	}
+	// The worker gets the servers the session loaded, so that bulk work through one of them
+	// runs on its cheaper model, and none of the hidden ones, which only cost context.
+	workerTools := []string{"Bash", "Read", "Edit", "Write"}
+	if len(loaded) > 0 {
+		workerTools = append(workerTools, "ToolSearch")
+	}
+	for _, n := range loaded {
+		workerTools = append(workerTools, "mcp__"+notInToolName.ReplaceAllString(n, "_"))
 	}
 
 	for _, extra := range theirs.settings {
@@ -151,8 +162,8 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	}
 	theirs.agents["worker"] = map[string]any{
 		"description": workerUse,
-		"prompt":      worker, "model": model, // Without the user's MCP servers and skills it starts with a fraction of the context.
-		"tools": []string{"Bash", "Read", "Edit", "Write"},
+		"prompt":      worker, "model": model, // Without the user's skills and hidden servers it starts with a fraction of the context.
+		"tools": workerTools,
 	}
 	agents, err := json.Marshal(theirs.agents)
 	if err != nil {
