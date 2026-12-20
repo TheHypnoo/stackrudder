@@ -367,8 +367,12 @@ func report(answer map[string]any) map[string]any {
 	return answer
 }
 
+// relayAsk ends the reason of a stop that only has the agent tell the user a check's result.
+const relayAsk = "(For the agent: tell the user this result in one or two sentences in their language, with any notes as a short list. Add nothing else and change nothing unless they ask.)"
+
 // told has the agent tell the user a check's result in a short extra turn, because some
-// programs, such as Orca, do not show the hook's own message.
+// programs, such as Orca, do not show the hook's own message. Claude Code and Orca show
+// the reason itself, so it starts with the result.
 func told(answer map[string]any) map[string]any {
 	if answer == nil || answer[reportKey] == nil {
 		return answer
@@ -378,9 +382,7 @@ func told(answer map[string]any) map[string]any {
 		return answer
 	}
 	answer["decision"] = "block"
-	answer["reason"] = "StackRudder's independent check finished after your answer, and the user may not see its message. Tell them its result in one or two sentences, " +
-		"in their language, with any notes on maintainability as a short list. Add nothing else and change nothing unless they ask:\n\n" +
-		strings.TrimPrefix(answer["systemMessage"].(string), "StackRudder: ")
+	answer["reason"] = answer["systemMessage"].(string) + "\n\n" + relayAsk
 	return answer
 }
 
@@ -810,7 +812,7 @@ func (e session) check(turns []turn, change string) (answer map[string]any, bloc
 	}
 	notes := ""
 	for _, n := range v.Notes[:min(len(v.Notes), 3)] {
-		notes += "\n- " + limit(n, 300)
+		notes += "\n- " + sentences(n, 500)
 	}
 	if notes != "" {
 		notes = "\nNotes on maintainability, which do not block the change:" + notes
@@ -920,6 +922,17 @@ func (e session) tryFix() (map[string]any, error) {
 
 func note(text string) map[string]any {
 	return map[string]any{"systemMessage": "StackRudder: " + text}
+}
+
+// sentences shortens s to whole sentences that fit in n bytes, or else cuts it.
+func sentences(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	if end := strings.LastIndex(s[:n], ". "); end > 0 {
+		return s[:end+1]
+	}
+	return limit(s, n)
 }
 
 func limit(s string, n int) string {

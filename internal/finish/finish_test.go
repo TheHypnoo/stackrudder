@@ -1017,7 +1017,8 @@ fi`)
 
 // decisionOf names a stop that only has the agent tell the user a check's result "relay".
 func decisionOf(got map[string]string) string {
-	if got["decision"] == "block" && strings.HasPrefix(got["reason"], "StackRudder's independent check finished") {
+	// The user may see the reason too, so it reads as the result first.
+	if got["decision"] == "block" && strings.HasPrefix(got["reason"], "StackRudder: ") && strings.HasSuffix(got["reason"], relayAsk) {
 		return "relay"
 	}
 	return got["decision"]
@@ -1199,5 +1200,18 @@ func TestPathPatterns(t *testing.T) {
 		if got := matches("STACKRUDDER_IGNORE_PATHS", file); got != want {
 			t.Errorf("%s: got %v, want %v", file, got, want)
 		}
+	}
+}
+
+func TestNotesEndAtASentence(t *testing.T) {
+	long := strings.Repeat("word ", 90) + "end. " + strings.Repeat("more ", 40)
+	if got := sentences(long, 500); got != strings.Repeat("word ", 90)+"end." {
+		t.Errorf("got %q", got)
+	}
+	if got := sentences("short.", 500); got != "short." {
+		t.Errorf("got %q", got)
+	}
+	if got := sentences(strings.Repeat("x", 600), 500); len(got) > 506 || !strings.HasSuffix(got, "[...]") {
+		t.Errorf("got %q", got)
 	}
 }
