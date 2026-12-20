@@ -1124,3 +1124,21 @@ func TestReviewerLooksWhereTheChangeIsRisky(t *testing.T) {
 		t.Error("a focus for paths that did not change")
 	}
 }
+
+func TestEditedTestsAreLookedAt(t *testing.T) {
+	p := setup(t, answer("pass", "false", "ok"))
+	p.write("a_test.go", "package a\n\n// want 2\n")
+	p.write("c_test.go", "package a\n")
+	run(t, p.dir, "git", "add", "-A")
+	run(t, p.dir, "git", "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-qm", "tests")
+	p.hook("prompt", map[string]any{"prompt": "Fix A"})
+	p.write("a_test.go", "package a\n\n// want 3\n") // an expected value changed
+	p.write("c_test.go", "package a\n\n// more\n")   // only added to
+	p.write("b_test.go", "package a\n")             // new
+	p.write("a.go", "package a // fixed\n")
+	p.hook("stop", map[string]any{"last_assistant_message": "Done"})
+	seen, _ := os.ReadFile(p.seen)
+	if !strings.Contains(string(seen), "tests that existed before: a_test.go.") {
+		t.Errorf("the reviewer was not told about a_test.go only:\n%s", seen)
+	}
+}

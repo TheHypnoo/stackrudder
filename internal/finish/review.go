@@ -103,10 +103,32 @@ func focus(change string) string {
 			text += "\n" + area.text
 		}
 	}
+	if edited := editedTests(change); len(edited) > 0 {
+		text += "\nIt removes or changes lines of tests that existed before: " + strings.Join(edited, ", ") +
+			". Check that none was weakened to pass, such as a removed or loosened assertion, a changed expected value or a skipped test, unless the request asks for it."
+	}
 	if text == "" {
 		return ""
 	}
 	return "\nWhere to look hardest:" + text + "\n"
+}
+
+// editedTests lists the test files that existed before the change and lost lines in it.
+func editedTests(change string) []string {
+	var edited []string
+	for _, part := range strings.Split("\n"+change, "\ndiff --git ")[1:] {
+		m := changedFile.FindStringSubmatch("diff --git " + part)
+		if m == nil || !testFile.MatchString(m[1]) || strings.Contains(part, "\nnew file mode") {
+			continue
+		}
+		for _, line := range strings.Split(part, "\n") {
+			if strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---") {
+				edited = append(edited, m[1])
+				break
+			}
+		}
+	}
+	return edited
 }
 
 // reviewer starts the session's client on input in a disposable copy of the project,
