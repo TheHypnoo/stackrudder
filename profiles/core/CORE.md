@@ -59,7 +59,8 @@ the files it may edit and how to check the result. You own git and the final dif
 
 ## Risk and review
 
-End a code change with `Risk: none` or `Risk: high (<reason>)`. High means a
+End a code change with `Risk: none` or `Risk: high (<reason>)`, in English whatever
+the language of the answer, because a program reads it. High means a
 mistake would be hard to notice or undo: stored data or its format, security and
 permissions, a public contract changed or removed, concurrency, delivery or
 dependencies, or behavior no test would catch.

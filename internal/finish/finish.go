@@ -335,17 +335,45 @@ func (e session) stop() (map[string]any, error) {
 	}
 	answer, err := e.settle()
 	if fixed == nil || err != nil {
-		return answer, err
+		return told(answer), err
 	}
 	if answer == nil {
-		return fixed, nil
+		return told(fixed), nil
 	}
 	if text, ok := answer["systemMessage"].(string); ok {
 		answer["systemMessage"] = fixed["systemMessage"].(string) + "\n" + text
 	} else {
 		answer["systemMessage"] = fixed["systemMessage"]
 	}
-	return answer, nil
+	if fixed[reportKey] != nil {
+		answer[reportKey] = true
+	}
+	return told(answer), nil
+}
+
+// reportKey marks, inside this program, a result that the user should hear from the agent.
+const reportKey = "report"
+
+func report(answer map[string]any) map[string]any {
+	answer[reportKey] = true
+	return answer
+}
+
+// told has the agent tell the user a check's result in a short extra turn, because some
+// programs, such as Orca, do not show the hook's own message.
+func told(answer map[string]any) map[string]any {
+	if answer == nil || answer[reportKey] == nil {
+		return answer
+	}
+	delete(answer, reportKey)
+	if answer["decision"] == "block" {
+		return answer
+	}
+	answer["decision"] = "block"
+	answer["reason"] = "StackRudder's independent check finished after your answer, and the user may not see its message. Tell them its result in one or two sentences, " +
+		"in their language, with any notes on maintainability as a short list. Add nothing else and change nothing unless they ask:\n\n" +
+		strings.TrimPrefix(answer["systemMessage"].(string), "StackRudder: ")
+	return answer
 }
 
 // settle decides what happens when the agent stops: reminders, the check and the tracked work.
@@ -648,6 +676,7 @@ func (e session) finishWork(s state, w *work.Work, approved bool) (map[string]an
 				return answer, err
 			}
 			closed += "; " + strings.TrimPrefix(answer["systemMessage"].(string), "StackRudder: ")
+			return report(note(closed)), e.work.Archive(closed)
 		}
 	}
 	return note(closed), e.work.Archive(closed)
@@ -699,7 +728,7 @@ func (e session) check(turns []turn, change string) (answer map[string]any, bloc
 	}
 	switch record.Outcome {
 	case "pass":
-		return note(fmt.Sprintf("an independent check found no defect (%.0f s): %s", record.Seconds, limit(v.Reason, 600)) + notes), false, nil
+		return report(note(fmt.Sprintf("an independent check found no defect (%.0f s): %s", record.Seconds, limit(v.Reason, 600)) + notes)), false, nil
 	case "defect":
 		body, err := json.Marshal(proof{File: v.File, Test: v.test, Command: v.Command})
 		if err == nil {
@@ -710,9 +739,9 @@ func (e session) check(turns []turn, change string) (answer map[string]any, bloc
 		}
 		return map[string]any{"decision": "block", "reason": v.handoff(), "systemMessage": "StackRudder: an independent check sent the change back with a failing test: " + v.Reason + notes}, true, nil
 	case "unproven":
-		return note("the independent check suspects a problem but could not prove it: " + v.Reason + notes), false, nil
+		return report(note("the independent check suspects a problem but could not prove it: " + v.Reason + notes)), false, nil
 	}
-	return note("the independent check did not finish: " + limit(record.Reason, 200)), false, nil
+	return report(note("the independent check did not finish: " + limit(record.Reason, 200))), false, nil
 }
 
 // receipt records which files were checked, so that a later change to them shows, and keeps the record.
@@ -782,14 +811,14 @@ func (e session) tryFix() (map[string]any, error) {
 	}
 	switch record.Outcome {
 	case "fixed":
-		return note("the test that showed the defect passes on the fixed code."), nil
+		return report(note("the test that showed the defect passes on the fixed code.")), nil
 	case "not fixed":
 		return map[string]any{"decision": "block", "systemMessage": "StackRudder: the test that showed the defect still fails after the fix.",
 			"reason": fmt.Sprintf("The test that showed the defect, %s, still fails on your code.\n\nCommand: %s\nOutput:\n%s\n\n"+
 				"Fix the cause and run it, or, if you judged that it asks for more than the user's request, stop again and tell the user that in one sentence. This reminder comes once.",
 				p.File, p.Command, limit(output, 3_000))}, nil
 	}
-	return note("the test that showed the defect could not be run again: " + limit(record.Reason, 200)), nil
+	return report(note("the test that showed the defect could not be run again: " + limit(record.Reason, 200))), nil
 }
 
 func note(text string) map[string]any {

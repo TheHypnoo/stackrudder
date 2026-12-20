@@ -106,21 +106,21 @@ END`
 
 func TestCheckVerdicts(t *testing.T) {
 	for name, c := range map[string]struct{ reviewer, decision, message string }{
-		"pass":                 {answer("pass", "false", "ok"), "", "found no defect"},
+		"pass":                 {answer("pass", "false", "ok"), "relay", "found no defect"},
 		"proven":               {answer("defect", "true", "Exit code 1 want 2"), "block", "failing test: why"},
-		"test passed":          {answer("defect", "false", "ok"), "", "could not prove"},
-		"no such command":      {answer("defect", "true", "Exit code 127 not found"), "", "could not prove"},
-		"command not allowed":  {answer("defect", "true", "Permission denied"), "", "could not prove"},
-		"proof is missing":     {answer("defect", "true", "Exit code 1") + "\nrm x_stackrudder_proof_test.go", "", "could not prove"},
-		"reviewer is broken":   {"exit 1", "", "did not finish"},
-		"reviewer is rambling": {"echo hello", "", "did not finish"},
+		"test passed":          {answer("defect", "false", "ok"), "relay", "could not prove"},
+		"no such command":      {answer("defect", "true", "Exit code 127 not found"), "relay", "could not prove"},
+		"command not allowed":  {answer("defect", "true", "Permission denied"), "relay", "could not prove"},
+		"proof is missing":     {answer("defect", "true", "Exit code 1") + "\nrm x_stackrudder_proof_test.go", "relay", "could not prove"},
+		"reviewer is broken":   {"exit 1", "relay", "did not finish"},
+		"reviewer is rambling": {"echo hello", "relay", "did not finish"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := setup(t, c.reviewer)
 			p.hook("prompt", map[string]any{"prompt": "Add B"})
 			p.write("b.go", "package a // new\n")
 			got := p.hook("stop", map[string]any{"last_assistant_message": "Added B"})
-			if got["decision"] != c.decision || !strings.Contains(got["systemMessage"], c.message) {
+			if decisionOf(got) != c.decision || !strings.Contains(got["systemMessage"], c.message) {
 				t.Errorf("got %v", got)
 			}
 			if c.decision == "block" && (!strings.Contains(got["reason"], "the test") || !strings.Contains(got["reason"], "want 2")) {
@@ -629,11 +629,11 @@ END`
 
 func TestCodexVerdicts(t *testing.T) {
 	for name, c := range map[string]struct{ reviewer, decision, message string }{
-		"pass":            {codexAnswer("pass", "0"), "", "found no defect"},
+		"pass":            {codexAnswer("pass", "0"), "relay", "found no defect"},
 		"proven":          {codexAnswer("defect", "1"), "block", "failing test: why"},
-		"test passed":     {codexAnswer("defect", "0"), "", "could not prove"},
-		"no such command": {codexAnswer("defect", "127"), "", "could not prove"},
-		"broken":          {"exit 1", "", "did not finish"},
+		"test passed":     {codexAnswer("defect", "0"), "relay", "could not prove"},
+		"no such command": {codexAnswer("defect", "127"), "relay", "could not prove"},
+		"broken":          {"exit 1", "relay", "did not finish"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := setup(t, c.reviewer)
@@ -641,7 +641,7 @@ func TestCodexVerdicts(t *testing.T) {
 			p.hook("prompt", map[string]any{"prompt": "Add B"})
 			p.write("b.go", "package a // new\n")
 			got := p.hook("stop", map[string]any{"last_assistant_message": "Added B"})
-			if got["decision"] != c.decision || !strings.Contains(got["systemMessage"], c.message) {
+			if decisionOf(got) != c.decision || !strings.Contains(got["systemMessage"], c.message) {
 				t.Errorf("got %v", got)
 			}
 			records, _ := os.ReadFile(filepath.Join(p.state, "checks", "checks.jsonl"))
@@ -995,7 +995,7 @@ fi`)
 		t.Fatalf("got %v", got)
 	}
 	p.write("b.go", "package a // fixed\n")
-	if got := p.hook("stop", map[string]any{"last_assistant_message": "Fixed"}); got["decision"] != "" || !strings.Contains(got["systemMessage"], "passes on the fixed code") {
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Fixed"}); decisionOf(got) != "relay" || !strings.Contains(got["reason"], "passes on the fixed code") {
 		t.Fatalf("got %v", got)
 	}
 	if seen, _ := os.ReadFile(p.seen); !strings.Contains(string(seen), "check it") {
@@ -1012,4 +1012,12 @@ fi`)
 	if !strings.Contains(string(records), `"outcome":"fixed"`) || !strings.Contains(string(records), `"notes":["b.go`) || !strings.Contains(string(records), `"tree":"`+now+`"`) {
 		t.Errorf("records: %s", records)
 	}
+}
+
+// decisionOf names a stop that only has the agent tell the user a check's result "relay".
+func decisionOf(got map[string]string) string {
+	if got["decision"] == "block" && strings.HasPrefix(got["reason"], "StackRudder's independent check finished") {
+		return "relay"
+	}
+	return got["decision"]
 }
