@@ -30,7 +30,7 @@ Accepting is a normal result. Answer "pass" when the request only asked for part
 
 Answer with the verdict. For "defect", leave only failing tests in the file, then run the command once more on its own: the program that called you reads that run as the proof and drops the defect without it. Give the file's path from the project root, that exact command and one sentence with the reason.
 
-Separately, list up to three maintainability notes that a careful reviewer would raise on this change in a pull request, such as an unclear name, duplicated logic or a fragile design, each in one sentence with its file. They never reject the change, so leave the list empty unless a note is worth the user's time.
+Separately, list up to three maintainability notes that a careful reviewer would raise on this change in a pull request, such as an unclear name, duplicated logic or a fragile design, each in one sentence with its file. They never reject the change, so leave the list empty unless a note is worth the user's time. When a note is about code the change did not touch, start it with "Pre-existing:".
 
 <conversation>
 %s</conversation>

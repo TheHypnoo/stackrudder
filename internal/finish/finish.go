@@ -707,6 +707,17 @@ func (e session) finishWork(s state, w *work.Work, approved bool) (map[string]an
 		if err != nil {
 			return nil, err
 		}
+		// A task's check can pass because its test was weakened: the user hears which ones.
+		weakened := editedTests(change)
+		if len(weakened) > 0 {
+			closed += "; existing tests lost lines: " + strings.Join(weakened, ", ") + ", so check they were not weakened"
+		}
+		tell := func(a map[string]any) map[string]any {
+			if len(weakened) > 0 {
+				return report(a)
+			}
+			return a
+		}
 		if slices.ContainsFunc(counted(files), isCode) {
 			turns := make([]turn, len(w.Messages))
 			for i, m := range w.Messages {
@@ -721,7 +732,7 @@ func (e session) finishWork(s state, w *work.Work, approved bool) (map[string]an
 					return nil, err
 				}
 				closed += "; " + strings.TrimPrefix(answer["systemMessage"].(string), "StackRudder: ")
-				return note(closed), e.work.Archive(closed)
+				return tell(note(closed)), e.work.Archive(closed)
 			}
 			answer, blocked, err := e.check(turns, change)
 			if err != nil || blocked {
@@ -730,6 +741,7 @@ func (e session) finishWork(s state, w *work.Work, approved bool) (map[string]an
 			closed += "; " + strings.TrimPrefix(answer["systemMessage"].(string), "StackRudder: ")
 			return report(note(closed)), e.work.Archive(closed)
 		}
+		return tell(note(closed)), e.work.Archive(closed)
 	}
 	return note(closed), e.work.Archive(closed)
 }

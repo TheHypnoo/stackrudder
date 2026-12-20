@@ -1215,3 +1215,32 @@ func TestNotesEndAtASentence(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// A task's check can pass because its test was weakened, so finished work names the
+// existing tests that lost lines, whether or not the independent check runs.
+func TestFinishedWorkNamesWeakenedTests(t *testing.T) {
+	p := setup(t, answer("pass", "false", "ok"))
+	t.Setenv("STACKRUDDER_CHECK", "")
+	p.write("a_test.go", "package a\n// one\n// two\n")
+	run(t, p.dir, "git", "add", "-A")
+	run(t, p.dir, "git", "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-qm", "y")
+	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	s := p.begin(work.Plan{Goal: "B", Check: "go test ./...", Tasks: []work.Task{{Title: "B"}}})
+	p.write("b.go", "package a // B\n")
+	p.write("a_test.go", "package a\n// one\n")
+	if _, err := s.Done(1, "looked at it"); err != nil {
+		t.Fatal(err)
+	}
+	p.ran("go test ./...", false)
+	got := p.hook("stop", map[string]any{"last_assistant_message": "Done"})
+	if !strings.Contains(got["systemMessage"], "work finished") || !strings.Contains(got["systemMessage"], "existing tests lost lines: a_test.go") || decisionOf(got) != "relay" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// Notes on code the change did not touch would be blamed on it, as Anthropic's review found.
+func TestNotesTellOldCodeApart(t *testing.T) {
+	if !strings.Contains(reviewPrompt, `start it with "Pre-existing:"`) {
+		t.Error("the reviewer is not asked to mark notes about code the change did not touch")
+	}
+}
