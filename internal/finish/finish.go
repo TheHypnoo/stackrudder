@@ -26,11 +26,13 @@ import (
 const WorkerModel = "STACKRUDDER_WORKER_MODEL"
 
 const (
-	maxTurns   = 5
-	maxText    = 6_000
-	maxChange  = 200_000
-	checkLimit = 6 * time.Minute
+	maxTurns  = 5
+	maxText   = 6_000
+	maxChange = 200_000
 )
+
+// checkLimit bounds the reviewer; a variable only so that tests can shorten it.
+var checkLimit = 6 * time.Minute
 
 type hook struct {
 	client, name, matcher, status string // client is the client's name for the event, name is ours
@@ -158,7 +160,7 @@ type session struct {
 // Record is one line of checks.jsonl, next to the session states.
 type Record struct {
 	Session string   `json:"session"`
-	Outcome string   `json:"outcome"` // pass, defect, unproven or error; fixed or not fixed for a fix tried against the defect's test
+	Outcome string   `json:"outcome"` // pass, unverified, defect, unproven or error; fixed or not fixed for a fix tried against the defect's test
 	Reason  string   `json:"reason,omitempty"`
 	Notes   []string `json:"notes,omitempty"`
 	CostUSD float64  `json:"cost_usd"`
@@ -715,6 +717,8 @@ func (e session) check(turns []turn, change string) (answer map[string]any, bloc
 	record := Record{Session: e.Session, Outcome: v.Verdict, Reason: v.Reason, Notes: v.Notes, CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds()}
 	if err != nil {
 		record.Outcome, record.Reason = "error", err.Error()
+	} else if v.Verdict == "pass" && !v.looked { // a sandbox that denied everything is not a review
+		record.Outcome = "unverified"
 	}
 	if err := e.receipt(&record); err != nil {
 		return nil, false, err
@@ -738,6 +742,8 @@ func (e session) check(turns []turn, change string) (answer map[string]any, bloc
 			return nil, false, err
 		}
 		return map[string]any{"decision": "block", "reason": v.handoff(), "systemMessage": "StackRudder: an independent check sent the change back with a failing test: " + v.Reason + notes}, true, nil
+	case "unverified":
+		return report(note("the independent check could not look at the code, because none of its commands or file reads succeeded, so this change is not verified: " + limit(v.Reason, 300))), false, nil
 	case "unproven":
 		return report(note("the independent check suspects a problem but could not prove it: " + v.Reason + notes)), false, nil
 	}

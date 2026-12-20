@@ -114,6 +114,7 @@ func TestCheckVerdicts(t *testing.T) {
 		"proof is missing":     {answer("defect", "true", "Exit code 1") + "\nrm x_stackrudder_proof_test.go", "relay", "could not prove"},
 		"reviewer is broken":   {"exit 1", "relay", "did not finish"},
 		"reviewer is rambling": {"echo hello", "relay", "did not finish"},
+		"not logged in":        {"echo 'Not logged in. Please run /login'; exit 1", "relay", "did not finish: Not logged in"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := setup(t, c.reviewer)
@@ -1020,4 +1021,39 @@ func decisionOf(got map[string]string) string {
 		return "relay"
 	}
 	return got["decision"]
+}
+
+func TestReviewerChildrenDie(t *testing.T) {
+	pid := filepath.Join(t.TempDir(), "pid")
+	p := setup(t, "sleep 300 &\necho $! > '"+pid+"'\nsleep 300")
+	limit := checkLimit
+	checkLimit = time.Second
+	t.Cleanup(func() { checkLimit = limit })
+	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	p.write("b.go", "package a // new\n")
+	started := time.Now()
+	got := p.hook("stop", map[string]any{"last_assistant_message": "Added B"})
+	if took := time.Since(started); took > 15*time.Second || !strings.Contains(got["reason"], "stopped after") {
+		t.Fatalf("took %s: %v", took, got)
+	}
+	body, err := os.ReadFile(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if exec.Command("kill", "-0", strings.TrimSpace(string(body))).Run() == nil {
+		t.Error("the reviewer's child outlived the limit")
+	}
+}
+
+func TestPassWithoutLooking(t *testing.T) {
+	p := setup(t, "cat <<'END'\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Read\",\"input\":{}}]}}\n{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"t1\",\"is_error\":true,\"content\":\"denied\"}]}}\n{\"type\":\"result\",\"structured_output\":{\"verdict\":\"pass\",\"reason\":\"fine\",\"file\":\"\",\"command\":\"\",\"notes\":[]}}\nEND")
+	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	p.write("b.go", "package a // new\n")
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Added B"}); !strings.Contains(got["reason"], "not verified") {
+		t.Fatalf("got %v", got)
+	}
+	if records, _ := os.ReadFile(filepath.Join(p.state, "checks", "checks.jsonl")); !strings.Contains(string(records), `"outcome":"unverified"`) {
+		t.Errorf("records: %s", records)
+	}
 }

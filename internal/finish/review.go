@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/TheHypnoo/stackrudder/internal/work"
 	"github.com/TheHypnoo/stackrudder/profiles"
@@ -46,6 +47,7 @@ type verdict struct {
 	test, output                   string    // read by this program, not reported by the reviewer
 	ran                            []toolRun // the reviewer's commands
 	tokens                         int       // read and written, where the client reports no cost
+	looked                         bool      // a command or a file read of the reviewer succeeded
 }
 
 func (v verdict) handoff() string {
@@ -109,6 +111,8 @@ func (e session) reviewer(input, model string, setup func(project string) error)
 	cmd := exec.CommandContext(ctx, client, args...)
 	cmd.Dir, cmd.Stdin = project, strings.NewReader(input)
 	cmd.Env = append(os.Environ(), "STACKRUDDER_CHECK=off") // the reviewer's own session is not reviewed
+	ownGroup(cmd)
+	cmd.WaitDelay = 5 * time.Second // a child that keeps the output open does not hold the hook
 	stream, runErr := cmd.Output()
 	// Kept with the session, so a rejected proof can be explained later.
 	if err := os.WriteFile(filepath.Join(e.dir, "review.jsonl"), stream, 0o600); err != nil {
@@ -119,9 +123,29 @@ func (e session) reviewer(input, model string, setup func(project string) error)
 	}
 	v, cost, err := read(stream, project, e.tree.Root)
 	if err != nil {
-		err = errors.Join(err, runErr)
+		if why := cause(stream, runErr); why != "" {
+			err = fmt.Errorf("%s (%w)", why, errors.Join(err, runErr))
+		} else {
+			err = errors.Join(err, runErr)
+		}
 	}
 	return v, cost, err
+}
+
+// cause is the client's own first words when it failed, such as a missing login or an
+// unknown option, which it writes to its error output or as plain text among its events.
+func cause(stream []byte, runErr error) string {
+	var text []byte
+	if exit, ok := runErr.(*exec.ExitError); ok {
+		text = exit.Stderr
+	}
+	for _, line := range bytes.Split(append(text, append([]byte("\n"), stream...)...), []byte("\n")) {
+		line = bytes.TrimSpace(line)
+		if len(line) > 0 && line[0] != '{' {
+			return limit(string(line), 200)
+		}
+	}
+	return ""
 }
 
 func claudeReviewer(scratch string) ([]string, error) {
@@ -168,7 +192,9 @@ func readReview(stream []byte, project, original string) (verdict, float64, erro
 		v        *verdict
 		cost     float64
 		commands = map[string]string{} // tool call to command
+		tools    = map[string]bool{}
 		runs     []toolRun
+		looked   bool
 	)
 	scanner := bufio.NewScanner(bytes.NewReader(stream))
 	scanner.Buffer(nil, 64<<20)
@@ -201,10 +227,12 @@ func readReview(stream []byte, project, original string) (verdict, float64, erro
 		for _, item := range message.Content {
 			switch item.Type {
 			case "tool_use":
+				tools[item.ID] = true
 				if item.Name == "Bash" {
 					commands[item.ID] = strings.TrimSpace(item.Input.Command)
 				}
 			case "tool_result":
+				looked = looked || tools[item.Call] && !item.Error
 				command, ok := commands[item.Call]
 				if !ok {
 					continue
@@ -220,7 +248,7 @@ func readReview(stream []byte, project, original string) (verdict, float64, erro
 	if v == nil {
 		return verdict{}, cost, errors.New("the reviewer gave no verdict")
 	}
-	v.ran = runs
+	v.ran, v.looked = runs, looked
 	return v.proven(runs, project, original), cost, nil
 }
 
@@ -240,6 +268,7 @@ func readCodexReview(stream []byte, project, original string) (verdict, float64,
 		runs   []toolRun
 		answer string
 		tokens int
+		looked bool
 	)
 	scanner := bufio.NewScanner(bytes.NewReader(stream))
 	scanner.Buffer(nil, 64<<20)
@@ -268,6 +297,7 @@ func readCodexReview(stream []byte, project, original string) (verdict, float64,
 			answer = e.Item.Text
 		case "command_execution":
 			runs = append(runs, toolRun{shellScript(e.Item.Command), e.Item.Output, e.Item.Code != nil && isFailure(strconv.Itoa(*e.Item.Code))})
+			looked = looked || e.Item.Code != nil && *e.Item.Code == 0
 		}
 	}
 	if err := scanner.Err(); err != nil {
@@ -277,7 +307,7 @@ func readCodexReview(stream []byte, project, original string) (verdict, float64,
 	if err := json.Unmarshal([]byte(answer), &v); err != nil || v.Verdict == "" {
 		return verdict{tokens: tokens}, 0, errors.New("the reviewer gave no verdict")
 	}
-	v.ran, v.tokens = runs, tokens
+	v.ran, v.tokens, v.looked = runs, tokens, looked
 	return v.proven(runs, project, original), 0, nil
 }
 

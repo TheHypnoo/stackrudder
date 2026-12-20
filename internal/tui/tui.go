@@ -237,7 +237,7 @@ var (
 	green   = lipgloss.NewStyle().Foreground(lipgloss.Color("42"))
 	red     = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
 	yellow  = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
-	outcome = map[string]lipgloss.Style{"pass": green, "defect": red, "unproven": yellow, "error": dim, "fixed": green, "not fixed": red}
+	outcome = map[string]lipgloss.Style{"pass": green, "defect": red, "unproven": yellow, "error": dim, "fixed": green, "not fixed": red, "unverified": yellow}
 )
 
 func (m Model) View() string {
