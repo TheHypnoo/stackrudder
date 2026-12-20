@@ -28,6 +28,8 @@ Accepting is a normal result. Answer "pass" when the request only asked for part
 
 Answer with the verdict. For "defect", leave only failing tests in the file, then run the command once more on its own: the program that called you reads that run as the proof and drops the defect without it. Give the file's path from the project root, that exact command and one sentence with the reason.
 
+Separately, list up to three maintainability notes that a careful reviewer would raise on this change in a pull request, such as an unclear name, duplicated logic or a fragile design, each in one sentence with its file. They never reject the change, so leave the list empty unless a note is worth the user's time.
+
 <conversation>
 %s</conversation>
 
@@ -36,11 +38,13 @@ Answer with the verdict. For "defect", leave only failing tests in the file, the
 </delivered_change>
 `
 
-const reviewSchema = `{"type":"object","additionalProperties":false,"required":["verdict","reason","file","command"],"properties":{"verdict":{"enum":["pass","defect"]},"reason":{"type":"string"},"file":{"type":"string"},"command":{"type":"string"}}}`
+const reviewSchema = `{"type":"object","additionalProperties":false,"required":["verdict","reason","file","command","notes"],"properties":{"verdict":{"enum":["pass","defect"]},"reason":{"type":"string"},"file":{"type":"string"},"command":{"type":"string"},"notes":{"type":"array","items":{"type":"string"}}}}`
 
 type verdict struct {
 	Verdict, Reason, File, Command string
-	test, output                   string // read by this program, not reported by the reviewer
+	Notes                          []string
+	test, output                   string    // read by this program, not reported by the reviewer
+	ran                            []toolRun // the reviewer's commands
 }
 
 func (v verdict) handoff() string {
@@ -53,11 +57,24 @@ Command: %s
 Output:
 %s
 
-Judge it against the user's request. If it shows something the request asks for, or that existing users rely on, add the test to the project in its usual place and style, fix the cause and run the affected tests. If it asks for more than that, leave the code as it is and tell the user in one sentence. This check runs once.`,
+Judge it against the user's request. If it shows something the request asks for, or that existing users rely on, add the test to the project in its usual place and style, fix the cause and run the affected tests. If it asks for more than that, leave the code as it is and tell the user in one sentence. When you stop, StackRudder runs this test again on your code.`,
 		v.Reason, v.File, "```\n"+v.test+"\n```", v.Command, limit(v.output, 3_000))
 }
 
 func (e session) review(turns []turn, change, model string) (verdict, float64, error) {
+	var conversation strings.Builder
+	for _, t := range turns {
+		fmt.Fprintf(&conversation, "<user>\n%s\n</user>\n", t.User)
+		if t.Agent != "" {
+			fmt.Fprintf(&conversation, "<engineer>\n%s\n</engineer>\n", t.Agent)
+		}
+	}
+	return e.reviewer(fmt.Sprintf(reviewPrompt, conversation.String(), change), model, nil)
+}
+
+// reviewer starts the session's client on input in a disposable copy of the project,
+// after setup, when given, prepared that copy.
+func (e session) reviewer(input, model string, setup func(project string) error) (verdict, float64, error) {
 	scratch, err := os.MkdirTemp("", "stackrudder-check-")
 	if err != nil {
 		return verdict{}, 0, err
@@ -72,11 +89,9 @@ func (e session) review(turns []turn, change, model string) (verdict, float64, e
 	if err := e.tree.CopyTo(ctx, project); err != nil {
 		return verdict{}, 0, err
 	}
-	var conversation strings.Builder
-	for _, t := range turns {
-		fmt.Fprintf(&conversation, "<user>\n%s\n</user>\n", t.User)
-		if t.Agent != "" {
-			fmt.Fprintf(&conversation, "<engineer>\n%s\n</engineer>\n", t.Agent)
+	if setup != nil {
+		if err := setup(project); err != nil {
+			return verdict{}, 0, err
 		}
 	}
 	client, reviewer, read := "claude", claudeReviewer, readReview
@@ -91,7 +106,7 @@ func (e session) review(turns []turn, change, model string) (verdict, float64, e
 		args = append(args, "--model", model)
 	}
 	cmd := exec.CommandContext(ctx, client, args...)
-	cmd.Dir, cmd.Stdin = project, strings.NewReader(fmt.Sprintf(reviewPrompt, conversation.String(), change))
+	cmd.Dir, cmd.Stdin = project, strings.NewReader(input)
 	cmd.Env = append(os.Environ(), "STACKRUDDER_CHECK=off") // the reviewer's own session is not reviewed
 	stream, runErr := cmd.Output()
 	// Kept with the session, so a rejected proof can be explained later.
@@ -204,6 +219,7 @@ func readReview(stream []byte, project, original string) (verdict, float64, erro
 	if v == nil {
 		return verdict{}, cost, errors.New("the reviewer gave no verdict")
 	}
+	v.ran = runs
 	return v.proven(runs, project, original), cost, nil
 }
 
@@ -254,6 +270,7 @@ func readCodexReview(stream []byte, project, original string) (verdict, float64,
 	if err := json.Unmarshal([]byte(answer), &v); err != nil || v.Verdict == "" {
 		return v, 0, errors.New("the reviewer gave no verdict")
 	}
+	v.ran = runs
 	return v.proven(runs, project, original), 0, nil
 }
 

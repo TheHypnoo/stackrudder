@@ -157,11 +157,12 @@ type session struct {
 
 // Record is one line of checks.jsonl, next to the session states.
 type Record struct {
-	Session string  `json:"session"`
-	Outcome string  `json:"outcome"` // pass, defect, unproven or error
-	Reason  string  `json:"reason,omitempty"`
-	CostUSD float64 `json:"cost_usd"`
-	Seconds float64 `json:"seconds"`
+	Session string   `json:"session"`
+	Outcome string   `json:"outcome"` // pass, defect, unproven or error; fixed or not fixed for a fix tried against the defect's test
+	Reason  string   `json:"reason,omitempty"`
+	Notes   []string `json:"notes,omitempty"`
+	CostUSD float64  `json:"cost_usd"`
+	Seconds float64  `json:"seconds"`
 }
 
 // codex reports whether the session's client is Codex.
@@ -319,14 +320,35 @@ func (e session) prompt() error {
 }
 
 func (e session) stop() (map[string]any, error) {
-	s, err := e.load()
-	if err != nil || s.Base == "" || len(s.Turns) == 0 {
-		return nil, err
-	}
 	for _, task := range e.Background {
 		if strings.Contains(strings.ToLower(task.Type), "agent") && task.Status == "running" {
 			return nil, nil // the work goes on and will stop again
 		}
+	}
+	fixed, err := e.tryFix()
+	if err != nil || fixed["decision"] == "block" {
+		return fixed, err
+	}
+	answer, err := e.settle()
+	if fixed == nil || err != nil {
+		return answer, err
+	}
+	if answer == nil {
+		return fixed, nil
+	}
+	if text, ok := answer["systemMessage"].(string); ok {
+		answer["systemMessage"] = fixed["systemMessage"].(string) + "\n" + text
+	} else {
+		answer["systemMessage"] = fixed["systemMessage"]
+	}
+	return answer, nil
+}
+
+// settle decides what happens when the agent stops: reminders, the check and the tracked work.
+func (e session) settle() (map[string]any, error) {
+	s, err := e.load()
+	if err != nil || s.Base == "" || len(s.Turns) == 0 {
+		return nil, err
 	}
 	s.Turns[len(s.Turns)-1].Agent = limit(e.Answer, maxText)
 	now, err := e.tree.Take()
@@ -656,27 +678,107 @@ func wanted(answer string, files []string) bool {
 func (e session) check(turns []turn, change string) (answer map[string]any, blocked bool, err error) {
 	change = fit(change, maxChange)
 	started := time.Now()
-	model := e.Model
-	if own := os.Getenv("STACKRUDDER_REVIEW_MODEL"); own != "" {
-		model = own
-	}
-	v, cost, err := e.review(turns, change, model)
-	record := Record{Session: e.Session, Outcome: v.Verdict, Reason: v.Reason, CostUSD: cost, Seconds: time.Since(started).Seconds()}
+	v, cost, err := e.review(turns, change, reviewModel(e.Model))
+	record := Record{Session: e.Session, Outcome: v.Verdict, Reason: v.Reason, Notes: v.Notes, CostUSD: cost, Seconds: time.Since(started).Seconds()}
 	if err != nil {
 		record.Outcome, record.Reason = "error", err.Error()
 	}
 	if err := appendRecord(filepath.Join(e.logs, "checks.jsonl"), record); err != nil {
 		return nil, false, err
 	}
+	notes := ""
+	for _, n := range v.Notes[:min(len(v.Notes), 3)] {
+		notes += "\n- " + limit(n, 300)
+	}
+	if notes != "" {
+		notes = "\nNotes on maintainability, which do not block the change:" + notes
+	}
 	switch record.Outcome {
 	case "pass":
-		return note(fmt.Sprintf("an independent check found no defect (%.0f s): %s", record.Seconds, limit(v.Reason, 600))), false, nil
+		return note(fmt.Sprintf("an independent check found no defect (%.0f s): %s", record.Seconds, limit(v.Reason, 600)) + notes), false, nil
 	case "defect":
-		return map[string]any{"decision": "block", "reason": v.handoff(), "systemMessage": "StackRudder: an independent check sent the change back with a failing test: " + v.Reason}, true, nil
+		body, err := json.Marshal(proof{File: v.File, Test: v.test, Command: v.Command})
+		if err == nil {
+			err = os.WriteFile(filepath.Join(e.dir, proofFile), body, 0o600)
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		return map[string]any{"decision": "block", "reason": v.handoff(), "systemMessage": "StackRudder: an independent check sent the change back with a failing test: " + v.Reason + notes}, true, nil
 	case "unproven":
-		return note("the independent check suspects a problem but could not prove it: " + v.Reason), false, nil
+		return note("the independent check suspects a problem but could not prove it: " + v.Reason + notes), false, nil
 	}
 	return note("the independent check did not finish: " + limit(record.Reason, 200)), false, nil
+}
+
+func reviewModel(session string) string {
+	if own := os.Getenv("STACKRUDDER_REVIEW_MODEL"); own != "" {
+		return own
+	}
+	return session
+}
+
+// proof is the test that showed a defect, kept until the agent's fix is tried against it.
+type proof struct{ File, Test, Command string }
+
+const proofFile = "proof.json"
+
+const fixPrompt = `An engineer fixed a defect that the test in %s showed. You are in a disposable copy of the project with the fixed code and that test.
+
+Run exactly this command once from the project root. Change no file and install nothing.
+%s
+
+Answer "pass" if it passed and "defect" if it failed, with that file, that command, one sentence with the result and no notes.`
+
+// tryFix runs the test that showed a defect again, once the agent stops after fixing it.
+// The reviewer runs it in its copy, because this program runs no command a model chose.
+func (e session) tryFix() (map[string]any, error) {
+	path := filepath.Join(e.dir, proofFile)
+	body, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Remove(path); err != nil {
+		return nil, err
+	}
+	var p proof
+	if err := json.Unmarshal(body, &p); err != nil {
+		return nil, err
+	}
+	started := time.Now()
+	v, cost, err := e.reviewer(fmt.Sprintf(fixPrompt, p.File, p.Command), reviewModel(e.Model), func(project string) error {
+		file := filepath.Join(project, p.File)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(file, []byte(p.Test), 0o644)
+	})
+	record := Record{Session: e.Session, Outcome: "fixed", Reason: "the test that showed the defect passes", CostUSD: cost, Seconds: time.Since(started).Seconds()}
+	output, failed := lastFailure(v.ran, p.Command)
+	switch {
+	case err != nil:
+		record.Outcome, record.Reason = "error", err.Error()
+	case failed:
+		record.Outcome, record.Reason = "not fixed", "the test that showed the defect still fails"
+	case !slices.ContainsFunc(v.ran, func(r toolRun) bool { return work.Ends(r.command, p.Command) }):
+		record.Outcome, record.Reason = "error", "the test was not run again"
+	}
+	if err := appendRecord(filepath.Join(e.logs, "checks.jsonl"), record); err != nil {
+		return nil, err
+	}
+	switch record.Outcome {
+	case "fixed":
+		return note("the test that showed the defect passes on the fixed code."), nil
+	case "not fixed":
+		return map[string]any{"decision": "block", "systemMessage": "StackRudder: the test that showed the defect still fails after the fix.",
+			"reason": fmt.Sprintf("The test that showed the defect, %s, still fails on your code.\n\nCommand: %s\nOutput:\n%s\n\n"+
+				"Fix the cause and run it, or, if you judged that it asks for more than the user's request, stop again and tell the user that in one sentence. This reminder comes once.",
+				p.File, p.Command, limit(output, 3_000))}, nil
+	}
+	return note("the test that showed the defect could not be run again: " + limit(record.Reason, 200)), nil
 }
 
 func note(text string) map[string]any {

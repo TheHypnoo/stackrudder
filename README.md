@@ -179,7 +179,11 @@ migrations, authentication or CI workflows. It costs about as much as a small
 change, so by default it waits for you: the agent asks, and when you agree it runs
 `stackrudder review` and the check runs as soon as it stops. A risky change you do not
 check yet is kept, so a later check covers it and everything since. Ask for a review
-at any time to check the current change. A check that fails or takes over six minutes
+at any time to check the current change. When the check sends a change back, the reviewer
+runs its failing test again on the fix once the agent stops, and the agent hears once
+more if it still fails. Besides its verdict the reviewer may give up to three notes on
+maintainability, such as unclear names or duplicated logic, which you see and which
+never send the change back. A check that fails or takes over six minutes
 never blocks you. The
 reviewer is the session's own client. In Codex it ignores your `config.toml`, so it
 needs the standard provider, and its cost is not reported.

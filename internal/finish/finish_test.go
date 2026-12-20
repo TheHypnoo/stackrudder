@@ -131,6 +131,11 @@ func TestCheckVerdicts(t *testing.T) {
 					t.Errorf("the reviewer did not get %q", want)
 				}
 			}
+			if c.decision == "block" { // the fake reviewer's test fails again
+				if again := p.hook("stop", nil); again["decision"] != "block" || !strings.Contains(again["reason"], "still fails") {
+					t.Errorf("the fix was not tried against the test: %v", again)
+				}
+			}
 			if again := p.hook("stop", nil); len(again) != 0 {
 				t.Errorf("a request is checked once, got %v", again)
 			}
@@ -467,6 +472,9 @@ func TestDefectKeepsTheWorkOpen(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 	p.write("b.go", "package a // fixed\n")
+	if got := p.hook("stop", nil); got["decision"] != "block" || !strings.Contains(got["reason"], "still fails") {
+		t.Fatalf("the fix was not tried against the test: %v", got)
+	}
 	if got := p.hook("stop", nil); got["decision"] != "block" || !strings.Contains(got["reason"], "final code") {
 		t.Fatalf("the fix needs its own proof, got %v", got)
 	}
@@ -955,5 +963,44 @@ func TestTrackedWorkWaitsForConsent(t *testing.T) {
 	}
 	if seen, _ := os.ReadFile(p.seen); !strings.Contains(string(seen), "+package a // B") || !strings.Contains(string(seen), "Add B") {
 		t.Errorf("the reviewer did not get the whole work:\n%s", seen)
+	}
+}
+
+// The fake reviewer proves a defect with the notes it was asked for, and passes when it is
+// asked to run the test again, provided that the test is in its copy.
+func TestFixIsTriedAgainstTheProof(t *testing.T) {
+	stream := func(isError, result, verdict string) string {
+		return `cat <<'END'
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"check it"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":` + isError + `,"content":"` + result + `"}]}}
+{"type":"result","total_cost_usd":0.01,"structured_output":{"verdict":"` + verdict + `","reason":"why","file":"x_stackrudder_proof_test.go","command":"check it","notes":["b.go: the name B says nothing"]}}
+END`
+	}
+	p := setup(t, `if grep -q 'fixed a defect' "$(dirname "$0")/seen"; then
+test "$(cat x_stackrudder_proof_test.go)" = "the test" || exit 1
+`+stream("false", "ok", "pass")+`
+else
+echo 'the test' > x_stackrudder_proof_test.go
+`+stream("true", "Exit code 1", "defect")+`
+fi`)
+	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	p.write("b.go", "package a // new\n")
+	got := p.hook("stop", map[string]any{"last_assistant_message": "Added B"})
+	if got["decision"] != "block" || !strings.Contains(got["systemMessage"], "the name B says nothing") || !strings.Contains(got["reason"], "runs this test again") {
+		t.Fatalf("got %v", got)
+	}
+	p.write("b.go", "package a // fixed\n")
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Fixed"}); got["decision"] != "" || !strings.Contains(got["systemMessage"], "passes on the fixed code") {
+		t.Fatalf("got %v", got)
+	}
+	if seen, _ := os.ReadFile(p.seen); !strings.Contains(string(seen), "check it") {
+		t.Errorf("the reviewer was not told the command: %s", seen)
+	}
+	if again := p.hook("stop", nil); len(again) != 0 {
+		t.Errorf("tried twice: %v", again)
+	}
+	records, _ := os.ReadFile(filepath.Join(p.state, "checks", "checks.jsonl"))
+	if !strings.Contains(string(records), `"outcome":"fixed"`) || !strings.Contains(string(records), `"notes":["b.go`) {
+		t.Errorf("records: %s", records)
 	}
 }
