@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -72,7 +73,40 @@ func (e session) review(turns []turn, change, model string) (verdict, float64, e
 			fmt.Fprintf(&conversation, "<engineer>\n%s\n</engineer>\n", t.Agent)
 		}
 	}
-	return e.reviewer(fmt.Sprintf(reviewPrompt, conversation.String(), change), model, nil)
+	return e.reviewer(fmt.Sprintf(reviewPrompt, conversation.String(), change)+focus(change), model, nil)
+}
+
+var (
+	changedFile = regexp.MustCompile(`(?m)^diff --git a/(\S+) b/`)
+	focusAreas  = []struct {
+		paths *regexp.Regexp
+		text  string
+	}{
+		{regexp.MustCompile(`(?i)(^|[/_.-])(auth\w*|login|session|security|permissions?|acl|policy|crypto)([/_.-]|$)|^\.github/workflows/`),
+			"It changes a control, such as access, permissions or a CI gate. Act as someone trying to get past it: other roles, missing or empty or malformed input, another path to the same action, and a failure that lets everything through."},
+		{regexp.MustCompile(`(?i)(^|[/_.-])(migrations?|schema)([/_.-]|$)|\.sql$`),
+			"It changes stored data or its format. Try the rows and files that already exist, an empty table, and running it twice."},
+		{regexp.MustCompile(`(?i)(^|[/_.-])(payments?|billing|invoices?|money|prices?|refunds?)([/_.-]|$)`),
+			"It handles money. Try rounding, zero and negative amounts, other currencies, and the same request sent twice."},
+	}
+)
+
+// focus points the reviewer at the risks of the paths the change touches.
+func focus(change string) string {
+	var files []string
+	for _, m := range changedFile.FindAllStringSubmatch(change, -1) {
+		files = append(files, m[1])
+	}
+	text := ""
+	for _, area := range focusAreas {
+		if slices.ContainsFunc(files, area.paths.MatchString) {
+			text += "\n" + area.text
+		}
+	}
+	if text == "" {
+		return ""
+	}
+	return "\nWhere to look hardest:" + text + "\n"
 }
 
 // reviewer starts the session's client on input in a disposable copy of the project,

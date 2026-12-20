@@ -1107,3 +1107,20 @@ func TestTheUsersPathsDecideTheRisk(t *testing.T) {
 		})
 	}
 }
+
+func TestReviewerLooksWhereTheChangeIsRisky(t *testing.T) {
+	p := setup(t, answer("pass", "false", "ok"))
+	p.hook("prompt", map[string]any{"prompt": "Let admins delete"})
+	p.write("internal/auth/delete.go", "package auth\n")
+	p.write("db/migrations/002.sql", "alter table x;\n")
+	p.hook("stop", map[string]any{"last_assistant_message": "Done"})
+	seen, _ := os.ReadFile(p.seen)
+	for _, want := range []string{"trying to get past it", "rows and files that already exist"} {
+		if !strings.Contains(string(seen), want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if strings.Contains(string(seen), "handles money") {
+		t.Error("a focus for paths that did not change")
+	}
+}
