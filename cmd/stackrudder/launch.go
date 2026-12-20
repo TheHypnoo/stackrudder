@@ -13,6 +13,7 @@ import (
 	"github.com/TheHypnoo/stackrudder/internal/finish"
 	"github.com/TheHypnoo/stackrudder/internal/launch"
 	"github.com/TheHypnoo/stackrudder/internal/settings"
+	"github.com/TheHypnoo/stackrudder/internal/snapshot"
 	"github.com/TheHypnoo/stackrudder/internal/work"
 )
 
@@ -57,7 +58,11 @@ func start(client string, args []string) error {
 	if err := finish.Prune(records); err != nil {
 		return err
 	}
-	if err := settings.Apply(records); err != nil {
+	root := ""
+	if here, err := os.Getwd(); err == nil {
+		root, _ = snapshot.Root(here) // outside a Git checkout only the general values apply
+	}
+	if err := settings.Apply(records, root); err != nil {
 		return err
 	}
 	env := os.Environ()

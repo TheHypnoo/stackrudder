@@ -72,3 +72,24 @@ func TestReviewNeedsASession(t *testing.T) {
 		t.Error("the consent was not recorded")
 	}
 }
+
+func TestSetForOneCheckout(t *testing.T) {
+	dir := t.TempDir()
+	if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	t.Chdir(dir)
+	t.Setenv("STACKRUDDER_HOME", t.TempDir())
+	t.Setenv("STACKRUDDER_CHECK", "")
+	os.Unsetenv("STACKRUDDER_CHECK")
+	var out, stderr bytes.Buffer
+	if code := run([]string{"set", "--project", "STACKRUDDER_CHECK", "auto"}, nil, &out, &stderr); code != 0 {
+		t.Fatal(stderr.String())
+	}
+	if !strings.Contains(out.String(), "auto") || !strings.Contains(out.String(), "this checkout") {
+		t.Errorf("%s", out.String())
+	}
+	if code := run([]string{"set", "--project", "STACKRUDDER_CHECK"}, nil, &out, &stderr); code != 1 {
+		t.Error("a name without a value was accepted")
+	}
+}

@@ -17,7 +17,7 @@ func TestSavedSettingsApplyOnlyWhenTheVariableIsUnset(t *testing.T) {
 	t.Setenv("STACKRUDDER_CHECK", "off")
 	os.Unsetenv("STACKRUDDER_MCP")
 	t.Cleanup(func() { os.Unsetenv("STACKRUDDER_MCP") })
-	if err := Apply(home); err != nil {
+	if err := Apply(home, ""); err != nil {
 		t.Fatal(err)
 	}
 	if v := os.Getenv("STACKRUDDER_MCP"); v != "engram,codegraph" {
@@ -38,5 +38,40 @@ func TestNoFileMeansNoSettings(t *testing.T) {
 func TestOnlyKnownSettingsAreSaved(t *testing.T) {
 	if err := Save(t.TempDir(), map[string]string{"PATH": "/x"}); err == nil {
 		t.Fatal("an unknown name was saved")
+	}
+}
+
+func TestProjectValuesComeBetweenTheEnvironmentAndTheGeneralOnes(t *testing.T) {
+	home := t.TempDir()
+	if err := Save(home, map[string]string{"STACKRUDDER_CHECK": "always", "STACKRUDDER_MCP": "all"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveProject(home, "/src/shop", "STACKRUDDER_CHECK", "auto"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveProject(home, "/src/shop", "STACKRUDDER_REVIEW_MODEL", "haiku"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveProject(home, "/src/shop", "NOPE", "x"); err == nil {
+		t.Error("an unknown name was saved")
+	}
+	t.Setenv("STACKRUDDER_CHECK", "")
+	os.Unsetenv("STACKRUDDER_CHECK")
+	t.Setenv("STACKRUDDER_MCP", "")
+	os.Unsetenv("STACKRUDDER_MCP")
+	t.Setenv("STACKRUDDER_REVIEW_MODEL", "opus") // set by the user
+	if err := Apply(home, "/src/shop"); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"STACKRUDDER_CHECK": "auto", "STACKRUDDER_MCP": "all", "STACKRUDDER_REVIEW_MODEL": "opus"} {
+		if got := os.Getenv(name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+	if err := SaveProject(home, "/src/shop", "STACKRUDDER_CHECK", ""); err != nil {
+		t.Fatal(err)
+	}
+	if own, err := Project(home, "/src/shop"); err != nil || own["STACKRUDDER_CHECK"] != "" || own["STACKRUDDER_REVIEW_MODEL"] != "haiku" {
+		t.Errorf("after removing one value: %v %v", own, err)
 	}
 }

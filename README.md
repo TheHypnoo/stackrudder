@@ -208,11 +208,18 @@ checked for the other's. Use a worktree for each.
 | `STACKRUDDER_WORKER_MODEL` | Model of the worker: by default `sonnet` in Claude and the newest Sol in Codex; `off` stops delegation |
 | `STACKRUDDER_ADVISOR` | Model of Claude's advisor: by default `opus` for a Sonnet or Haiku session and none for Opus or Fable; `off` for none |
 | `STACKRUDDER_MCP` | MCP servers that Claude always loads, separated by commas; `all` loads every one |
+| `STACKRUDDER_RISK_PATHS` | More paths whose change is risky, such as `src/billing/**,*.proto` |
+| `STACKRUDDER_IGNORE_PATHS` | Paths whose change never counts for the check, such as `docs/**,*.snap` |
 | `STACKRUDDER_HOME` | Directory for the records instead of `~/.stackrudder` |
 
 All but `STACKRUDDER_HOME` can also live in `~/.stackrudder/settings.json`, which the
 Setup tab of `stackrudder` edits. A session uses the file for each variable that is not
 set, so programs started outside a shell, such as Orca from the Dock, get them too.
+`stackrudder set --project NAME VALUE` keeps a value for the current checkout only, in
+`~/.stackrudder/projects.json`, and comes before the general one; `stackrudder set` shows
+each value and where it comes from. Project values are never read from the repository,
+so a cloned project cannot turn the check off. A file whose only change is trailing
+spaces, line endings or blank lines does not count; a change of indentation does.
 
 ### Prepare the nine-run pilot offline
 

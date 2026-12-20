@@ -130,7 +130,9 @@ func (r Repository) Diff(base, now string) (change string, files []string, err e
 	if now == base {
 		return "", nil, nil
 	}
-	list, err := r.git("diff", "--name-only", "-z", base, now)
+	// A file whose only change is trailing spaces, line endings or blank lines is left out;
+	// indentation counts, because in some languages it is code.
+	list, err := r.git("diff", "--ignore-space-at-eol", "--ignore-blank-lines", "--name-only", "-z", base, now)
 	if err != nil {
 		return "", nil, err
 	}

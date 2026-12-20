@@ -1082,3 +1082,28 @@ func TestCodexReviewerArgs(t *testing.T) {
 		}
 	}
 }
+
+func TestTheUsersPathsDecideTheRisk(t *testing.T) {
+	for name, c := range map[string]struct {
+		file, body, answer string
+		held               bool
+	}{
+		"own risky path":        {"src/billing/a.go", "package billing\n", "Done. Shall I check it?", true},
+		"ignored even if risky": {"docs/x.go", "package docs\n", "Done.\n\nRisk: high (data)\n\nShall I check it?", false},
+		"only trailing spaces":  {"a.go", "package a   \n\n", "Done.\n\nRisk: high (data)\n\nShall I check it?", false},
+		"indentation counts":    {"a.go", "  package a\n", "Done.\n\nRisk: high (data)\n\nShall I check it?", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := setup(t, answer("pass", "false", "ok"))
+			t.Setenv("STACKRUDDER_CHECK", "")
+			t.Setenv("STACKRUDDER_RISK_PATHS", "*.proto, src/billing/**")
+			t.Setenv("STACKRUDDER_IGNORE_PATHS", "docs/**")
+			p.hook("prompt", map[string]any{"prompt": "Change it"})
+			p.write(c.file, c.body)
+			got := p.hook("stop", map[string]any{"last_assistant_message": c.answer})
+			if held := strings.Contains(got["systemMessage"], "did not run"); held != c.held {
+				t.Errorf("got %v", got)
+			}
+		})
+	}
+}

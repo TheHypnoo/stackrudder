@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -432,6 +433,7 @@ func (e session) settle() (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	files = counted(files)
 	risky := slices.ContainsFunc(files, isCode) && wanted(e.Answer, files)
 	review := risky && !asking()
 	// Without a review, the change itself shows whether a test came with new logic.
@@ -662,7 +664,7 @@ func (e session) finishWork(s state, w *work.Work, approved bool) (map[string]an
 		if err != nil {
 			return nil, err
 		}
-		if slices.ContainsFunc(files, isCode) {
+		if slices.ContainsFunc(counted(files), isCode) {
 			turns := make([]turn, len(w.Messages))
 			for i, m := range w.Messages {
 				turns[i].User = limit(m, maxText)
@@ -711,7 +713,31 @@ var (
 
 // wanted limits the final check to risky changes, because it costs about as much as the change.
 func wanted(answer string, files []string) bool {
-	return os.Getenv("STACKRUDDER_CHECK") == "always" || riskLine.MatchString(answer) || slices.ContainsFunc(files, riskPath.MatchString)
+	own := func(file string) bool { return matches("STACKRUDDER_RISK_PATHS", file) }
+	return os.Getenv("STACKRUDDER_CHECK") == "always" || riskLine.MatchString(answer) || slices.ContainsFunc(files, riskPath.MatchString) || slices.ContainsFunc(files, own)
+}
+
+// counted leaves out the files the user said never count for the check.
+func counted(files []string) []string {
+	return slices.DeleteFunc(slices.Clone(files), func(file string) bool { return matches("STACKRUDDER_IGNORE_PATHS", file) })
+}
+
+// matches reports whether file fits one of the comma-separated patterns in the variable:
+// "dir/**" for everything under dir, otherwise a pattern for the whole path or for its name.
+func matches(variable, file string) bool {
+	for _, pattern := range strings.Split(os.Getenv(variable), ",") {
+		pattern = strings.TrimSpace(pattern)
+		if dir, ok := strings.CutSuffix(pattern, "/**"); ok && strings.HasPrefix(file, dir+"/") {
+			return true
+		}
+		if whole, _ := path.Match(pattern, file); whole && pattern != "" {
+			return true
+		}
+		if name, _ := path.Match(pattern, path.Base(file)); name && pattern != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // check runs the reviewer and turns its verdict into the hook's answer.
