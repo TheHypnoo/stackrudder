@@ -1057,3 +1057,28 @@ func TestPassWithoutLooking(t *testing.T) {
 		t.Errorf("records: %s", records)
 	}
 }
+
+func TestCodexReviewerArgs(t *testing.T) {
+	args := filepath.Join(t.TempDir(), "args")
+	p := setup(t, `echo "$@" > '`+args+"'\n"+codexAnswer("pass", "0"))
+	t.Setenv("STACKRUDDER_CLIENT", "codex")
+	t.Setenv("STACKRUDDER_REVIEW_MODEL", "")
+	codexHome := t.TempDir()
+	t.Setenv("CODEX_HOME", codexHome)
+	if err := os.WriteFile(filepath.Join(codexHome, "config.toml"), []byte("model = \"x\"\ncli_auth_credentials_store = \"keyring\"\n\n[profiles.a]\ncli_auth_credentials_store = \"file\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p.hook("start", map[string]any{"model": "sol-2"}) // Codex names the model only here
+	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	p.write("b.go", "package a // new\n")
+	p.hook("stop", map[string]any{"last_assistant_message": "Added B"})
+	got, err := os.ReadFile(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`cli_auth_credentials_store="keyring"`, "--model sol-2"} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("missing %s in %s", want, got)
+		}
+	}
+}

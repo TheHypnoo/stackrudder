@@ -92,3 +92,37 @@ func TestRepositoriesInsideTheProjectAreNotPartOfIt(t *testing.T) {
 		t.Errorf("a copy out of time went on: %v", err)
 	}
 }
+
+func TestDependenciesAreLinkedWhereCopiesCost(t *testing.T) {
+	cheap := cheapClone
+	cheapClone = false
+	t.Cleanup(func() { cheapClone = cheap })
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	put(t, filepath.Join(root, ".gitignore"), "node_modules/\nbuild/\n")
+	put(t, filepath.Join(root, "a.go"), "package a\n")
+	put(t, filepath.Join(root, "node_modules", "x", "index.js"), "x\n")
+	put(t, filepath.Join(root, "web", "node_modules", "y.js"), "y\n")
+	put(t, filepath.Join(root, "build", "out"), "o\n")
+	put(t, filepath.Join(root, "vendor", "kept.go"), "package vendor\n") // not ignored, so part of the project
+	r, err := Open(root, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	copy := filepath.Join(t.TempDir(), "copy")
+	if err := r.CopyTo(context.Background(), copy); err != nil {
+		t.Fatal(err)
+	}
+	for path, linked := range map[string]bool{"node_modules": true, "web/node_modules": true, "build": false, "vendor": false, "a.go": false} {
+		info, err := os.Lstat(filepath.Join(copy, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (info.Mode()&os.ModeSymlink != 0) != linked {
+			t.Errorf("%s: linked = %v", path, !linked)
+		}
+	}
+	if body, err := os.ReadFile(filepath.Join(copy, "web", "node_modules", "y.js")); err != nil || string(body) != "y\n" {
+		t.Errorf("a linked dependency cannot be read: %q %v", body, err)
+	}
+}

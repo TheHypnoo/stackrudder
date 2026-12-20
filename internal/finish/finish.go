@@ -220,6 +220,11 @@ func Hook(event, home string, in io.Reader, out io.Writer) error {
 	var answer map[string]any
 	switch event {
 	case "start":
+		if e.Model != "" {
+			if err := os.WriteFile(filepath.Join(e.dir, "model"), []byte(e.Model), 0o600); err != nil {
+				return err
+			}
+		}
 		answer, err = e.start(lead)
 	case "prompt":
 		err = e.prompt()
@@ -713,7 +718,7 @@ func wanted(answer string, files []string) bool {
 func (e session) check(turns []turn, change string) (answer map[string]any, blocked bool, err error) {
 	change = fit(change, maxChange)
 	started := time.Now()
-	v, cost, err := e.review(turns, change, reviewModel(e.Model))
+	v, cost, err := e.review(turns, change, e.reviewModel())
 	record := Record{Session: e.Session, Outcome: v.Verdict, Reason: v.Reason, Notes: v.Notes, CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds()}
 	if err != nil {
 		record.Outcome, record.Reason = "error", err.Error()
@@ -757,11 +762,17 @@ func (e session) receipt(r *Record) error {
 	return appendRecord(filepath.Join(e.logs, "checks.jsonl"), *r)
 }
 
-func reviewModel(session string) string {
+// reviewModel is the user's choice, or else the session's model. Codex names that model
+// only when the session starts, so it is kept from then.
+func (e session) reviewModel() string {
 	if own := os.Getenv("STACKRUDDER_REVIEW_MODEL"); own != "" {
 		return own
 	}
-	return session
+	if e.Model != "" {
+		return e.Model
+	}
+	kept, _ := os.ReadFile(filepath.Join(e.dir, "model"))
+	return strings.TrimSpace(string(kept))
 }
 
 // proof is the test that showed a defect, kept until the agent's fix is tried against it.
@@ -795,7 +806,7 @@ func (e session) tryFix() (map[string]any, error) {
 		return nil, err
 	}
 	started := time.Now()
-	v, cost, err := e.reviewer(fmt.Sprintf(fixPrompt, p.File, p.Command), reviewModel(e.Model), func(project string) error {
+	v, cost, err := e.reviewer(fmt.Sprintf(fixPrompt, p.File, p.Command), e.reviewModel(), func(project string) error {
 		file := filepath.Join(project, p.File)
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 			return err

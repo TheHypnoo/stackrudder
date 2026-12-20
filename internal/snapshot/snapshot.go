@@ -185,13 +185,31 @@ func (r Repository) CopyTo(ctx context.Context, dir string) error {
 	for _, path := range nested {
 		leave = append(leave, filepath.Join(r.Root, path))
 	}
-	if err := copyTree(ctx, r.Root, dir, leave); err != nil {
+	var link []string
+	if !cheapClone {
+		ignored, err := r.git("ls-files", "-z", "-o", "-i", "--exclude-standard", "--directory")
+		if err != nil {
+			return err
+		}
+		for _, path := range names(ignored) {
+			if path = strings.TrimSuffix(path, "/"); slices.Contains(dependencies, filepath.Base(path)) {
+				link = append(link, filepath.Join(r.Root, path))
+			}
+		}
+	}
+	if err := copyTree(ctx, r.Root, dir, leave, link); err != nil {
 		return fmt.Errorf("copy the project: %w", err)
 	}
 	return nil
 }
 
-func copyTree(ctx context.Context, from, to string, leave []string) error {
+// cheapClone is true where the copy shares the files' blocks; elsewhere installed
+// dependencies are linked instead, and the reviewer can read them but not change them.
+var cheapClone = runtime.GOOS == "darwin"
+
+var dependencies = []string{"node_modules", ".venv", "venv", "vendor"}
+
+func copyTree(ctx context.Context, from, to string, leave, link []string) error {
 	entries, err := os.ReadDir(from)
 	if err != nil {
 		return err
@@ -207,8 +225,12 @@ func copyTree(ctx context.Context, from, to string, leave []string) error {
 		path, target := filepath.Join(from, entry.Name()), filepath.Join(to, entry.Name())
 		switch {
 		case slices.Contains(leave, path):
-		case slices.ContainsFunc(leave, func(l string) bool { return strings.HasPrefix(l, path+"/") }):
-			if err := copyTree(ctx, path, target, leave); err != nil {
+		case slices.Contains(link, path):
+			if err := os.Symlink(path, target); err != nil {
+				return err
+			}
+		case slices.ContainsFunc(slices.Concat(leave, link), func(l string) bool { return strings.HasPrefix(l, path+"/") }):
+			if err := copyTree(ctx, path, target, leave, link); err != nil {
 				return err
 			}
 		case clone(path, target) != nil:

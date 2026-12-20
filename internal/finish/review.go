@@ -168,7 +168,36 @@ func codexReviewer(scratch string) ([]string, error) {
 	if dir := goCache(); dir != "" {
 		args = append(args, "--add-dir", dir)
 	}
+	// Without the user's configuration a login kept in the system keyring is not found.
+	if store := authStore(); store != "" {
+		args = append(args, "-c", "cli_auth_credentials_store="+strconv.Quote(store))
+	}
 	return args, os.WriteFile(file, []byte(reviewSchema), 0o600)
+}
+
+var authStoreLine = regexp.MustCompile(`(?m)^\s*cli_auth_credentials_store\s*=\s*"([a-z]+)"`)
+
+// authStore reads where the user's Codex keeps its login, from the top of its config.toml.
+func authStore() string {
+	home := os.Getenv("CODEX_HOME")
+	if home == "" {
+		user, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		home = filepath.Join(user, ".codex")
+	}
+	config, err := os.ReadFile(filepath.Join(home, "config.toml"))
+	if err != nil {
+		return ""
+	}
+	if table := bytes.Index(config, []byte("\n[")); table >= 0 { // keys after a table header belong to it
+		config = config[:table]
+	}
+	if m := authStoreLine.FindSubmatch(config); m != nil {
+		return string(m[1])
+	}
+	return ""
 }
 
 type toolRun struct {
