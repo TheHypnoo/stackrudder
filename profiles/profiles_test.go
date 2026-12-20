@@ -21,6 +21,18 @@ func TestCoreFitsBudget(t *testing.T) {
 	}
 }
 
+// sessionLimit bounds everything a Claude session loads every turn, and a worker its own prompt.
+const sessionLimit, workerLimit = 8000, 1500
+
+func TestSessionTextFitsBudget(t *testing.T) {
+	if n := len(Core + Work + Lead + Servers); n > sessionLimit {
+		t.Errorf("a session loads %d bytes every turn, want at most %d", n, sessionLimit)
+	}
+	if n := len(Worker); n > workerLimit {
+		t.Errorf("the worker loads %d bytes, want at most %d", n, workerLimit)
+	}
+}
+
 func TestSettingsKeepGuardsWithoutHooks(t *testing.T) {
 	body, err := os.ReadFile("core/settings.json")
 	if err != nil {
