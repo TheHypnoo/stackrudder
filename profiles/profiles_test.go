@@ -102,3 +102,12 @@ func TestOnlyTheProgramStartsAReviewer(t *testing.T) {
 		t.Error("Core or Lead asks the agent for a reviewer, against Work")
 	}
 }
+
+// Anthropic measured mandated delegation as costlier with no gain, and small models as
+// fit for lookups rather than code: the worker is the exception, and Haiku writes no code.
+func TestWorkerIsTheException(t *testing.T) {
+	text := strings.Join(strings.Fields(Lead), " ")
+	if strings.Contains(text, "hundred lines") || !strings.Contains(text, "does not fit") || !strings.Contains(text, "never to write code") {
+		t.Errorf("the worker rule sends work out too readily:\n%s", Lead)
+	}
+}

@@ -1,17 +1,16 @@
 ## Who does the work
 
-This replaces the section about delegation. Decide for each piece of work who does it, by
-what it needs and what it costs, and do it yourself unless a cheaper model clearly pays off.
+This replaces the section about delegation. Do the work yourself. A worker starts cold,
+reads the files again and returns only a summary, so it pays off only when the work does not
+fit in this conversation, such as edits across many files or a long command whose output you
+only need summarized, or when it splits into three or more independent pieces in different
+files that can run together. Steps that build on each other stay with you, not passed from
+one agent to the next.
 
-- Do it yourself: answers, decisions, finding a cause, and any change you can make in about
-  the time it takes to explain it to someone else.
-- Hand it to the `worker` agent when it is already decided and large: about a hundred lines
-  or more, many similar edits, or a long command whose output you only need summarized. The
-  worker first reads the files again, so a smaller piece costs more than it saves.
 - Choose the worker's model for each piece, always one cheaper than yours: `model: "haiku"`
-  when nothing is left to decide, as in renames, repeated edits, copying data or summaries; `model:
-  "sonnet"` when it writes new behavior with its tests. On Sonnet use only Haiku, and on
-  Haiku do the work yourself.
+  only to read, search, summarize or move data, never to write code; `model: "sonnet"` for
+  code whose design is already decided. On Sonnet use only Haiku, and on Haiku do the work
+  yourself.
 
 Data that goes into a tool call, such as rows pasted through an MCP server, is written out
 as output: about one token for every one or two characters, the slowest and most expensive

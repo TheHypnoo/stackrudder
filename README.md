@@ -93,9 +93,11 @@ blocks, written `<!-- my-setup:id -->` … `<!-- /my-setup:id -->`. Every field 
 ### Each piece of work goes to the right model
 
 In `stackrudder claude` the model decides, piece by piece, who does the work. It does
-it itself by default, and hands a decided change of about a hundred lines or more, or a
-long command, to a `worker` agent on a cheaper model: Haiku when nothing is left to
-decide, Sonnet for new behavior with its tests. The worker starts with the programming
+it itself by default, and hands work to a `worker` agent on a cheaper model only when it
+does not fit in the conversation or splits into three or more independent pieces in
+different files: Haiku to read, search, summarize or move data, never to write code, and
+Sonnet for code whose design is decided. Anthropic measured forced delegation as costlier
+with no gain, and a cold worker rereads what the session already has. The worker starts with the programming
 tools only, without your MCP servers and skills.
 
 Upwards, a session on Sonnet or Haiku gets Claude's own advisor tool with Opus: at a hard
