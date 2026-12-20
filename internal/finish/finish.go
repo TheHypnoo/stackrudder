@@ -337,6 +337,7 @@ func (e session) stop() (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	approved := e.approved()
 	if w != nil && w.Owner == e.Session && (w.Touched.After(s.At) || now != s.Seen) {
 		missing, err := e.work.Remaining(w)
 		if err != nil {
@@ -344,7 +345,10 @@ func (e session) stop() (map[string]any, error) {
 		}
 		if len(missing) == 0 {
 			s.Done = true
-			return e.finishWork(s, w)
+			return e.finishWork(s, w, approved)
+		}
+		if approved {
+			return e.checkHeld(s, now)
 		}
 		if !s.Nudged && !asks(e.Answer) {
 			s.Nudged = true
@@ -357,6 +361,9 @@ func (e session) stop() (map[string]any, error) {
 		}
 		return note(fmt.Sprintf("tracked work, %d of %d tasks closed. Next: %s", len(w.Tasks)-open(w), len(w.Tasks), missing[0])), nil
 	}
+	if approved {
+		return e.checkHeld(s, now)
+	}
 	if s.Done {
 		return nil, e.save(s)
 	}
@@ -364,7 +371,8 @@ func (e session) stop() (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	review := slices.ContainsFunc(files, isCode) && wanted(e.Answer, files)
+	risky := slices.ContainsFunc(files, isCode) && wanted(e.Answer, files)
+	review := risky && !asking()
 	// Without a review, the change itself shows whether a test came with new logic.
 	if !review && !s.Nudged && !asks(e.Answer) && untested(files) {
 		s.Nudged = true
@@ -372,10 +380,110 @@ func (e session) stop() (map[string]any, error) {
 			"without it and run it; if no test can show it, say why in one sentence. Then stop again with your answer to the user."}, e.save(s)
 	}
 	s.Done = true // one check for each request, whatever it finds
-	if err := e.save(s); err != nil || !review {
+	if err := e.save(s); err != nil || !risky {
 		return nil, err
 	}
+	if !review {
+		return e.hold(s.Base, "", s.Turns)
+	}
 	answer, _, err := e.check(s.Turns, change)
+	return answer, err
+}
+
+// asking reports whether a risky change waits for the user's consent before its check,
+// which is the default: the check costs about as much as the change.
+func asking() bool {
+	mode := os.Getenv("STACKRUDDER_CHECK")
+	return mode != "auto" && mode != "always"
+}
+
+// held is a risky change that waits for the user's consent to its check.
+type held struct {
+	Base   string // the session's tree before the change, or empty when Change holds it
+	Change string // the whole change of tracked work, kept in another tree store
+	Turns  []turn
+}
+
+const (
+	heldFile     = "held.json"
+	approvalFile = "review" // written by stackrudder review when the user wants the check
+)
+
+// Approve asks for the independent check of the session's held change, or of the
+// current request's change, when the session's agent stops next.
+func Approve(home, session string) error {
+	dir, err := work.SessionDir(home, session)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(dir, "state.json")); err != nil {
+		return errors.New("this session has no record in a Git project, so there is no change to check")
+	}
+	return os.WriteFile(filepath.Join(dir, approvalFile), nil, 0o600)
+}
+
+func (e session) approved() bool {
+	_, err := os.Stat(filepath.Join(e.dir, approvalFile))
+	return err == nil
+}
+
+// hold keeps a risky change for a later check. The earliest held change keeps its start,
+// so one check covers every request since.
+func (e session) hold(base, change string, turns []turn) (map[string]any, error) {
+	var h held
+	if body, err := os.ReadFile(filepath.Join(e.dir, heldFile)); err == nil {
+		if err := json.Unmarshal(body, &h); err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	if change != "" {
+		h.Base, h.Change = "", change
+	} else if h.Base == "" && h.Change == "" {
+		h.Base = base
+	} // shortcut: a request after held tracked work reaches the reviewer only through its copy of the code; keep both changes if that matters.
+	h.Turns = turns
+	body, err := json.Marshal(h)
+	if err != nil {
+		return nil, err
+	}
+	return note("the independent check did not run. To check this change, ask the agent for it: it takes about two or three minutes."),
+		os.WriteFile(filepath.Join(e.dir, heldFile), body, 0o600)
+}
+
+// checkHeld runs the check the user asked for, on the held change or else on the request's.
+func (e session) checkHeld(s state, now string) (map[string]any, error) {
+	h := held{Base: s.Base, Turns: s.Turns}
+	if body, err := os.ReadFile(filepath.Join(e.dir, heldFile)); err == nil {
+		if err := json.Unmarshal(body, &h); err != nil {
+			return nil, err
+		}
+		h.Turns = append(h.Turns, s.Turns[len(s.Turns)-1]) // the user's consent and the agent's answer
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	for _, name := range []string{heldFile, approvalFile} {
+		if err := os.Remove(filepath.Join(e.dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+	}
+	s.Done = true
+	if err := e.save(s); err != nil {
+		return nil, err
+	}
+	change := h.Change
+	if change == "" {
+		var files []string
+		var err error
+		if change, files, err = e.tree.Diff(h.Base, now); err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(files, isCode) {
+			return note("no code changed, so there was nothing to check."), nil
+		}
+	}
+	answer, _, err := e.check(h.Turns, change)
 	return answer, err
 }
 
@@ -471,9 +579,14 @@ func contextSize(transcript string) int {
 }
 
 // finishWork checks the whole change once and then ends the tracked work.
-func (e session) finishWork(s state, w *work.Work) (map[string]any, error) {
+func (e session) finishWork(s state, w *work.Work, approved bool) (map[string]any, error) {
 	if err := e.save(s); err != nil {
 		return nil, err
+	}
+	if approved { // the check below covers it
+		if err := os.Remove(filepath.Join(e.dir, approvalFile)); err != nil {
+			return nil, err
+		}
 	}
 	closed := fmt.Sprintf("tracked work finished: %d tasks closed and the whole check passed on the final code", len(w.Tasks))
 	if !w.Reviewed {
@@ -495,6 +608,14 @@ func (e session) finishWork(s state, w *work.Work) (map[string]any, error) {
 			}
 			if len(turns) > 0 {
 				turns[len(turns)-1].Agent = limit(e.Answer, maxText)
+			}
+			if asking() && !approved {
+				answer, err := e.hold("", fit(change, maxChange), turns)
+				if err != nil {
+					return nil, err
+				}
+				closed += "; " + strings.TrimPrefix(answer["systemMessage"].(string), "StackRudder: ")
+				return note(closed), e.work.Archive(closed)
 			}
 			answer, blocked, err := e.check(turns, change)
 			if err != nil || blocked {

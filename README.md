@@ -173,10 +173,14 @@ kept in `~/.stackrudder/checks` and removed after a week without use.
 
 **Final check.** A fresh reviewer gets your request and the change in a
 disposable copy of the project. It can send the change back once, and only with
-a test that was seen failing. It runs when tracked work is complete, when the
+a test that was seen failing. It is offered when tracked work is complete, when the
 agent declares `Risk: high`, and when sensitive paths change, such as
 migrations, authentication or CI workflows. It costs about as much as a small
-change, and a check that fails or takes over six minutes never blocks you. The
+change, so by default it waits for you: the agent asks, and when you agree it runs
+`stackrudder review` and the check runs as soon as it stops. A risky change you do not
+check yet is kept, so a later check covers it and everything since. Ask for a review
+at any time to check the current change. A check that fails or takes over six minutes
+never blocks you. The
 reviewer is the session's own client. In Codex it ignores your `config.toml`, so it
 needs the standard provider, and its cost is not reported.
 
@@ -192,6 +196,7 @@ checked for the other's. Use a worktree for each.
 
 | Variable | Effect |
 | --- | --- |
+| `STACKRUDDER_CHECK=auto` | Check risky changes without asking |
 | `STACKRUDDER_CHECK=always` | Check every code change |
 | `STACKRUDDER_CHECK=off` | No final check, reminders or restored work |
 | `STACKRUDDER_REVIEW_MODEL` | Model for the reviewer; by default, the session's |

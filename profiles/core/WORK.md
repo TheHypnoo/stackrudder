@@ -10,5 +10,6 @@ tasks first. A task is finished when `stackrudder work done` accepts it, so do n
 work complete while it says something is missing. When the user asked for only
 some of the tasks, stop after those and end by asking whether to go on.
 
-`Risk: high` starts an independent check of the change. Use it as well when the user
-asks for a review, with that as the reason, and do not start a reviewer yourself.
+After a change with `Risk: high`, end by asking the user whether StackRudder should run
+its independent check, which takes about two or three minutes. When they agree, or ask
+for a review, run `stackrudder review` and stop; do not start a reviewer yourself.

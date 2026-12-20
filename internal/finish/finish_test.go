@@ -345,7 +345,7 @@ func TestOnlyRiskyChangesAreChecked(t *testing.T) {
 
 func TestTrackedWorkFromStartToEnd(t *testing.T) {
 	p := setup(t, answer("pass", "false", "ok"))
-	t.Setenv("STACKRUDDER_CHECK", "")
+	t.Setenv("STACKRUDDER_CHECK", "auto")
 	p.hook("prompt", map[string]any{"prompt": "Add B and C, and keep \"exactly this\""})
 	plan := work.Plan{Goal: "B and C", Check: "go test ./..."}
 	if err := json.Unmarshal([]byte(`{"goal":"B and C","check":"go test ./...","tasks":[{"title":"B","check":"go test -run B"},{"title":"C"}]}`), &plan); err != nil {
@@ -531,7 +531,7 @@ func TestChangesBetweenRequestsAreNotTheAgents(t *testing.T) {
 
 func TestInterruptedRequestIsStillChecked(t *testing.T) {
 	p := setup(t, answer("pass", "false", "ok"))
-	t.Setenv("STACKRUDDER_CHECK", "")
+	t.Setenv("STACKRUDDER_CHECK", "auto")
 	p.hook("prompt", map[string]any{"prompt": "Add the table"})
 	s := p.begin(work.Plan{Goal: "B", Check: "go test ./...", Tasks: []work.Task{{Title: "B"}}})
 	p.write("db/migrations/001.sql", "create table x;\n")
@@ -654,7 +654,7 @@ func TestShellScript(t *testing.T) {
 func TestCodexRunsTheChecksItself(t *testing.T) {
 	p := setup(t, codexAnswer("pass", "0"))
 	t.Setenv("STACKRUDDER_CLIENT", "codex")
-	t.Setenv("STACKRUDDER_CHECK", "")
+	t.Setenv("STACKRUDDER_CHECK", "auto")
 	p.hook("prompt", map[string]any{"prompt": "Add B"})
 	s := p.begin(work.Plan{Goal: "B", Check: "echo suite >> ../ran && grep -q good b.go", Tasks: []work.Task{{Title: "B", Check: "echo task >> ../ran && grep good b.go"}}})
 	t.Cleanup(func() { _ = os.Remove(filepath.Join(p.dir, "..", "ran")) })
@@ -807,20 +807,21 @@ func TestLongConversationsSuggestAFreshStart(t *testing.T) {
 
 func TestCodeWithoutATestIsQuestioned(t *testing.T) {
 	for name, c := range map[string]struct {
-		files  []string
-		answer string
-		want   bool
+		files        []string
+		answer, mode string
+		want         bool
 	}{
-		"code only":        {[]string{"b.go"}, "Done.\n\nRisk: none", true},
-		"with a test":      {[]string{"b.go", "b_test.go"}, "Done.", false},
-		"test in a folder": {[]string{"src/b.ts", "tests/b.ts"}, "Done.", false},
-		"configuration":    {[]string{"package.json"}, "Done.", false},
-		"asks the user":    {[]string{"b.py"}, "Shall I add a test?", false},
-		"reviewed instead": {[]string{"b.go"}, "Done.\n\nRisk: high (data)", false},
+		"code only":        {[]string{"b.go"}, "Done.\n\nRisk: none", "", true},
+		"with a test":      {[]string{"b.go", "b_test.go"}, "Done.", "", false},
+		"test in a folder": {[]string{"src/b.ts", "tests/b.ts"}, "Done.", "", false},
+		"configuration":    {[]string{"package.json"}, "Done.", "", false},
+		"asks the user":    {[]string{"b.py"}, "Shall I add a test?", "", false},
+		"check not wanted": {[]string{"b.go"}, "Done.\n\nRisk: high (data)", "", true},
+		"reviewed instead": {[]string{"b.go"}, "Done.\n\nRisk: high (data)", "auto", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := setup(t, answer("pass", "false", "ok"))
-			t.Setenv("STACKRUDDER_CHECK", "")
+			t.Setenv("STACKRUDDER_CHECK", c.mode)
 			p.hook("prompt", map[string]any{"prompt": "Add B"})
 			for _, f := range c.files {
 				p.write(f, "x")
@@ -870,5 +871,89 @@ func TestASecondSessionInTheSameCheckoutIsWarned(t *testing.T) {
 	}
 	if got := p.hook("start", map[string]any{"session_id": "s4"}); len(got) != 0 {
 		t.Errorf("sessions idle for two hours: %v", got)
+	}
+}
+
+func TestRiskyChangesWaitForConsent(t *testing.T) {
+	p := setup(t, answer("pass", "false", "ok"))
+	t.Setenv("STACKRUDDER_CHECK", "")
+	reviewed := func(want ...string) {
+		t.Helper()
+		seen, err := os.ReadFile(p.seen)
+		if err != nil {
+			t.Fatal("not checked")
+		}
+		for _, w := range want {
+			if !strings.Contains(string(seen), w) {
+				t.Errorf("the reviewer did not get %q", w)
+			}
+		}
+		_ = os.Remove(p.seen)
+	}
+	p.hook("prompt", map[string]any{"prompt": "Change the schema"})
+	p.write("b.go", "package a // first\n")
+	p.write("b_test.go", "package a\n")
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Done.\n\nRisk: high (data)\n\nShall I run the check?"}); !strings.Contains(got["systemMessage"], "did not run") {
+		t.Fatalf("got %v", got)
+	}
+	p.hook("prompt", map[string]any{"prompt": "Also add C"})
+	p.write("c.go", "package a // second\n")
+	p.write("c_test.go", "package a\n")
+	p.hook("stop", map[string]any{"last_assistant_message": "Added C.\n\nRisk: high (data)"})
+	if _, err := os.Stat(p.seen); err == nil {
+		t.Fatal("checked without consent")
+	}
+
+	p.hook("prompt", map[string]any{"prompt": "yes, check it"})
+	if err := Approve(p.state, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "The check runs now."}); !strings.Contains(got["systemMessage"], "found no defect") {
+		t.Fatalf("got %v", got)
+	}
+	reviewed("Change the schema", "yes, check it", "+package a // first", "+package a // second")
+	if again := p.hook("stop", nil); len(again) != 0 {
+		t.Errorf("checked twice: %v", again)
+	}
+
+	// A review asked for without a held change covers the current request.
+	p.hook("prompt", map[string]any{"prompt": "Add D and review it"})
+	p.write("d.go", "package a // d\n")
+	p.write("d_test.go", "package a\n")
+	if err := Approve(p.state, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	p.hook("stop", map[string]any{"last_assistant_message": "Added D."})
+	reviewed("+package a // d")
+	if err := Approve(p.state, "nobody"); err == nil {
+		t.Error("a session without a record was accepted")
+	}
+}
+
+func TestTrackedWorkWaitsForConsent(t *testing.T) {
+	p := setup(t, answer("pass", "false", "ok"))
+	t.Setenv("STACKRUDDER_CHECK", "")
+	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	s := p.begin(work.Plan{Goal: "B", Check: "go test ./...", Tasks: []work.Task{{Title: "B"}}})
+	p.write("b.go", "package a // B\n")
+	if _, err := s.Done(1, "looked at it"); err != nil {
+		t.Fatal(err)
+	}
+	p.ran("go test ./...", false)
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Done"}); !strings.Contains(got["systemMessage"], "work finished") || !strings.Contains(got["systemMessage"], "did not run") {
+		t.Fatalf("got %v", got)
+	}
+	if w, _ := s.Active(); w != nil {
+		t.Error("the work should have ended")
+	}
+	p.hook("prompt", map[string]any{"prompt": "check it"})
+	if err := Approve(p.state, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.hook("stop", nil); !strings.Contains(got["systemMessage"], "found no defect") {
+		t.Fatalf("got %v", got)
+	}
+	if seen, _ := os.ReadFile(p.seen); !strings.Contains(string(seen), "+package a // B") || !strings.Contains(string(seen), "Add B") {
+		t.Errorf("the reviewer did not get the whole work:\n%s", seen)
 	}
 }

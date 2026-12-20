@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -45,5 +47,28 @@ func TestWorkCommands(t *testing.T) {
 		if code != c.code || !strings.Contains(out.String()+stderr.String(), c.want) {
 			t.Errorf("%v: %d %s%s", c.args, code, out.String(), stderr.String())
 		}
+	}
+}
+
+func TestReviewNeedsASession(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("STACKRUDDER_HOME", home)
+	t.Setenv("STACKRUDDER_CLIENT", "claude")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "s1")
+	var out, stderr bytes.Buffer
+	if code := run([]string{"review"}, nil, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), "StackRudder session") {
+		t.Fatalf("%d %s", code, stderr.String())
+	}
+	if err := os.MkdirAll(filepath.Join(home, "checks", "s1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "checks", "s1", "state.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := run([]string{"review"}, nil, &out, &stderr); code != 0 || !strings.Contains(out.String(), "runs when you stop") {
+		t.Fatalf("%d %s", code, stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(home, "checks", "s1", "review")); err != nil {
+		t.Error("the consent was not recorded")
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/TheHypnoo/stackrudder/internal/finish"
 	"github.com/TheHypnoo/stackrudder/internal/work"
 )
 
@@ -168,4 +169,22 @@ func workCommand(name string, args []string, out io.Writer) error {
 	}
 	fmt.Fprintln(out, "Saved. Next:", missing[0])
 	return nil
+}
+
+// runReview records the user's consent to the independent check of this session's change.
+func runReview(out, stderr io.Writer) int {
+	home, err := stackrudderHome()
+	if err == nil {
+		if id := sessionOf(home); id == "" {
+			err = errors.New("run it from the agent of a StackRudder session in a Git project")
+		} else {
+			err = finish.Approve(home, id)
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "review:", err)
+		return 1
+	}
+	fmt.Fprintln(out, "The independent check runs when you stop, and takes about two or three minutes. Tell the user so in your answer, then stop. If it finds a defect, you get its failing test.")
+	return 0
 }
