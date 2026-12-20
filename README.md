@@ -53,6 +53,8 @@ the sessions and what each was last asked, the tracked work of each checkout wit
 tasks, the final checks with their outcome and cost, and Setup, which shows the links
 and each client's servers, runs install, install with servers and uninstall, and edits
 the settings.
+`stackrudder doctor` prints the same checks, plus whether Codex runs the hooks and whether
+the settings files can be read, and fails when something is wrong.
 
 ### Other systems are off in the session
 

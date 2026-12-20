@@ -53,7 +53,7 @@ func setupStatus() []string {
 		}
 	}
 	if len(missing) > 0 {
-		lines = append(lines, "✗ no link for "+strings.Join(missing, ", ")+": press i")
+		lines = append(lines, "✗ no link for "+strings.Join(missing, ", ")+": press i in stackrudder, or run stackrudder install")
 	}
 	if len(lines) == 0 {
 		lines = append(lines, "✓ links in "+bin)

@@ -93,3 +93,15 @@ func TestSetForOneCheckout(t *testing.T) {
 		t.Error("a name without a value was accepted")
 	}
 }
+
+func TestDoctorReportsBrokenSettings(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("STACKRUDDER_HOME", home)
+	if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := run([]string{"doctor"}, nil, &out, &stderr); code != 1 || !strings.Contains(out.String(), "✗ "+filepath.Join(home, "settings.json")) {
+		t.Errorf("%d\n%s", code, out.String())
+	}
+}

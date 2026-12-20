@@ -34,6 +34,7 @@ const usage = `Usage: stackrudder                (in a terminal: sessions, work,
        stackrudder work (start|show|add|done|drop|note|abandon)
        stackrudder review                (inside a session: check the risky change when the agent stops)
        stackrudder set [--project] [NAME VALUE]
+       stackrudder doctor                (what stops a session from working)
        stackrudder replay [--summary] < events.json
        stackrudder compare < trials.json
        stackrudder plan < request.json
@@ -85,6 +86,9 @@ func run(args []string, in io.Reader, out, stderr io.Writer) int {
 	}
 	if len(args) > 0 && args[0] == "work" {
 		return runWork(args[1:], out, stderr)
+	}
+	if len(args) == 1 && args[0] == "doctor" {
+		return runDoctor(out)
 	}
 	if len(args) > 0 && args[0] == "set" {
 		return runSet(args[1:], out, stderr)
