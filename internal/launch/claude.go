@@ -147,6 +147,12 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	for _, extra := range theirs.settings {
 		merge(settings, extra)
 	}
+	// shortcut: a status line from the project's .claude settings is replaced; read those files if one is reported.
+	line, _ := settings["statusLine"].(map[string]any)
+	if line == nil {
+		line = mine.StatusLine
+	}
+	settings["statusLine"] = statusLine(binary, line)
 	instructions += theirs.prompt
 	config, err := json.Marshal(settings)
 	if err != nil {
@@ -248,8 +254,28 @@ func merge(dst, src map[string]any) {
 	}
 }
 
+// statusLine shows StackRudder's line under the status line the session would have had,
+// which gets the same input.
+func statusLine(binary string, theirs map[string]any) map[string]any {
+	ours := "'" + strings.ReplaceAll(binary, "'", `'\''`) + "' status"
+	line := map[string]any{}
+	for k, v := range theirs {
+		line[k] = v
+	}
+	line["type"] = "command"
+	if command, _ := theirs["command"].(string); theirs["type"] == "command" && strings.TrimSpace(command) != "" {
+		// Newlines end a trailing comment in their command before the subshell closes.
+		ours = "input=$(cat); printf '%s' \"$input\" | (\n" + command + "\n); printf '%s' \"$input\" | " + ours
+	}
+	line["command"] = ours
+	return line
+}
+
 // userSettings reads the few keys of the user's Claude settings that StackRudder adapts to.
-func userSettings(userDir string) (s struct{ OutputStyle, Model, AdvisorModel string }, err error) {
+func userSettings(userDir string) (s struct {
+	OutputStyle, Model, AdvisorModel string
+	StatusLine                       map[string]any
+}, err error) {
 	file := filepath.Join(userDir, "settings.json")
 	body, err := os.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {

@@ -188,3 +188,12 @@ func runReview(out, stderr io.Writer) int {
 	fmt.Fprintln(out, "The independent check runs when you stop, and takes about two or three minutes. Tell the user so in your answer, then stop. If it finds a defect, you get its failing test.")
 	return 0
 }
+
+// runStatus prints StackRudder's line of Claude's status line. A failure prints nothing:
+// the status line is no place for errors.
+func runStatus(in io.Reader, out io.Writer) int {
+	if home, err := stackrudderHome(); err == nil {
+		_ = finish.Status(home, in, out)
+	}
+	return 0
+}

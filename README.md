@@ -55,6 +55,8 @@ and each client's servers, runs install, install with servers and uninstall, and
 the settings.
 `stackrudder doctor` prints the same checks, plus whether Codex runs the hooks and whether
 the settings files can be read, and fails when something is wrong.
+In Claude Code, the status line adds one line under yours with the tasks of the tracked
+work and a risky change that waits for its check.
 
 ### Other systems are off in the session
 

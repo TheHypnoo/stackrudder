@@ -1135,11 +1135,49 @@ func TestEditedTestsAreLookedAt(t *testing.T) {
 	p.hook("prompt", map[string]any{"prompt": "Fix A"})
 	p.write("a_test.go", "package a\n\n// want 3\n") // an expected value changed
 	p.write("c_test.go", "package a\n\n// more\n")   // only added to
-	p.write("b_test.go", "package a\n")             // new
+	p.write("b_test.go", "package a\n")              // new
 	p.write("a.go", "package a // fixed\n")
 	p.hook("stop", map[string]any{"last_assistant_message": "Done"})
 	seen, _ := os.ReadFile(p.seen)
 	if !strings.Contains(string(seen), "tests that existed before: a_test.go.") {
 		t.Errorf("the reviewer was not told about a_test.go only:\n%s", seen)
+	}
+}
+
+func TestStatusLine(t *testing.T) {
+	p := setup(t, "exit 1")
+	status := func() string {
+		t.Helper()
+		in, _ := json.Marshal(map[string]string{"session_id": "s1", "cwd": p.dir})
+		var out strings.Builder
+		if err := Status(p.state, bytes.NewReader(in), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	if got := status(); got != "" {
+		t.Fatalf("a session with nothing tracked shows %q", got)
+	}
+	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	var plan work.Plan
+	if err := json.Unmarshal([]byte(`{"goal":"B","check":"go test ./...","tasks":[{"title":"B","check":"go test ./..."},{"title":"C","check":"go test ./..."}]}`), &plan); err != nil {
+		t.Fatal(err)
+	}
+	p.begin(plan)
+	if got := status(); got != "StackRudder: work 0/2 tasks\n" {
+		t.Fatalf("got %q", got)
+	}
+	dir, _ := work.SessionDir(p.state, "s1")
+	if err := os.WriteFile(filepath.Join(dir, heldFile), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(); !strings.Contains(got, "risky change not checked") {
+		t.Fatalf("got %q", got)
+	}
+	if err := Approve(p.state, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(); !strings.Contains(got, "check when the agent stops") {
+		t.Fatalf("got %q", got)
 	}
 }

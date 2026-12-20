@@ -485,6 +485,46 @@ func Approve(home, session string) error {
 	return os.WriteFile(filepath.Join(dir, approvalFile), nil, 0o600)
 }
 
+// Status prints one line for Claude's status line: the session's tracked work and a risky
+// change that waits for its check. It prints nothing when there is neither.
+func Status(home string, in io.Reader, out io.Writer) error {
+	var i input
+	if err := json.NewDecoder(in).Decode(&i); err != nil {
+		return err
+	}
+	dir, err := work.SessionDir(home, i.Session)
+	if err != nil {
+		return err
+	}
+	var parts []string
+	if s, err := work.For(home, i.Dir, ""); err == nil { // outside Git there is no work
+		if w, err := s.Active(); err != nil {
+			return err
+		} else if w != nil {
+			done, all := 0, 0
+			for _, t := range w.Tasks {
+				if t.Status != work.Dropped {
+					all++
+				}
+				if t.Status == work.Done {
+					done++
+				}
+			}
+			parts = append(parts, fmt.Sprintf("work %d/%d tasks", done, all))
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, approvalFile)); err == nil {
+		parts = append(parts, "check when the agent stops")
+	} else if _, err := os.Stat(filepath.Join(dir, heldFile)); err == nil {
+		parts = append(parts, "risky change not checked")
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	_, err = fmt.Fprintln(out, "StackRudder: "+strings.Join(parts, " · "))
+	return err
+}
+
 func (e session) approved() bool {
 	_, err := os.Stat(filepath.Join(e.dir, approvalFile))
 	return err == nil

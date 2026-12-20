@@ -403,3 +403,34 @@ func TestCallerOptionsAreMerged(t *testing.T) {
 		t.Errorf("agents: %s", s.args[5])
 	}
 }
+
+func TestStatusLineKeepsTheUsersOwn(t *testing.T) {
+	s, err := start(t, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := os.ReadFile(s.args[1])
+	var settings struct{ StatusLine map[string]any }
+	if err := json.Unmarshal(body, &settings); err != nil || settings.StatusLine["command"] != `'/opt/it'\''s/stackrudder' status` {
+		t.Fatalf("status line: %s", body)
+	}
+
+	s, err = start(t, map[string]string{"settings.json": `{"statusLine":{"type":"command","command":"cat # theirs","padding":1}}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = os.ReadFile(s.args[1])
+	if err := json.Unmarshal(body, &settings); err != nil || settings.StatusLine["padding"] != 1.0 {
+		t.Fatalf("status line: %s", body)
+	}
+	command := settings.StatusLine["command"].(string)
+	if !strings.HasSuffix(command, `'/opt/it'\''s/stackrudder' status`) {
+		t.Fatalf("ours is missing: %s", command)
+	}
+	cmd := exec.Command("/bin/sh", "-c", command)
+	cmd.Stdin = strings.NewReader(`{"session_id":"s"}`)
+	out, _ := cmd.Output() // ours does not exist here
+	if string(out) != `{"session_id":"s"}` {
+		t.Fatalf("theirs did not get the input: %q", out)
+	}
+}

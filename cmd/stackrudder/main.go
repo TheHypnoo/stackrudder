@@ -96,6 +96,9 @@ func run(args []string, in io.Reader, out, stderr io.Writer) int {
 	if len(args) == 1 && args[0] == "review" {
 		return runReview(out, stderr)
 	}
+	if len(args) == 1 && args[0] == "status" { // Claude's status line runs it
+		return runStatus(in, out)
+	}
 	if len(args) == 3 && args[0] == "mcp" {
 		return askServer(args[1], args[2], false, out, stderr)
 	}
