@@ -54,12 +54,21 @@ func Codex(userHome, ownHome, records, cache, binary string, args, env []string)
 	if worker == nil {
 		env = append(env, finish.WorkerModel+"=off")
 	}
-	args = slices.Concat(own, worker, args)
 	instructions := profiles.Core + "\n" + profiles.Work
 	file, body, err := codexInstructions(userHome)
 	if err != nil {
 		return nil, nil, err
 	}
+	config, err := os.ReadFile(filepath.Join(userHome, "config.toml"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, err
+	}
+	// Lets the agent offer the check as buttons outside plan mode. Codex marks it under
+	// development, so a user who set it keeps their choice.
+	if !bytes.Contains(config, []byte(askFeature)) {
+		own = append(own, "-c", "features."+askFeature+"=true")
+	}
+	args = slices.Concat(own, worker, args)
 	all, installed, err := installedSystems(env, body)
 	if err != nil {
 		return nil, nil, err
@@ -69,10 +78,6 @@ func Codex(userHome, ownHome, records, cache, binary string, args, env []string)
 		return nil, nil, fmt.Errorf("%s: %w", file, err)
 	}
 	if err := silence(bin, all, installed); err != nil {
-		return nil, nil, err
-	}
-	config, err := os.ReadFile(filepath.Join(userHome, "config.toml"))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, err
 	}
 	var off []string
@@ -152,6 +157,9 @@ func linkHome(user, own string) error {
 
 // codexWorker defines the agent that writes for an Astra model, by default on the newest
 // Sol that this account offers. It returns nothing when there is none or it is off.
+// askFeature gives the agent Codex's question tool outside plan mode.
+const askFeature = "default_mode_request_user_input"
+
 func codexWorker(userHome, cache, model string) ([]string, error) {
 	if model == "" {
 		var catalog struct {

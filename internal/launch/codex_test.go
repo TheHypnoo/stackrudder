@@ -45,8 +45,14 @@ func codex(t *testing.T, user, own string, args, env []string) ([]string, []stri
 	if path := lookup(gotEnv, "PATH"); path != filepath.Join(dir, "cache", "bin")+":/usr/bin" || lookup(gotEnv, "STACKRUDDER_CLIENT") != "codex" {
 		t.Error(gotEnv)
 	}
-	return slices.Concat(got[:at], got[at+8:]), gotEnv, nil
+	rest := got[at+8:]
+	if len(rest) > 1 && rest[1] == askOn { // tested on its own
+		rest = rest[2:]
+	}
+	return slices.Concat(got[:at], rest), gotEnv, nil
 }
+
+const askOn = "features." + askFeature + "=true"
 
 func TestCodexKeepsTheUsersHome(t *testing.T) {
 	own := filepath.Join(t.TempDir(), "own")
@@ -221,6 +227,26 @@ func TestCodexTurnsOffGentleSkills(t *testing.T) {
 		}
 		found := slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "skills.config=") })
 		if c.want == "" && found || c.want != "" && !slices.Contains(args, c.want) {
+			t.Errorf("%s: %q", name, args)
+		}
+	}
+}
+
+func TestCodexOffersItsQuestionTool(t *testing.T) {
+	for name, c := range map[string]struct {
+		config string
+		want   bool
+	}{
+		"default":       {"", true},
+		"user's choice": {"[features]\ndefault_mode_request_user_input = false\n", false},
+	} {
+		user := codexHome(t, map[string]string{"config.toml": c.config})
+		dir := t.TempDir()
+		args, _, err := Codex(user, filepath.Join(dir, "own"), filepath.Join(dir, "work"), filepath.Join(dir, "cache"), "/bin/stackrudder", []string{"hi"}, []string{"PATH=/usr/bin"})
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if slices.Contains(args, askOn) != c.want {
 			t.Errorf("%s: %q", name, args)
 		}
 	}
