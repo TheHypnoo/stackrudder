@@ -6,13 +6,13 @@ func Cut(s string, n int) string {
 	if len(r) <= n {
 		return s
 	}
-	return string(r[:n])
+	return string(r[:max(n, 0)])
 }
 
-// Truncate is Cut that ends in an ellipsis when it cut.
+// Truncate returns s cut to at most n runes, the last of them an ellipsis when it cut.
 func Truncate(s string, n int) string {
-	if c := Cut(s, n); c != s {
-		return c + "…"
+	if len([]rune(s)) <= n || n <= 0 {
+		return Cut(s, n)
 	}
-	return s
+	return Cut(s, n-1) + "…"
 }

@@ -11,12 +11,7 @@ type Line struct {
 func Place(s *inventory.Stock, lines []Line) error {
 	var done []Line
 	for _, l := range lines {
-		got, err := s.Reserve(l.SKU, l.Qty)
-		if err == nil && got < l.Qty {
-			s.Release(l.SKU, got)
-			err = inventory.ErrShort
-		}
-		if err != nil {
+		if err := s.ReserveExactly(l.SKU, l.Qty); err != nil {
 			for _, d := range done {
 				s.Release(d.SKU, d.Qty)
 			}
