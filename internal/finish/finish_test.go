@@ -1302,6 +1302,10 @@ func TestAgentFixesTheNotes(t *testing.T) {
 	if got["decision"] != "block" || !strings.HasSuffix(got["reason"].(string), fixNotes) || strings.Contains(got["reason"].(string), "change nothing") {
 		t.Fatalf("got %v", got)
 	}
+	// Opus 5.6 defers to other agents too readily, so a wrong note must not be applied blindly.
+	if !strings.Contains(fixNotes, "does not hold") {
+		t.Fatalf("the agent is not told to judge each note: %s", fixNotes)
+	}
 	if got := told(report(note("an independent check found no defect (3 s): ran it."))); !strings.HasSuffix(got["reason"].(string), relayAsk) {
 		t.Fatalf("without notes the agent only tells the result: %v", got)
 	}

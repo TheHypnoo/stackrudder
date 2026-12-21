@@ -372,7 +372,7 @@ func report(answer map[string]any) map[string]any {
 const relayAsk = "(For the agent: tell the user this result in one or two sentences in their language, with any notes as a short list. Add nothing else and change nothing unless they ask.)"
 
 // fixNotes ends it instead when the check left notes: the user wants those on their change fixed.
-const fixNotes = "(For the agent: fix each note above that is about this change and run its tests, without asking. Then tell the user the result and what you fixed in one or two sentences in their language, and list the notes marked \"Pre-existing:\" without fixing them.)"
+const fixNotes = "(For the agent: check each note above that is about this change against the code, fix the ones that hold and run their tests, without asking, and drop a note that does not hold. Then tell the user the result and what you fixed in one or two sentences in their language, with any note you dropped and why, and list the notes marked \"Pre-existing:\" without fixing them.)"
 
 const notesHeader = "\nNotes on maintainability, which do not block the change:"
 

@@ -56,7 +56,7 @@ func TestSettingsKeepGuardsWithoutHooks(t *testing.T) {
 	if !slices.Contains(settings.Excludes, "/Users/*/.claude/CLAUDE.md") || !slices.Contains(settings.Excludes, "/home/*/.claude/CLAUDE.md") {
 		t.Error("profile must exclude the user-level CLAUDE.md")
 	}
-	for _, rule := range []string{"Read(.env)", "Read(~/.ssh/**)", "Read(~/.aws/credentials)", "Read(~/Library/Keychains/**)", "Read(**/*.pem)", "Read(**/*.key)", "Read(**/secrets/*)", "Bash(rm -rf ~)"} {
+	for _, rule := range []string{"Read(.env)", "Read(~/.ssh/**)", "Read(~/.aws/credentials)", "Read(~/Library/Keychains/**)", "Read(**/*.pem)", "Read(**/*.key)", "Read(**/secrets/*)", "Bash(rm -rf ~)", "Bash(git reset --hard*)", "Bash(git clean *)", "Bash(git checkout -- *)", "Bash(git stash clear*)"} {
 		if !slices.Contains(settings.Permissions.Deny, rule) {
 			t.Errorf("missing deny rule %s", rule)
 		}
@@ -109,5 +109,15 @@ func TestWorkerIsTheException(t *testing.T) {
 	text := strings.Join(strings.Fields(Lead), " ")
 	if strings.Contains(text, "hundred lines") || !strings.Contains(text, "does not fit") || !strings.Contains(text, "never to write code") {
 		t.Errorf("the worker rule sends work out too readily:\n%s", Lead)
+	}
+}
+
+// Opus 5.6 checks more than it was asked to, which costs time the user did not choose to spend.
+func TestCoreKeepsTheAgentOnTheTask(t *testing.T) {
+	text := strings.Join(strings.Fields(Core), " ")
+	for _, want := range []string{"re-runs of passing tests", "list at the end"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("core lacks %q", want)
+		}
 	}
 }

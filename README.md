@@ -45,7 +45,8 @@ Instructions come in layers. The core applies to everyone. Your own
 `CLAUDE.md` or `AGENTS.md` adds project rules.
 
 With Claude Code, your plugins, skills, MCP servers, hooks and permissions stay.
-The session adds deny rules for common secret files and leaves out commit
+The session adds deny rules for common secret files and for git commands that
+discard work, such as `git reset --hard` and `git clean`, and leaves out commit
 attribution. Type `/context` to inspect what was loaded.
 
 `stackrudder` with no arguments, in a terminal, opens an interface with four tabs:
@@ -191,7 +192,8 @@ at any time to check the current change. When the check sends a change back, the
 runs its failing test again on the fix once the agent stops, and the agent hears once
 more if it still fails. Besides its verdict the reviewer may give up to three notes on
 maintainability, such as unclear names or duplicated logic, which never send the change
-back. The agent fixes the notes about its own change, leaves those marked "Pre-existing:"
+back. The agent checks each note about its own change against the code, fixes those that
+hold, tells you which it dropped and why, leaves those marked "Pre-existing:"
 for you, and then tells you the result in a short extra turn,
 because some programs, such as Orca, do not show a hook's own message. A check that fails or takes over six minutes
 never blocks you. In Claude Code StackRudder picks the reviewer for each change: Sonnet at
