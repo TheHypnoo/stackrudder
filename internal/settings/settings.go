@@ -21,6 +21,7 @@ type Setting struct {
 // Known lists the options a session reads, as the README's table describes them.
 var Known = []Setting{
 	{"STACKRUDDER_MCP", "MCP servers that Claude always loads, separated by commas", []string{"engram,codegraph", "all"}},
+	{"STACKRUDDER_MCP_WRITE", "MCP servers whose changes run without asking each time, separated by commas", []string{"pencil"}},
 	{"STACKRUDDER_CHECK", "Final check: by default risky changes, when you agree", []string{"auto", "always", "off"}},
 	{"STACKRUDDER_REVIEW_MODEL", "Model for the reviewer: chosen for each change by default", []string{"haiku", "sonnet", "opus"}},
 	{"STACKRUDDER_WORKER_MODEL", "Model of the worker: sonnet in Claude, the newest Sol in Codex", []string{"haiku", "sonnet", "off"}},

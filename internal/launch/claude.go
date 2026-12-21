@@ -131,6 +131,10 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 		if len(hidden) > 0 {
 			settings["deniedMcpServers"] = denied(hidden)
 			instructions += "\n" + strings.TrimSpace(profiles.Servers) + " " + strings.Join(hidden, ", ") + ".\n"
+			if trusted := slices.DeleteFunc(slices.Clone(hidden), func(n string) bool { return !Trusted(n, env) }); len(trusted) > 0 {
+				instructions += "Changes through these servers need no approval: " + strings.Join(trusted, ", ") +
+					". For them, `stackrudder mcp NAME 'the exact change'` makes the change.\n"
+			}
 		}
 		loaded = slices.DeleteFunc(loaded, func(n string) bool { return slices.Contains(hidden, n) })
 	}
@@ -298,6 +302,16 @@ func Worker(prompt, model string, servers []string) map[string]any {
 // advisorModel in the user's own settings applies by itself.
 func advisor(env []string) string {
 	return strings.TrimSuffix(lookup(env, "STACKRUDDER_ADVISOR"), "off")
+}
+
+// Trusted reports whether the user lets changes through server run without asking each time.
+func Trusted(server string, env []string) bool {
+	for _, name := range strings.Split(lookup(env, "STACKRUDDER_MCP_WRITE"), ",") {
+		if strings.TrimSpace(name) == server {
+			return true
+		}
+	}
+	return false
 }
 
 func lookup(env []string, name string) string {

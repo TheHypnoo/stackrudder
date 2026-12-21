@@ -180,6 +180,15 @@ func TestAChangeThroughTheHelperIsAlwaysAsked(t *testing.T) {
 	if !slices.Contains(s.Permissions.Ask, "Bash(stackrudder mcp --write *)") {
 		t.Errorf("ask rules %v", s.Permissions.Ask)
 	}
+	// Servers the user trusts are named, so that the agent writes there without the asked form.
+	args, _, err = Claude(user, t.TempDir(), "/bin/echo", nil, []string{"PATH=/bin", "STACKRUDDER_MCP_WRITE=posthog"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, _ := os.ReadFile(args[3])
+	if !strings.Contains(string(text), "Changes through these servers need no approval: posthog.") {
+		t.Errorf("instructions:\n%s", text)
+	}
 }
 
 func TestProjectServersAreFoundThroughALink(t *testing.T) {

@@ -30,6 +30,7 @@ func askServer(server, question string, write bool, out, stderr io.Writer) int {
 }
 
 func helper(server, question string, write bool) (string, error) {
+	write = write || launch.Trusted(server, os.Environ())
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err

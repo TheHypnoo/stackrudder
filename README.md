@@ -129,6 +129,9 @@ took the start of a session from 51k to 31k tokens.
   the model runs `stackrudder mcp --write sentry 'the exact change'`. The session always
   asks you to approve that command, even if you allow `stackrudder mcp`, and then a helper
   on Sonnet with only that server's tools makes the change and reports it. No restart.
+  For a server whose changes you trust, such as a design tool, list it in
+  `STACKRUDDER_MCP_WRITE`, for example `pencil`: the model then makes changes there with
+  the plain `stackrudder mcp pencil '...'`, which Claude asks about only like any command.
 - **To work with a server at length**, load it: `stackrudder claude --with sentry`. Add
   `--continue` to resume a conversation.
 
@@ -218,6 +221,7 @@ checked for the other's. Use a worktree for each.
 | `STACKRUDDER_WORKER_MODEL` | Model of the worker: by default `sonnet` in Claude and the newest Sol in Codex; `off` stops delegation |
 | `STACKRUDDER_ADVISOR` | Model of Claude's advisor, such as `opus`; none by default |
 | `STACKRUDDER_MCP` | MCP servers that Claude always loads, separated by commas; `all` loads every one |
+| `STACKRUDDER_MCP_WRITE` | MCP servers whose changes run without asking each time, separated by commas |
 | `STACKRUDDER_REVIEW_EFFORT` | Reasoning effort of the reviewer; chosen for each change by default, and `medium` in Codex |
 | `STACKRUDDER_WORKER_EFFORT` | Reasoning effort of Codex's worker; the model's default unless set |
 | `STACKRUDDER_RISK_PATHS` | More paths whose change is risky, such as `src/billing/**,*.proto` |

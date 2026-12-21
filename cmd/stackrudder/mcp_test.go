@@ -45,4 +45,13 @@ func TestServerAnswers(t *testing.T) {
 	if args, _ := os.ReadFile(filepath.Join(home, "args")); !strings.Contains(string(args), "--allowedTools mcp__notes") {
 		t.Errorf("the helper was started with %s", args)
 	}
+	// A server the user trusts makes changes through the plain command, which is not asked each time.
+	os.Remove(filepath.Join(home, "args"))
+	t.Setenv("STACKRUDDER_MCP_WRITE", "other, notes")
+	if code := run([]string{"mcp", "notes", "draw a box"}, nil, &out, &stderr); code != 0 {
+		t.Errorf("trusted: %d %q", code, stderr.String())
+	}
+	if args, _ := os.ReadFile(filepath.Join(home, "args")); !strings.Contains(string(args), "--allowedTools mcp__notes") {
+		t.Errorf("a trusted server could not write: %s", args)
+	}
 }
