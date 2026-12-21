@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -152,5 +154,29 @@ func TestArmsCanBeChosen(t *testing.T) {
 	}
 	if _, err := chosen("native,nope"); err == nil {
 		t.Fatal("an unknown arm must stop the run")
+	}
+}
+
+func TestGentleHooksAreNotSilenced(t *testing.T) {
+	silenced, real := t.TempDir(), t.TempDir()
+	for dir, body := range map[string]string{silenced: "#!/bin/sh\necho 'gentle-ai is off in StackRudder sessions' >&2\n", real: "#!/bin/sh\n"} {
+		if err := os.WriteFile(filepath.Join(dir, "gentle-ai"), []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sep := string(os.PathListSeparator)
+	if got := ownPath(silenced + sep + real + sep + "/usr/bin"); got != real+sep+"/usr/bin" {
+		t.Fatalf("a bench started inside a StackRudder session would run Gentle AI without its hooks: %s", got)
+	}
+	t.Setenv("PATH", silenced+sep+real)
+	env := client(context.Background(), "gentle_ai", "/r", "/round", "m", nil, "").Env
+	path := "" // as in exec, the last one wins
+	for _, e := range env {
+		if p, ok := strings.CutPrefix(e, "PATH="); ok {
+			path = p
+		}
+	}
+	if strings.Contains(path, silenced) || !strings.Contains(path, real) {
+		t.Fatal(path)
 	}
 }

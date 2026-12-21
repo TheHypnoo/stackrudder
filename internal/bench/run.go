@@ -334,8 +334,21 @@ func client(ctx context.Context, arm, root, round, model string, args []string, 
 	cmd.Dir, cmd.Stdin, cmd.WaitDelay = filepath.Join(root, "project"), strings.NewReader(input), 10*time.Second
 	cmd.Env = append(os.Environ(), "ENGRAM_DATA_DIR="+filepath.Join(root, "memory"),
 		"GOCACHE="+filepath.Join(round, "gocache"), "GOPATH="+filepath.Join(root, "gopath"), "GOMODCACHE="+modules, "GOTOOLCHAIN=local", "GOPROXY=off", "GOWORK=off",
-		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"), "STACKRUDDER_HOME="+filepath.Join(root, "stackrudder"), "STACKRUDDER_REVIEW_MODEL="+model, "STACKRUDDER_CHECK="+check)
+		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+ownPath(os.Getenv("PATH")), "STACKRUDDER_HOME="+filepath.Join(root, "stackrudder"), "STACKRUDDER_REVIEW_MODEL="+model, "STACKRUDDER_CHECK="+check)
 	return cmd
+}
+
+// ownPath drops the directory where a StackRudder session silences other systems, so that
+// the Gentle AI arm runs its real hooks when the bench starts inside such a session.
+func ownPath(path string) string {
+	var keep []string
+	for _, dir := range filepath.SplitList(path) {
+		body, _ := os.ReadFile(filepath.Join(dir, "gentle-ai")) // most directories have none
+		if !strings.Contains(string(body), "is off in StackRudder sessions") {
+			keep = append(keep, dir)
+		}
+	}
+	return strings.Join(keep, string(os.PathListSeparator))
 }
 
 // onlyOwnInstructions accepts the repository's own file, which every arm receives alike.
