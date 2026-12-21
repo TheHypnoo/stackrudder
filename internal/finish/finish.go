@@ -170,6 +170,7 @@ type Record struct {
 	Tree    string   `json:"tree,omitempty"` // the files that were checked, as a Git tree
 	Changed bool     `json:"-"`              // the checkout differs from Tree now, for readers that compare them
 	Seconds float64  `json:"seconds"`
+	Model   string   `json:"model,omitempty"` // the reviewer's model and effort
 }
 
 // codex reports whether the session's client is Codex.
@@ -821,8 +822,9 @@ func matches(variable, file string) bool {
 func (e session) check(turns []turn, change string) (answer map[string]any, blocked bool, err error) {
 	change = fit(change, maxChange)
 	started := time.Now()
-	v, cost, err := e.review(turns, change, e.reviewModel())
-	record := Record{Session: e.Session, Outcome: v.Verdict, Reason: v.Reason, Notes: v.Notes, CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds()}
+	model, effort := e.reviewChoice(change)
+	v, cost, err := e.review(turns, change, model, effort)
+	record := Record{Session: e.Session, Outcome: v.Verdict, Reason: v.Reason, Notes: v.Notes, CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds(), Model: strings.TrimSpace(model + " " + effort)}
 	if err != nil {
 		record.Outcome, record.Reason = "error", err.Error()
 	} else if v.Verdict == "pass" && !v.looked { // a sandbox that denied everything is not a review
@@ -840,7 +842,7 @@ func (e session) check(turns []turn, change string) (answer map[string]any, bloc
 	}
 	switch record.Outcome {
 	case "pass":
-		return report(note(fmt.Sprintf("an independent check found no defect (%.0f s): %s", record.Seconds, limit(v.Reason, 600)) + notes)), false, nil
+		return report(note(fmt.Sprintf("an independent check found no defect (%.0f s, %s): %s", record.Seconds, record.Model, limit(v.Reason, 600)) + notes)), false, nil
 	case "defect":
 		body, err := json.Marshal(proof{File: v.File, Test: v.test, Command: v.Command})
 		if err == nil {
@@ -909,7 +911,8 @@ func (e session) tryFix() (map[string]any, error) {
 		return nil, err
 	}
 	started := time.Now()
-	v, cost, err := e.reviewer(fmt.Sprintf(fixPrompt, p.File, p.Command), e.reviewModel(), func(project string) error {
+	model, effort := e.reviewChoice("") // it only runs the failing test again
+	v, cost, err := e.reviewer(fmt.Sprintf(fixPrompt, p.File, p.Command), model, effort, func(project string) error {
 		file := filepath.Join(project, p.File)
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 			return err

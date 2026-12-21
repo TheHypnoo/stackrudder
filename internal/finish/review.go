@@ -65,7 +65,7 @@ Judge it against the user's request. If it shows something the request asks for,
 		v.Reason, v.File, "```\n"+v.test+"\n```", v.Command, limit(v.output, 3_000))
 }
 
-func (e session) review(turns []turn, change, model string) (verdict, float64, error) {
+func (e session) review(turns []turn, change, model, effort string) (verdict, float64, error) {
 	var conversation strings.Builder
 	for _, t := range turns {
 		fmt.Fprintf(&conversation, "<user>\n%s\n</user>\n", t.User)
@@ -73,15 +73,17 @@ func (e session) review(turns []turn, change, model string) (verdict, float64, e
 			fmt.Fprintf(&conversation, "<engineer>\n%s\n</engineer>\n", t.Agent)
 		}
 	}
-	return e.reviewer(fmt.Sprintf(reviewPrompt, conversation.String(), change)+focus(change), model, nil)
+	return e.reviewer(fmt.Sprintf(reviewPrompt, conversation.String(), change)+focus(change), model, effort, nil)
+}
+
+type focusArea struct {
+	paths *regexp.Regexp
+	text  string
 }
 
 var (
 	changedFile = regexp.MustCompile(`(?m)^diff --git a/(\S+) b/`)
-	focusAreas  = []struct {
-		paths *regexp.Regexp
-		text  string
-	}{
+	focusAreas  = []focusArea{
 		{regexp.MustCompile(`(?i)(^|[/_.-])(auth\w*|login|session|security|permissions?|acl|policy|crypto)([/_.-]|$)|^\.github/workflows/`),
 			"It changes a control, such as access, permissions or a CI gate. Act as someone trying to get past it: other roles, missing or empty or malformed input, another path to the same action, and a failure that lets everything through."},
 		{regexp.MustCompile(`(?i)(^|[/_.-])(migrations?|schema)([/_.-]|$)|\.sql$`),
@@ -133,7 +135,7 @@ func editedTests(change string) []string {
 
 // reviewer starts the session's client on input in a disposable copy of the project,
 // after setup, when given, prepared that copy.
-func (e session) reviewer(input, model string, setup func(project string) error) (verdict, float64, error) {
+func (e session) reviewer(input, model, effort string, setup func(project string) error) (verdict, float64, error) {
 	scratch, err := os.MkdirTemp("", "stackrudder-check-")
 	if err != nil {
 		return verdict{}, 0, err
@@ -157,7 +159,7 @@ func (e session) reviewer(input, model string, setup func(project string) error)
 	if codex() {
 		client, reviewer, read = "codex", codexReviewer, readCodexReview
 	}
-	args, err := reviewer(scratch)
+	args, err := reviewer(scratch, effort)
 	if err != nil {
 		return verdict{}, 0, err
 	}
@@ -204,7 +206,7 @@ func cause(stream []byte, runErr error) string {
 	return ""
 }
 
-// reviewEffort is the user's choice, or else the client's default.
+// reviewEffort is the user's choice, or else fallback.
 func reviewEffort(fallback string) string {
 	if own := os.Getenv("STACKRUDDER_REVIEW_EFFORT"); own != "" {
 		return own
@@ -212,25 +214,57 @@ func reviewEffort(fallback string) string {
 	return fallback
 }
 
-// claudeReviewer runs at low effort: on 10 known defects and their fixes, Haiku, Sonnet and
-// Opus found every defect at low as at medium, sooner and for about half the cost.
-func claudeReviewer(scratch string) ([]string, error) {
+// deepReview is a change where a missed defect costs most: large, or to access, stored data or money.
+func deepReview(change string) bool {
+	lines := 0
+	for line := range strings.Lines(change) {
+		if (strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-")) && !strings.HasPrefix(line, "+++") && !strings.HasPrefix(line, "---") {
+			lines++
+		}
+	}
+	if lines > 400 {
+		return true
+	}
+	for _, m := range changedFile.FindAllStringSubmatch(change, -1) {
+		if slices.ContainsFunc(focusAreas, func(a focusArea) bool { return a.paths.MatchString(m[1]) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// reviewChoice picks the reviewer's model and effort, unless the user set them. In Claude
+// Code, Sonnet at low effort found all ten known defects that Opus found, sooner and for a
+// third of the cost; a deep review gets the session's model at medium. A Haiku session keeps
+// Haiku. Codex keeps the session's model at medium, the only setting measured there.
+func (e session) reviewChoice(change string) (model, effort string) {
+	model = e.reviewModel()
+	if codex() || deepReview(change) {
+		return model, reviewEffort("medium")
+	}
+	if os.Getenv("STACKRUDDER_REVIEW_MODEL") == "" && !strings.Contains(strings.ToLower(model), "haiku") {
+		model = "sonnet"
+	}
+	return model, reviewEffort("low")
+}
+
+func claudeReviewer(scratch, effort string) ([]string, error) {
 	settings, err := reviewSettings(scratch)
 	if err != nil {
 		return nil, err
 	}
 	file := filepath.Join(scratch, "settings.json")
-	return []string{"--print", "--verbose", "--output-format", "stream-json", "--no-session-persistence", "--effort", reviewEffort("low"),
+	return []string{"--print", "--verbose", "--output-format", "stream-json", "--no-session-persistence", "--effort", effort,
 		"--max-budget-usd", "2", "--setting-sources", "project,local", "--settings", file, "--strict-mcp-config",
 		"--disallowedTools", "Agent", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--json-schema", reviewSchema}, os.WriteFile(file, settings, 0o600)
 }
 
 // codexReviewer leaves out the user's configuration, because of its MCP servers.
 // shortcut: that also drops a custom model provider, and the check then reports that it did not finish; pass the provider on when someone needs it.
-func codexReviewer(scratch string) ([]string, error) {
+func codexReviewer(scratch, effort string) ([]string, error) {
 	file := filepath.Join(scratch, "schema.json")
 	args := []string{"exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--disable", "hooks",
-		"--sandbox", "workspace-write", "-c", "model_reasoning_effort=" + strconv.Quote(reviewEffort("medium")), "--output-schema", file}
+		"--sandbox", "workspace-write", "-c", "model_reasoning_effort=" + strconv.Quote(effort), "--output-schema", file}
 	if dir := goCache(); dir != "" {
 		args = append(args, "--add-dir", dir)
 	}

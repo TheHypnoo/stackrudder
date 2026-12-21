@@ -22,10 +22,10 @@ type Setting struct {
 var Known = []Setting{
 	{"STACKRUDDER_MCP", "MCP servers that Claude always loads, separated by commas", []string{"engram,codegraph", "all"}},
 	{"STACKRUDDER_CHECK", "Final check: by default risky changes, when you agree", []string{"auto", "always", "off"}},
-	{"STACKRUDDER_REVIEW_MODEL", "Model for the reviewer: by default the session's", []string{"haiku", "sonnet", "opus"}},
+	{"STACKRUDDER_REVIEW_MODEL", "Model for the reviewer: chosen for each change by default", []string{"haiku", "sonnet", "opus"}},
 	{"STACKRUDDER_WORKER_MODEL", "Model of the worker: sonnet in Claude, the newest Sol in Codex", []string{"haiku", "sonnet", "off"}},
 	{"STACKRUDDER_ADVISOR", "Claude's advisor model; none by default", []string{"opus", "fable"}},
-	{"STACKRUDDER_REVIEW_EFFORT", "Reasoning effort of the reviewer: low in Claude Code, medium in Codex", []string{"medium", "high"}},
+	{"STACKRUDDER_REVIEW_EFFORT", "Reasoning effort of the reviewer: chosen for each change by default", []string{"low", "medium", "high"}},
 	{"STACKRUDDER_WORKER_EFFORT", "Reasoning effort of Codex's worker: the model's default", []string{"low", "high"}},
 	{"STACKRUDDER_RISK_PATHS", "More paths whose change is risky, separated by commas", []string{"src/billing/**", "*.proto"}},
 	{"STACKRUDDER_IGNORE_PATHS", "Paths whose change never counts for the check, separated by commas", []string{"docs/**", "*.snap"}},

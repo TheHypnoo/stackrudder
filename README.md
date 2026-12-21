@@ -191,7 +191,10 @@ maintainability, such as unclear names or duplicated logic, which never send the
 back. The agent fixes the notes about its own change, leaves those marked "Pre-existing:"
 for you, and then tells you the result in a short extra turn,
 because some programs, such as Orca, do not show a hook's own message. A check that fails or takes over six minutes
-never blocks you. The
+never blocks you. In Claude Code StackRudder picks the reviewer for each change: Sonnet at
+low effort, which on ten known defects found every one that Opus found, sooner and for a
+third of the cost; or the session's model at medium effort for a change of more than 400
+lines or one to access, stored data or money. A Haiku session keeps Haiku. The
 reviewer is the session's own client. In Codex it ignores your `config.toml`, so it
 needs the standard provider, and its cost is not reported.
 
@@ -210,11 +213,11 @@ checked for the other's. Use a worktree for each.
 | `STACKRUDDER_CHECK=auto` | Check risky changes without asking |
 | `STACKRUDDER_CHECK=always` | Check every code change |
 | `STACKRUDDER_CHECK=off` | No final check, reminders or restored work |
-| `STACKRUDDER_REVIEW_MODEL` | Model for the reviewer; by default, the session's |
+| `STACKRUDDER_REVIEW_MODEL` | Model for the reviewer; chosen for each change by default (see above) |
 | `STACKRUDDER_WORKER_MODEL` | Model of the worker: by default `sonnet` in Claude and the newest Sol in Codex; `off` stops delegation |
 | `STACKRUDDER_ADVISOR` | Model of Claude's advisor, such as `opus`; none by default |
 | `STACKRUDDER_MCP` | MCP servers that Claude always loads, separated by commas; `all` loads every one |
-| `STACKRUDDER_REVIEW_EFFORT` | Reasoning effort of the reviewer; by default `low` in Claude Code and `medium` in Codex |
+| `STACKRUDDER_REVIEW_EFFORT` | Reasoning effort of the reviewer; chosen for each change by default, and `medium` in Codex |
 | `STACKRUDDER_WORKER_EFFORT` | Reasoning effort of Codex's worker; the model's default unless set |
 | `STACKRUDDER_RISK_PATHS` | More paths whose change is risky, such as `src/billing/**,*.proto` |
 | `STACKRUDDER_IGNORE_PATHS` | Paths whose change never counts for the check, such as `docs/**,**/fixtures/*.json,*.snap` |

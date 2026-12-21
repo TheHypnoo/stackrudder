@@ -1245,18 +1245,49 @@ func TestNotesTellOldCodeApart(t *testing.T) {
 	}
 }
 
-func TestClaudeReviewerThinksBriefly(t *testing.T) {
+func TestReviewerIsChosenByTheChange(t *testing.T) {
+	t.Setenv("STACKRUDDER_CLIENT", "claude")
+	t.Setenv("STACKRUDDER_REVIEW_MODEL", "")
 	t.Setenv("STACKRUDDER_REVIEW_EFFORT", "")
-	if got := reviewEffort("low"); got != "low" {
-		t.Fatalf("got %s", got)
+	small := "diff --git a/b.go b/b.go\n+x\n"
+	big := "diff --git a/b.go b/b.go\n" + strings.Repeat("+x\n", 401)
+	opus := session{input: input{Model: "claude-opus-5-5"}}
+	for name, c := range map[string]struct {
+		e                     session
+		change, model, effort string
+	}{
+		"a small change":  {opus, small, "sonnet", "low"},
+		"a large one":     {opus, big, "claude-opus-5-5", "medium"},
+		"access control":  {opus, "diff --git a/auth/login.go b/auth/login.go\n+x\n", "claude-opus-5-5", "medium"},
+		"stored data":     {opus, "diff --git a/migrations/2.sql b/migrations/2.sql\n+x\n", "claude-opus-5-5", "medium"},
+		"a Haiku session": {session{input: input{Model: "claude-haiku-5-5"}}, small, "claude-haiku-5-5", "low"},
+	} {
+		if model, effort := c.e.reviewChoice(c.change); model != c.model || effort != c.effort {
+			t.Errorf("%s: %s %s", name, model, effort)
+		}
 	}
-	args, err := claudeReviewer(t.TempDir())
-	if err != nil || !strings.Contains(strings.Join(args, " "), "--effort low") {
-		t.Fatalf("the Claude reviewer found the same defects at low effort, sooner: %v %v", args, err)
-	}
+	t.Setenv("STACKRUDDER_REVIEW_MODEL", "fable")
 	t.Setenv("STACKRUDDER_REVIEW_EFFORT", "high")
-	if got := reviewEffort("low"); got != "high" {
-		t.Fatalf("the user's choice must win: %s", got)
+	if model, effort := opus.reviewChoice(small); model != "fable" || effort != "high" {
+		t.Errorf("the user's choice must win: %s %s", model, effort)
+	}
+	t.Setenv("STACKRUDDER_CLIENT", "codex")
+	t.Setenv("STACKRUDDER_REVIEW_MODEL", "")
+	t.Setenv("STACKRUDDER_REVIEW_EFFORT", "")
+	if model, effort := opus.reviewChoice(small); model != "claude-opus-5-5" || effort != "medium" {
+		t.Errorf("Codex keeps the session's model at medium, which is all that was measured there: %s %s", model, effort)
+	}
+	p := setup(t, answer("pass", "false", "ran it"))
+	t.Setenv("STACKRUDDER_CLIENT", "")
+	p.hook("start", map[string]any{"model": "claude-opus-5-5"})
+	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	p.write("b.go", "package a // new\n")
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Added B. Risk: high (x)"}); !strings.Contains(got["systemMessage"], "s, sonnet low)") {
+		t.Errorf("the user should see which reviewer ran: %v", got)
+	}
+	args, err := claudeReviewer(t.TempDir(), "low")
+	if err != nil || !strings.Contains(strings.Join(args, " "), "--effort low") {
+		t.Fatalf("%v %v", args, err)
 	}
 }
 
