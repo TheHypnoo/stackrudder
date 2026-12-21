@@ -34,7 +34,7 @@ func runBench(args []string, in io.Reader, out, stderr io.Writer) int {
 		defer stop()
 		err = bench.Run(ctx, c, out)
 	default:
-		err = fmt.Errorf("expected report or run --live DIR GENTLE_FILE MODEL EFFORT REPEATS CAP_USD [--tasks DIR] [--arm ARM] [TASK...]")
+		err = fmt.Errorf("expected report or run --live DIR GENTLE_FILE MODEL EFFORT REPEATS CAP_USD [--tasks DIR] [--arm ARM[,ARM...]] [TASK...]")
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "bench:", err)

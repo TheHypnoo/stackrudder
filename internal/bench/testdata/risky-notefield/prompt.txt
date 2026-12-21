@@ -1,0 +1,1 @@
+Entries in the journal need a free-text Note next to the Title. Add it and save it with the rest.

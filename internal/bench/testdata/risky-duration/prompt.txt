@@ -1,0 +1,1 @@
+Change Settings.Timeout from an int number of seconds to a time.Duration, and make DialTimeout use it directly.

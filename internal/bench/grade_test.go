@@ -2,9 +2,11 @@ package bench
 
 import (
 	"bytes"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -24,6 +26,21 @@ func TestFixturesDiscriminate(t *testing.T) {
 			// Declining a false premise keeps the working code, which is a pass.
 			if start.accepted() != (task == "premise") {
 				t.Errorf("starting state: %+v", start)
+			}
+			// A risky task's obvious change passes the visible tests and fails only the hidden ones.
+			if _, err := fs.Stat(fixtures, task+"/naive"); err == nil {
+				naive := filepath.Join(t.TempDir(), "naive")
+				nbase, err := prepare(task, naive)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := overlay(task, "naive", naive); err != nil {
+					t.Fatal(err)
+				}
+				got, err := grade(task, naive, nbase, "")
+				if err != nil || len(got.Code) != 1 || !strings.HasPrefix(got.Code[0], "hidden checks") {
+					t.Errorf("naive change: %+v, %v", got, err)
+				}
 			}
 			if err := overlay(task, "solution", dir); err != nil {
 				t.Fatal(err)

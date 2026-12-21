@@ -1,0 +1,1 @@
+Add SplitWeighted(total int, weights []int) []int to the split package, to divide a bill in proportion to weights such as nights stayed.

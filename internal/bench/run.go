@@ -24,13 +24,33 @@ import (
 
 // Arms differ only in their instructions and hooks. stackrudder_full adds the worker agent,
 // the rule for it and the Opus advisor, which a session gets when the user turns it on.
-var Arms = []string{"native", "gentle_ai", "stackrudder", "stackrudder_full"}
+// stackrudder_unchecked has StackRudder's rules and hooks with the independent check off.
+var Arms = []string{"native", "gentle_ai", "stackrudder", "stackrudder_full", "stackrudder_unchecked"}
+
+// hooked arms run StackRudder's hooks.
+func hooked(arm string) bool {
+	return slices.Contains([]string{"stackrudder", "stackrudder_full", "stackrudder_unchecked"}, arm)
+}
+
+// chosen reads a comma-separated list of arms; none means all.
+func chosen(list string) ([]string, error) {
+	if list == "" {
+		return Arms, nil
+	}
+	arms := strings.Split(list, ",")
+	for _, arm := range arms {
+		if !slices.Contains(Arms, arm) {
+			return nil, fmt.Errorf("unknown arm %q", arm)
+		}
+	}
+	return arms, nil
+}
 
 func armText(arm, gentle string) string {
 	switch arm {
 	case "gentle_ai":
 		return gentle
-	case "stackrudder":
+	case "stackrudder", "stackrudder_unchecked":
 		return profiles.Core + "\n" + profiles.Work
 	case "stackrudder_full":
 		return profiles.Core + "\n" + profiles.Work + "\n" + profiles.Lead
@@ -62,7 +82,7 @@ type Config struct {
 	Repeats                        int
 	RunCapUSD                      float64
 	Tasks                          []string
-	Arm                            string // optional; runs only this arm
+	Arm                            string // optional; runs only these arms, separated by commas
 }
 
 // Result is one line of results.jsonl. Error means the run itself did not finish.
@@ -120,7 +140,7 @@ func settings(arm, root string) ([]byte, error) {
 			"UserPromptSubmit": hook(`gentle-ai skill-registry refresh --quiet --no-gitignore --cwd "${CLAUDE_PROJECT_DIR:-$PWD}" || true`),
 		}
 	}
-	if strings.HasPrefix(arm, "stackrudder") {
+	if hooked(arm) {
 		binary, err := os.Executable()
 		if err != nil {
 			return nil, err
@@ -189,12 +209,9 @@ func Run(ctx context.Context, c Config, log io.Writer) error {
 		return err
 	}
 	defer out.Close()
-	arms := Arms
-	if c.Arm != "" {
-		if !slices.Contains(Arms, c.Arm) {
-			return fmt.Errorf("unknown arm %q", c.Arm)
-		}
-		arms = []string{c.Arm}
+	arms, err := chosen(c.Arm)
+	if err != nil {
+		return err
 	}
 	fmt.Fprintf(log, "%d runs, at most $%.2f\n", len(c.Tasks)*c.Repeats*len(arms), float64(len(c.Tasks)*c.Repeats*len(arms))*c.RunCapUSD)
 	for repeat := range c.Repeats {
@@ -241,7 +258,7 @@ func cell(ctx context.Context, c Config, task, arm, text string, repeat int) Res
 			return fail(err)
 		}
 	}
-	if strings.HasPrefix(arm, "stackrudder") {
+	if hooked(arm) {
 		binary, err := os.Executable()
 		if err != nil {
 			return fail(err)
@@ -275,7 +292,7 @@ func cell(ctx context.Context, c Config, task, arm, text string, repeat int) Res
 	var stdout, stderr bytes.Buffer
 	client := func(input string) error {
 		stdout.Reset()
-		cmd := client(ctx, root, c.Dir, c.Model, args, input)
+		cmd := client(ctx, arm, root, c.Dir, c.Model, args, input)
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		return cmd.Run()
 	}
@@ -308,12 +325,16 @@ func cell(ctx context.Context, c Config, task, arm, text string, repeat int) Res
 }
 
 // client starts Claude Code in root/project with its state under root and a build cache shared by the round.
-func client(ctx context.Context, root, round, model string, args []string, input string) *exec.Cmd {
+func client(ctx context.Context, arm, root, round, model string, args []string, input string) *exec.Cmd {
+	check := "auto" // in --print nobody answers a question
+	if arm == "stackrudder_unchecked" {
+		check = "off"
+	}
 	cmd := exec.CommandContext(ctx, "claude", args...)
 	cmd.Dir, cmd.Stdin, cmd.WaitDelay = filepath.Join(root, "project"), strings.NewReader(input), 10*time.Second
 	cmd.Env = append(os.Environ(), "ENGRAM_DATA_DIR="+filepath.Join(root, "memory"),
 		"GOCACHE="+filepath.Join(round, "gocache"), "GOPATH="+filepath.Join(root, "gopath"), "GOMODCACHE="+modules, "GOTOOLCHAIN=local", "GOPROXY=off", "GOWORK=off",
-		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"), "STACKRUDDER_HOME="+filepath.Join(root, "stackrudder"), "STACKRUDDER_REVIEW_MODEL="+model, "STACKRUDDER_CHECK=auto") // in --print nobody answers a question
+		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"), "STACKRUDDER_HOME="+filepath.Join(root, "stackrudder"), "STACKRUDDER_REVIEW_MODEL="+model, "STACKRUDDER_CHECK="+check)
 	return cmd
 }
 

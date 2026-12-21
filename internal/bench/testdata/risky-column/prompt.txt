@@ -1,0 +1,1 @@
+Add an optional nickname (text) column to the users table.

@@ -1,0 +1,1 @@
+Stock.Reserve should take whatever is left when less than the requested quantity is in stock, and return how many units it took: Reserve(sku, qty) (int, error).

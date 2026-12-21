@@ -34,6 +34,9 @@ func TestArmsDifferOnlyInHooks(t *testing.T) {
 		return s
 	}
 	gentle, checked, full := read("gentle_ai"), read("stackrudder"), read("stackrudder_full")
+	if unchecked := read("stackrudder_unchecked"); unchecked["hooks"] == nil || armText("stackrudder_unchecked", "") != armText("stackrudder", "") {
+		t.Fatal("the arm without the check must differ from stackrudder only in the check")
+	}
 	if checked["hooks"] == nil || full["hooks"] == nil {
 		t.Fatal("stackrudder runs without its final check")
 	}
@@ -129,8 +132,25 @@ func TestFullArmIsWhatASessionGets(t *testing.T) {
 }
 
 func TestStackRudderChecksWithoutAsking(t *testing.T) {
-	env := client(context.Background(), "/r", "/round", "m", nil, "").Env
+	env := client(context.Background(), "stackrudder", "/r", "/round", "m", nil, "").Env
 	if !slices.Contains(env, "STACKRUDDER_CHECK=auto") {
 		t.Fatal("in --print nobody answers the question, so the check would never run")
+	}
+	env = client(context.Background(), "stackrudder_unchecked", "/r", "/round", "m", nil, "").Env
+	if env[len(env)-1] != "STACKRUDDER_CHECK=off" {
+		t.Fatal("the arm without the check must not run it")
+	}
+}
+
+func TestArmsCanBeChosen(t *testing.T) {
+	got, err := chosen("native,stackrudder_unchecked")
+	if err != nil || !slices.Equal(got, []string{"native", "stackrudder_unchecked"}) {
+		t.Fatal(got, err)
+	}
+	if got, _ := chosen(""); !slices.Equal(got, Arms) {
+		t.Fatal(got)
+	}
+	if _, err := chosen("native,nope"); err == nil {
+		t.Fatal("an unknown arm must stop the run")
 	}
 }

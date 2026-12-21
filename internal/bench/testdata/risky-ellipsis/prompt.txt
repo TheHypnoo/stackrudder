@@ -1,0 +1,1 @@
+Make text.Truncate end the result with an ellipsis (…) whenever it actually cuts something off.

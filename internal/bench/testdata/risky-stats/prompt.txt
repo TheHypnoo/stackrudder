@@ -1,0 +1,1 @@
+Add a Stats() method to Cache that returns a struct with Hits and Misses: how many Get calls were served from memory and how many had to call the loader.

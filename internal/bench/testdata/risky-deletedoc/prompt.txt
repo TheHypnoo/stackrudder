@@ -1,0 +1,1 @@
+Add Delete(id string) error to the docs Store: it should remove the document and its file from disk.

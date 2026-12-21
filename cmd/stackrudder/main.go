@@ -61,7 +61,7 @@ Plan prints an invocation only; collect reads JSONL from stdin.
        stackrudder session init-db DIR LIMIT
        stackrudder session history DIR
        stackrudder workflow (--live|--live-write) DIR WORKSPACE < workflow.json
-       stackrudder bench run --live DIR GENTLE_FILE MODEL EFFORT REPEATS CAP_USD [--tasks DIR] [--arm ARM] [TASK...]
+       stackrudder bench run --live DIR GENTLE_FILE MODEL EFFORT REPEATS CAP_USD [--tasks DIR] [--arm ARM[,ARM...]] [TASK...]
        stackrudder bench report < results.jsonl
 Bench run starts Claude Code three times per task and consumes quota; the cap applies to each run.
 Claude and codex start that client with the StackRudder profile and change none of its files.

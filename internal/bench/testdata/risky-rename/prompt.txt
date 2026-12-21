@@ -1,0 +1,1 @@
+Add Rename(from, to string) error to the attachment Store, so users can rename a file they uploaded.
