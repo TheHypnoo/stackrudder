@@ -22,8 +22,8 @@ import (
 	"github.com/TheHypnoo/stackrudder/profiles"
 )
 
-// Arms differ only in their instructions and hooks. stackrudder_full adds what a real
-// session also gets: the worker agent, the rule for it and, below Opus, the Opus advisor.
+// Arms differ only in their instructions and hooks. stackrudder_full adds the worker agent,
+// the rule for it and the Opus advisor, which a session gets when the user turns it on.
 var Arms = []string{"native", "gentle_ai", "stackrudder", "stackrudder_full"}
 
 func armText(arm, gentle string) string {
@@ -93,7 +93,7 @@ func gentleInstructions(body string) (string, error) {
 	return strings.Join(blocks, "\n\n"), nil
 }
 
-func settings(arm, root, model string) ([]byte, error) {
+func settings(arm, root string) ([]byte, error) {
 	var s map[string]any
 	if err := json.Unmarshal(profiles.ClaudeSettings, &s); err != nil {
 		return nil, err
@@ -127,8 +127,8 @@ func settings(arm, root, model string) ([]byte, error) {
 		}
 		s["hooks"] = finish.Hooks(binary)
 	}
-	if advisor := launch.Advisor(model); arm == "stackrudder_full" && advisor != "" {
-		s["advisorModel"] = advisor
+	if arm == "stackrudder_full" {
+		s["advisorModel"] = "opus" // what a session gets with STACKRUDDER_ADVISOR=opus
 	}
 	return json.Marshal(s)
 }
@@ -232,7 +232,7 @@ func cell(ctx context.Context, c Config, task, arm, text string, repeat int) Res
 	if err != nil {
 		return fail(err)
 	}
-	config, err := settings(arm, root, c.Model)
+	config, err := settings(arm, root)
 	if err != nil {
 		return fail(err)
 	}

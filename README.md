@@ -100,11 +100,10 @@ Sonnet for code whose design is decided. Anthropic measured forced delegation as
 with no gain, and a cold worker rereads what the session already has. The worker starts with the programming
 tools only, without your MCP servers and skills.
 
-Upwards, a session on Sonnet or Haiku gets Claude's own advisor tool with Opus: at a hard
-decision the model can consult Opus, which reads the whole conversation, for about
-0.11 USD a time. Above Opus there is only Fable, which costs more and on some plans is
-billed apart, so an Opus session gets an advisor only when you set `STACKRUDDER_ADVISOR`.
-An `advisorModel` in your own settings is left as it is.
+Claude's own advisor tool, which lets the model consult a stronger one at a hard decision,
+is off unless you set `STACKRUDDER_ADVISOR`. On 37 real fixes, a Haiku session with an Opus
+advisor cost three times as much and solved no task more. An `advisorModel` in your own
+settings is left as it is.
 
 In `stackrudder codex` the same split happens while you use an Astra model, with the
 newest Sol your account offers as the worker. It needs StackRudder's hooks, because only
@@ -212,7 +211,7 @@ checked for the other's. Use a worktree for each.
 | `STACKRUDDER_CHECK=off` | No final check, reminders or restored work |
 | `STACKRUDDER_REVIEW_MODEL` | Model for the reviewer; by default, the session's |
 | `STACKRUDDER_WORKER_MODEL` | Model of the worker: by default `sonnet` in Claude and the newest Sol in Codex; `off` stops delegation |
-| `STACKRUDDER_ADVISOR` | Model of Claude's advisor: by default `opus` for a Sonnet or Haiku session and none for Opus or Fable; `off` for none |
+| `STACKRUDDER_ADVISOR` | Model of Claude's advisor, such as `opus`; none by default |
 | `STACKRUDDER_MCP` | MCP servers that Claude always loads, separated by commas; `all` loads every one |
 | `STACKRUDDER_REVIEW_EFFORT` | Reasoning effort of the reviewer; `medium` by default |
 | `STACKRUDDER_WORKER_EFFORT` | Reasoning effort of Codex's worker; the model's default unless set |

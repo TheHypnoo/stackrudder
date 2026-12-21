@@ -198,18 +198,12 @@ func TestAdvisorIsAStrongerModel(t *testing.T) {
 		env, settings string
 		want          string
 	}{
-		"sonnet session":        {args: []string{"--model", "sonnet"}, want: "opus"},
-		"haiku by full name":    {args: []string{"--model=claude-haiku-5-5"}, want: "opus"},
-		"opus has none above":   {args: []string{"--model", "opus"}},
-		"fable neither":         {args: []string{"--model", "fable"}},
-		"model of the settings": {settings: `{"model":"sonnet"}`, want: "opus"},
-		"opus in the settings":  {settings: `{"model":"opus[1m]"}`},
-		"argument wins":         {args: []string{"--model", "sonnet"}, settings: `{"model":"opus"}`, want: "opus"},
-		"variable":              {env: "ANTHROPIC_MODEL=claude-haiku-5-5", want: "opus"},
-		"unknown model":         {},
-		"the user's own":        {args: []string{"--model", "sonnet"}, settings: `{"advisorModel":"fable"}`},
-		"off":                   {args: []string{"--model", "sonnet"}, env: "STACKRUDDER_ADVISOR=off"},
-		"chosen":                {args: []string{"--model", "opus"}, env: "STACKRUDDER_ADVISOR=fable", want: "fable"},
+		"sonnet session":  {args: []string{"--model", "sonnet"}},
+		"haiku session":   {args: []string{"--model=claude-haiku-5-5"}},
+		"named for haiku": {args: []string{"--model", "haiku"}, env: "STACKRUDDER_ADVISOR=opus", want: "opus"},
+		"the user's own":  {args: []string{"--model", "sonnet"}, settings: `{"advisorModel":"fable"}`},
+		"off":             {args: []string{"--model", "sonnet"}, env: "STACKRUDDER_ADVISOR=off"},
+		"chosen":          {args: []string{"--model", "opus"}, env: "STACKRUDDER_ADVISOR=fable", want: "fable"},
 	} {
 		user := t.TempDir()
 		if c.settings != "" {
@@ -243,7 +237,7 @@ func TestSessionsKeepTheirOwnFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, _ := os.ReadFile(first[1])
-	second, _, err := Claude(user, cache, "/bin/echo", []string{"--model", "opus"}, []string{"PATH=/bin", "STACKRUDDER_WORKER_MODEL=off"})
+	second, _, err := Claude(user, cache, "/bin/echo", []string{"--model", "opus"}, []string{"PATH=/bin", "STACKRUDDER_WORKER_MODEL=off", "STACKRUDDER_ADVISOR=opus"})
 	if err != nil {
 		t.Fatal(err)
 	}

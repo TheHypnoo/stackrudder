@@ -64,7 +64,7 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	if err != nil {
 		return nil, nil, err
 	}
-	if model := advisor(args, env, mine.Model, mine.AdvisorModel); model != "" {
+	if model := advisor(env); model != "" {
 		settings["advisorModel"] = model
 	}
 	instructions, worker := profiles.Core+"\n"+profiles.Work, profiles.Worker
@@ -264,8 +264,8 @@ func statusLine(binary string, theirs map[string]any) map[string]any {
 
 // userSettings reads the few keys of the user's Claude settings that StackRudder adapts to.
 func userSettings(userDir string) (s struct {
-	OutputStyle, Model, AdvisorModel string
-	StatusLine                       map[string]any
+	OutputStyle string
+	StatusLine  map[string]any
 }, err error) {
 	file := filepath.Join(userDir, "settings.json")
 	body, err := os.ReadFile(file)
@@ -293,31 +293,11 @@ func Worker(prompt, model string, servers []string) map[string]any {
 	return map[string]any{"description": workerUse, "prompt": prompt, "model": model, "tools": tools}
 }
 
-// Advisor is the advisor a session on model gets when the user chose none.
-func Advisor(model string) string { return advisor(nil, nil, model, "") }
-
-// advisor picks the model that Claude's own advisor tool consults: Opus for a session on
-// a cheaper model. Above Opus there is only Fable, which costs more and on some plans is
-// billed apart, so an Opus or Fable session gets one only when the user names it.
-func advisor(args, env []string, model, own string) string {
-	if chosen := lookup(env, "STACKRUDDER_ADVISOR"); chosen != "" || own != "" {
-		return strings.TrimSuffix(chosen, "off") // the user's own setting applies by itself
-	}
-	if m := lookup(env, "ANTHROPIC_MODEL"); m != "" {
-		model = m
-	}
-	for i, arg := range args {
-		if m, ok := strings.CutPrefix(arg, "--model="); ok {
-			model = m
-		} else if arg == "--model" && i+1 < len(args) {
-			model = args[i+1]
-		}
-	}
-	model = strings.ToLower(model)
-	if strings.Contains(model, "sonnet") || strings.Contains(model, "haiku") {
-		return "opus"
-	}
-	return "" // an unknown model may already be the strongest
+// advisor is the model of Claude's own advisor tool, only when the user names one: on 37
+// real fixes an Opus advisor tripled a Haiku session's cost and solved no task more. An
+// advisorModel in the user's own settings applies by itself.
+func advisor(env []string) string {
+	return strings.TrimSuffix(lookup(env, "STACKRUDDER_ADVISOR"), "off")
 }
 
 func lookup(env []string, name string) string {

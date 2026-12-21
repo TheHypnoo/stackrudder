@@ -23,7 +23,7 @@ func TestGentleInstructionsDropPersonalRules(t *testing.T) {
 
 func TestArmsDifferOnlyInHooks(t *testing.T) {
 	read := func(arm string) map[string]any {
-		body, err := settings(arm, "/tmp/x", "claude-haiku-5-5")
+		body, err := settings(arm, "/tmp/x")
 		if err != nil {
 			t.Fatal(err)
 		}
