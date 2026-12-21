@@ -135,11 +135,11 @@ func TestFullArmIsWhatASessionGets(t *testing.T) {
 
 func TestStackRudderChecksWithoutAsking(t *testing.T) {
 	env := client(context.Background(), "stackrudder", "/r", "/round", "m", nil, "").Env
-	if !slices.Contains(env, "STACKRUDDER_CHECK=auto") {
+	if last(env, "STACKRUDDER_CHECK") != "auto" {
 		t.Fatal("in --print nobody answers the question, so the check would never run")
 	}
 	env = client(context.Background(), "stackrudder_unchecked", "/r", "/round", "m", nil, "").Env
-	if env[len(env)-1] != "STACKRUDDER_CHECK=off" {
+	if last(env, "STACKRUDDER_CHECK") != "off" {
 		t.Fatal("the arm without the check must not run it")
 	}
 }
@@ -170,13 +170,18 @@ func TestGentleHooksAreNotSilenced(t *testing.T) {
 	}
 	t.Setenv("PATH", silenced+sep+real)
 	env := client(context.Background(), "gentle_ai", "/r", "/round", "m", nil, "").Env
-	path := "" // as in exec, the last one wins
+	if path := last(env, "PATH"); strings.Contains(path, silenced) || !strings.Contains(path, real) {
+		t.Fatal(env)
+	}
+}
+
+// last is the value a command started with env sees: as in exec, the last one wins.
+func last(env []string, name string) string {
+	value := ""
 	for _, e := range env {
-		if p, ok := strings.CutPrefix(e, "PATH="); ok {
-			path = p
+		if v, ok := strings.CutPrefix(e, name+"="); ok {
+			value = v
 		}
 	}
-	if strings.Contains(path, silenced) || !strings.Contains(path, real) {
-		t.Fatal(path)
-	}
+	return value
 }

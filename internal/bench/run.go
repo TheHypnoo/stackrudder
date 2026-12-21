@@ -25,12 +25,12 @@ import (
 // Arms differ only in their instructions and hooks. stackrudder_full adds the worker agent,
 // the rule for it and the Opus advisor, which a session gets when the user turns it on.
 // stackrudder_unchecked has StackRudder's rules and hooks with the independent check off.
-var Arms = []string{"native", "gentle_ai", "stackrudder", "stackrudder_full", "stackrudder_unchecked"}
+var Arms = append([]string{"native", "gentle_ai"}, stackrudderArms...)
 
-// hooked arms run StackRudder's hooks.
-func hooked(arm string) bool {
-	return slices.Contains([]string{"stackrudder", "stackrudder_full", "stackrudder_unchecked"}, arm)
-}
+// stackrudderArms run StackRudder's hooks.
+var stackrudderArms = []string{"stackrudder", "stackrudder_full", "stackrudder_unchecked"}
+
+func hooked(arm string) bool { return slices.Contains(stackrudderArms, arm) }
 
 // chosen reads a comma-separated list of arms; none means all.
 func chosen(list string) ([]string, error) {

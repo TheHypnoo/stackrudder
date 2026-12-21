@@ -187,8 +187,9 @@ check yet is kept, so a later check covers it and everything since. Ask for a re
 at any time to check the current change. When the check sends a change back, the reviewer
 runs its failing test again on the fix once the agent stops, and the agent hears once
 more if it still fails. Besides its verdict the reviewer may give up to three notes on
-maintainability, such as unclear names or duplicated logic, which you see and which
-never send the change back. The agent then tells you the result in a short extra turn,
+maintainability, such as unclear names or duplicated logic, which never send the change
+back. The agent fixes the notes about its own change, leaves those marked "Pre-existing:"
+for you, and then tells you the result in a short extra turn,
 because some programs, such as Orca, do not show a hook's own message. A check that fails or takes over six minutes
 never blocks you. The
 reviewer is the session's own client. In Codex it ignores your `config.toml`, so it

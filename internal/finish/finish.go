@@ -370,6 +370,11 @@ func report(answer map[string]any) map[string]any {
 // relayAsk ends the reason of a stop that only has the agent tell the user a check's result.
 const relayAsk = "(For the agent: tell the user this result in one or two sentences in their language, with any notes as a short list. Add nothing else and change nothing unless they ask.)"
 
+// fixNotes ends it instead when the check left notes: the user wants those on their change fixed.
+const fixNotes = "(For the agent: fix each note above that is about this change and run its tests, without asking. Then tell the user the result and what you fixed in one or two sentences in their language, and list the notes marked \"Pre-existing:\" without fixing them.)"
+
+const notesHeader = "\nNotes on maintainability, which do not block the change:"
+
 // told has the agent tell the user a check's result in a short extra turn, because some
 // programs, such as Orca, do not show the hook's own message. Claude Code and Orca show
 // the reason itself, so it starts with the result.
@@ -382,7 +387,11 @@ func told(answer map[string]any) map[string]any {
 		return answer
 	}
 	answer["decision"] = "block"
-	answer["reason"] = answer["systemMessage"].(string) + "\n\n" + relayAsk
+	ask := relayAsk
+	if strings.Contains(answer["systemMessage"].(string), notesHeader) {
+		ask = fixNotes
+	}
+	answer["reason"] = answer["systemMessage"].(string) + "\n\n" + ask
 	return answer
 }
 
@@ -827,7 +836,7 @@ func (e session) check(turns []turn, change string) (answer map[string]any, bloc
 		notes += "\n- " + sentences(n, 500)
 	}
 	if notes != "" {
-		notes = "\nNotes on maintainability, which do not block the change:" + notes
+		notes = notesHeader + notes
 	}
 	switch record.Outcome {
 	case "pass":

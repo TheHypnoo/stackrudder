@@ -1018,7 +1018,7 @@ fi`)
 // decisionOf names a stop that only has the agent tell the user a check's result "relay".
 func decisionOf(got map[string]string) string {
 	// The user may see the reason too, so it reads as the result first.
-	if got["decision"] == "block" && strings.HasPrefix(got["reason"], "StackRudder: ") && strings.HasSuffix(got["reason"], relayAsk) {
+	if got["decision"] == "block" && strings.HasPrefix(got["reason"], "StackRudder: ") && (strings.HasSuffix(got["reason"], relayAsk) || strings.HasSuffix(got["reason"], fixNotes)) {
 		return "relay"
 	}
 	return got["decision"]
@@ -1257,5 +1257,16 @@ func TestClaudeReviewerThinksBriefly(t *testing.T) {
 	t.Setenv("STACKRUDDER_REVIEW_EFFORT", "high")
 	if got := reviewEffort("low"); got != "high" {
 		t.Fatalf("the user's choice must win: %s", got)
+	}
+}
+
+// The user wants the notes on their change fixed, not only reported.
+func TestAgentFixesTheNotes(t *testing.T) {
+	got := told(report(note("an independent check found no defect (3 s): ran it." + notesHeader + "\n- b.go: unclear name")))
+	if got["decision"] != "block" || !strings.HasSuffix(got["reason"].(string), fixNotes) || strings.Contains(got["reason"].(string), "change nothing") {
+		t.Fatalf("got %v", got)
+	}
+	if got := told(report(note("an independent check found no defect (3 s): ran it."))); !strings.HasSuffix(got["reason"].(string), relayAsk) {
+		t.Fatalf("without notes the agent only tells the result: %v", got)
 	}
 }
