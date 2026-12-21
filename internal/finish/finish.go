@@ -778,8 +778,12 @@ var (
 
 // wanted limits the final check to risky changes, because it costs about as much as the change.
 func wanted(answer string, files []string) bool {
-	own := func(file string) bool { return matches("STACKRUDDER_RISK_PATHS", file) }
-	return os.Getenv("STACKRUDDER_CHECK") == "always" || riskLine.MatchString(answer) || slices.ContainsFunc(files, riskPath.MatchString) || slices.ContainsFunc(files, own)
+	return os.Getenv("STACKRUDDER_CHECK") == "always" || riskLine.MatchString(answer) || slices.ContainsFunc(files, riskyFile)
+}
+
+// riskyFile is a path where a defect costs most: built in, or named by the user.
+func riskyFile(file string) bool {
+	return riskPath.MatchString(file) || matches("STACKRUDDER_RISK_PATHS", file)
 }
 
 // counted leaves out the files the user said never count for the check.
@@ -822,7 +826,7 @@ func matches(variable, file string) bool {
 func (e session) check(turns []turn, change string) (answer map[string]any, blocked bool, err error) {
 	change = fit(change, maxChange)
 	started := time.Now()
-	model, effort := e.reviewChoice(change)
+	model, effort := e.reviewChoice(deepReview(change))
 	v, cost, err := e.review(turns, change, model, effort)
 	record := Record{Session: e.Session, Outcome: v.Verdict, Reason: v.Reason, Notes: v.Notes, CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds(), Model: strings.TrimSpace(model + " " + effort)}
 	if err != nil {
@@ -911,7 +915,7 @@ func (e session) tryFix() (map[string]any, error) {
 		return nil, err
 	}
 	started := time.Now()
-	model, effort := e.reviewChoice("") // it only runs the failing test again
+	model, effort := e.reviewChoice(false) // it only runs the failing test again
 	v, cost, err := e.reviewer(fmt.Sprintf(fixPrompt, p.File, p.Command), model, effort, func(project string) error {
 		file := filepath.Join(project, p.File)
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
@@ -919,7 +923,7 @@ func (e session) tryFix() (map[string]any, error) {
 		}
 		return os.WriteFile(file, []byte(p.Test), 0o644)
 	})
-	record := Record{Session: e.Session, Outcome: "fixed", Reason: "the test that showed the defect passes", CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds()}
+	record := Record{Session: e.Session, Outcome: "fixed", Reason: "the test that showed the defect passes", CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds(), Model: strings.TrimSpace(model + " " + effort)}
 	output, failed := lastFailure(v.ran, p.Command)
 	switch {
 	case err != nil:

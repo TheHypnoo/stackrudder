@@ -1249,6 +1249,8 @@ func TestReviewerIsChosenByTheChange(t *testing.T) {
 	t.Setenv("STACKRUDDER_CLIENT", "claude")
 	t.Setenv("STACKRUDDER_REVIEW_MODEL", "")
 	t.Setenv("STACKRUDDER_REVIEW_EFFORT", "")
+	t.Setenv("STACKRUDDER_RISK_PATHS", "core/ledger.go")
+	t.Setenv("STACKRUDDER_IGNORE_PATHS", "gen/**")
 	small := "diff --git a/b.go b/b.go\n+x\n"
 	big := "diff --git a/b.go b/b.go\n" + strings.Repeat("+x\n", 401)
 	opus := session{input: input{Model: "claude-opus-5-5"}}
@@ -1256,25 +1258,28 @@ func TestReviewerIsChosenByTheChange(t *testing.T) {
 		e                     session
 		change, model, effort string
 	}{
-		"a small change":  {opus, small, "sonnet", "low"},
-		"a large one":     {opus, big, "claude-opus-5-5", "medium"},
-		"access control":  {opus, "diff --git a/auth/login.go b/auth/login.go\n+x\n", "claude-opus-5-5", "medium"},
-		"stored data":     {opus, "diff --git a/migrations/2.sql b/migrations/2.sql\n+x\n", "claude-opus-5-5", "medium"},
-		"a Haiku session": {session{input: input{Model: "claude-haiku-5-5"}}, small, "claude-haiku-5-5", "low"},
+		"a small change":        {opus, small, "sonnet", "low"},
+		"a large one":           {opus, big, "claude-opus-5-5", "medium"},
+		"access control":        {opus, "diff --git a/auth/login.go b/auth/login.go\n+x\n", "claude-opus-5-5", "medium"},
+		"stored data":           {opus, "diff --git a/migrations/2.sql b/migrations/2.sql\n+x\n", "claude-opus-5-5", "medium"},
+		"a Haiku session":       {session{input: input{Model: "claude-haiku-5-5"}}, small, "claude-haiku-5-5", "low"},
+		"the user's risky path": {opus, "diff --git a/core/ledger.go b/core/ledger.go\n+x\n", "claude-opus-5-5", "medium"},
+		"an ignored file":       {opus, "diff --git a/gen/big.go b/gen/big.go\n" + strings.Repeat("+x\n", 401), "sonnet", "low"},
+		"a lockfile":            {opus, "diff --git a/go.sum b/go.sum\n" + strings.Repeat("+x\n", 401), "sonnet", "low"},
 	} {
-		if model, effort := c.e.reviewChoice(c.change); model != c.model || effort != c.effort {
+		if model, effort := c.e.reviewChoice(deepReview(c.change)); model != c.model || effort != c.effort {
 			t.Errorf("%s: %s %s", name, model, effort)
 		}
 	}
 	t.Setenv("STACKRUDDER_REVIEW_MODEL", "fable")
 	t.Setenv("STACKRUDDER_REVIEW_EFFORT", "high")
-	if model, effort := opus.reviewChoice(small); model != "fable" || effort != "high" {
+	if model, effort := opus.reviewChoice(deepReview(small)); model != "fable" || effort != "high" {
 		t.Errorf("the user's choice must win: %s %s", model, effort)
 	}
 	t.Setenv("STACKRUDDER_CLIENT", "codex")
 	t.Setenv("STACKRUDDER_REVIEW_MODEL", "")
 	t.Setenv("STACKRUDDER_REVIEW_EFFORT", "")
-	if model, effort := opus.reviewChoice(small); model != "claude-opus-5-5" || effort != "medium" {
+	if model, effort := opus.reviewChoice(deepReview(small)); model != "claude-opus-5-5" || effort != "medium" {
 		t.Errorf("Codex keeps the session's model at medium, which is all that was measured there: %s %s", model, effort)
 	}
 	p := setup(t, answer("pass", "false", "ran it"))

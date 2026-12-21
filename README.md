@@ -193,8 +193,9 @@ for you, and then tells you the result in a short extra turn,
 because some programs, such as Orca, do not show a hook's own message. A check that fails or takes over six minutes
 never blocks you. In Claude Code StackRudder picks the reviewer for each change: Sonnet at
 low effort, which on ten known defects found every one that Opus found, sooner and for a
-third of the cost; or the session's model at medium effort for a change of more than 400
-lines or one to access, stored data or money. A Haiku session keeps Haiku. The
+third of the cost; or the session's model at medium effort for a change to a risky path
+(the built-in ones and `STACKRUDDER_RISK_PATHS`) or of more than 400 lines, not counting
+ignored files and lockfiles. A Haiku session keeps Haiku. The
 reviewer is the session's own client. In Codex it ignores your `config.toml`, so it
 needs the standard provider, and its cost is not reported.
 

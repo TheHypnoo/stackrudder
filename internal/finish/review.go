@@ -214,32 +214,33 @@ func reviewEffort(fallback string) string {
 	return fallback
 }
 
-// deepReview is a change where a missed defect costs most: large, or to access, stored data or money.
+// lockfile is written by a tool, so its size says nothing about the change.
+var lockfile = regexp.MustCompile(`(^|/)(go\.sum|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Gemfile\.lock|composer\.lock)$`)
+
+// deepReview is a change where a missed defect costs most: one to a risky path, or more
+// than 400 changed lines in files that count.
 func deepReview(change string) bool {
-	lines := 0
+	lines, counts := 0, false
 	for line := range strings.Lines(change) {
-		if (strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-")) && !strings.HasPrefix(line, "+++") && !strings.HasPrefix(line, "---") {
+		if m := changedFile.FindStringSubmatch(line); m != nil {
+			if riskyFile(m[1]) {
+				return true
+			}
+			counts = !lockfile.MatchString(m[1]) && len(counted([]string{m[1]})) > 0
+		} else if counts && (strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-")) && !strings.HasPrefix(line, "+++") && !strings.HasPrefix(line, "---") {
 			lines++
 		}
 	}
-	if lines > 400 {
-		return true
-	}
-	for _, m := range changedFile.FindAllStringSubmatch(change, -1) {
-		if slices.ContainsFunc(focusAreas, func(a focusArea) bool { return a.paths.MatchString(m[1]) }) {
-			return true
-		}
-	}
-	return false
+	return lines > 400
 }
 
 // reviewChoice picks the reviewer's model and effort, unless the user set them. In Claude
 // Code, Sonnet at low effort found all ten known defects that Opus found, sooner and for a
 // third of the cost; a deep review gets the session's model at medium. A Haiku session keeps
 // Haiku. Codex keeps the session's model at medium, the only setting measured there.
-func (e session) reviewChoice(change string) (model, effort string) {
+func (e session) reviewChoice(deep bool) (model, effort string) {
 	model = e.reviewModel()
-	if codex() || deepReview(change) {
+	if codex() || deep {
 		return model, reviewEffort("medium")
 	}
 	if os.Getenv("STACKRUDDER_REVIEW_MODEL") == "" && !strings.Contains(strings.ToLower(model), "haiku") {
