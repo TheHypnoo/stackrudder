@@ -1244,3 +1244,18 @@ func TestNotesTellOldCodeApart(t *testing.T) {
 		t.Error("the reviewer is not asked to mark notes about code the change did not touch")
 	}
 }
+
+func TestClaudeReviewerThinksBriefly(t *testing.T) {
+	t.Setenv("STACKRUDDER_REVIEW_EFFORT", "")
+	if got := reviewEffort("low"); got != "low" {
+		t.Fatalf("got %s", got)
+	}
+	args, err := claudeReviewer(t.TempDir())
+	if err != nil || !strings.Contains(strings.Join(args, " "), "--effort low") {
+		t.Fatalf("the Claude reviewer found the same defects at low effort, sooner: %v %v", args, err)
+	}
+	t.Setenv("STACKRUDDER_REVIEW_EFFORT", "high")
+	if got := reviewEffort("low"); got != "high" {
+		t.Fatalf("the user's choice must win: %s", got)
+	}
+}
