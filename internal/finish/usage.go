@@ -67,7 +67,7 @@ func Usages(home string, since time.Time) ([]Usage, error) {
 	}
 	defer f.Close()
 	latest := map[string]int{}
-	var all []Usage
+	var all, before []Usage // before holds the totals of earlier stretches of each session
 	lines := bufio.NewScanner(f)
 	lines.Buffer(nil, 1<<20)
 	for lines.Scan() {
@@ -75,14 +75,24 @@ func Usages(home string, since time.Time) ([]Usage, error) {
 		if json.Unmarshal(lines.Bytes(), &u) != nil || u.At.Before(since) {
 			continue
 		}
-		if i, ok := latest[u.Session]; ok {
-			all[i] = u
+		i, ok := latest[u.Session]
+		if !ok {
+			latest[u.Session] = len(all)
+			all, before = append(all, u), append(before, Usage{})
 			continue
 		}
-		latest[u.Session] = len(all)
-		all = append(all, u)
+		// Totals that went down mean the session's state was pruned and its counters began again.
+		if last := all[i]; u.Requests < last.Requests || u.Requests == last.Requests && u.Seconds < last.Seconds {
+			before[i].Requests += last.Requests
+			before[i].Interrupted += last.Interrupted
+			before[i].Seconds += last.Seconds
+		}
+		all[i] = u
 	}
 	for i := range all {
+		all[i].Requests += before[i].Requests
+		all[i].Interrupted += before[i].Interrupted
+		all[i].Seconds += before[i].Seconds
 		all[i].CostUSD, all[i].Tokens = spent(all[i].Transcript)
 	}
 	return all, lines.Err()

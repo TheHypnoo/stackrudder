@@ -83,3 +83,33 @@ func TestUsageFailureKeepsTheCheck(t *testing.T) {
 		t.Errorf("the check was skipped or the failure hidden: %q %v", got, err)
 	}
 }
+
+// A session resumed after its state was pruned starts its counters again, and keeps the
+// totals it had before.
+func TestResumedSessionKeepsItsTotals(t *testing.T) {
+	p := setup(t, answer("pass", "false", "ok"))
+	for range 3 {
+		p.hook("prompt", map[string]any{"prompt": "Explain this"})
+		p.hook("stop", map[string]any{"last_assistant_message": "Done."})
+	}
+	states, _ := filepath.Glob(filepath.Join(p.state, "checks", "*", "state.json"))
+	if len(states) != 1 {
+		t.Fatalf("states: %v", states)
+	}
+	old := time.Now().Add(-8 * 24 * time.Hour)
+	if err := os.Chtimes(states[0], old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := Prune(p.state); err != nil {
+		t.Fatal(err)
+	}
+	p.hook("prompt", map[string]any{"prompt": "And this?"})
+	p.hook("stop", map[string]any{"last_assistant_message": "Done."})
+	all, err := Usages(p.state, time.Now().Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 1 || all[0].Requests != 4 {
+		t.Errorf("got %+v", all)
+	}
+}
