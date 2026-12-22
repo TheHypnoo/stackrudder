@@ -212,6 +212,10 @@ needs the standard provider, and its cost is not reported.
 
 When there is no review and source code changed without any test file, the agent is
 asked once to add a test that fails without the change, or to say why none can.
+When a request changed what users see, such as `.tsx`, `.vue` or `.css` files, and the
+transcript shows no browser tool used since it came, the agent is asked once to look at
+it at a desktop and a phone width next to the screens around it, or to say why it cannot.
+That comes first, so a request gets one of the two reminders.
 
 In a very large change the reviewer gets the longest files, usually generated ones, cut
 short, and reads the rest in its copy. Worktrees and other repositories inside the project

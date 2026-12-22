@@ -457,6 +457,10 @@ func (e session) settle() (map[string]any, error) {
 		return nil, err
 	}
 	files = counted(files)
+	if !s.Nudged && !asks(e.Answer) && screens(files) && !looked(e.Transcript, s.At) {
+		s.Nudged = true
+		return map[string]any{"decision": "block", "reason": lookAt}, e.save(s)
+	}
 	risky := slices.ContainsFunc(files, isCode) && wanted(e.Answer, files)
 	review := risky && !asking()
 	// Without a review, the change itself shows whether a test came with new logic.
