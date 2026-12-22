@@ -628,7 +628,8 @@ func untested(files []string) bool {
 // starts from the saved work: each turn reads it all again, and a new one starts at about 30k.
 const freshAt = 200_000
 
-// fresh tells the user, once for each step of freshAt, how much each turn now reads again.
+// fresh tells the user, once for each step of freshAt, how much each turn now reads again,
+// through the agent, as for a check, because some programs do not show the hook's message.
 func (e session) fresh(answer map[string]any) (map[string]any, error) {
 	size := contextSize(e.Transcript)
 	if size < freshAt || answer["decision"] == "block" { // a blocked agent goes on working
@@ -659,7 +660,7 @@ func (e session) fresh(answer map[string]any) (map[string]any, error) {
 		text = before + "\n" + text
 	}
 	answer["systemMessage"] = text
-	return answer, nil
+	return told(report(answer)), nil
 }
 
 // contextSize reads how many tokens the last turn of a transcript read, from the usage that

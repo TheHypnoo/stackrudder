@@ -804,6 +804,10 @@ func TestLongConversationsSuggestAFreshStart(t *testing.T) {
 	if !strings.Contains(got["systemMessage"], "241k tokens") || !strings.Contains(got["systemMessage"], "new session") || !strings.Contains(got["systemMessage"], "first request") {
 		t.Errorf("a long one: %v", got)
 	}
+	// Orca does not show a hook's own message, so the agent tells the user.
+	if decisionOf(got) != "relay" {
+		t.Errorf("the agent is not asked to tell it: %v", got)
+	}
 	if got := turn(claude(260_000)); got["systemMessage"] != "" {
 		t.Errorf("said once for each 200k: %v", got)
 	}
