@@ -239,9 +239,9 @@ func Hook(event, home string, in io.Reader, out io.Writer) error {
 			err = e.work.Passed(e.Tool.Command)
 		}
 	case "stop":
-		if err := e.account(); err != nil {
-			return err
-		}
+		// shortcut: a usage record that fails is lost without a word, because any error here
+		// would make the client drop the check's answer; report it if records go missing.
+		_ = e.account()
 		if answer, err = e.stop(); err == nil {
 			answer, err = e.fresh(answer)
 		}

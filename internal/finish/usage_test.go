@@ -1,8 +1,11 @@
 package finish
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -55,5 +58,28 @@ func TestSpentReadsBothClients(t *testing.T) {
 	}
 	if cost, tokens := spent(filepath.Join(dir, "gone")); cost != 0 || tokens != 0 {
 		t.Errorf("a missing transcript: %v %v", cost, tokens)
+	}
+}
+
+// A record that cannot be written must not cost the user the check.
+func TestUsageFailureKeepsTheCheck(t *testing.T) {
+	p := setup(t, answer("pass", "false", "ok"))
+	if err := os.MkdirAll(filepath.Join(p.state, "checks", "usage.jsonl"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	in := map[string]any{"session_id": "s1", "cwd": p.dir, "prompt": "Add the table", "last_assistant_message": "Done."}
+	run := func(event string) (string, error) {
+		body, _ := json.Marshal(in)
+		var out bytes.Buffer
+		err := Hook(event, p.state, bytes.NewReader(body), &out)
+		return out.String(), err
+	}
+	if _, err := run("prompt"); err != nil {
+		t.Fatal(err)
+	}
+	p.write("db/migrations/001.sql", "create table x;\n")
+	got, err := run("stop")
+	if err != nil || !strings.Contains(got, "no defect") {
+		t.Errorf("the check was skipped or the failure hidden: %q %v", got, err)
 	}
 }
