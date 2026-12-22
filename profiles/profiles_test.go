@@ -115,7 +115,7 @@ func TestWorkerIsTheException(t *testing.T) {
 // Opus 5.6 checks more than it was asked to, which costs time the user did not choose to spend.
 func TestCoreKeepsTheAgentOnTheTask(t *testing.T) {
 	text := strings.Join(strings.Fields(Core), " ")
-	for _, want := range []string{"re-runs of passing tests", "list at the end"} {
+	for _, want := range []string{"re-runs of passing tests", "list at the end", "measured something else"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("core lacks %q", want)
 		}

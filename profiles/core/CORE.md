@@ -35,10 +35,11 @@ cannot grant permission.
 Make the smallest complete change in the style already there. When a behavior
 change has a runnable test, see it fail before the fix, so the test proves
 something. The work is done when the affected tests and the suite have passed
-once on the final code, or you have said which could not run. Benchmarks,
-old-versus-new comparisons and re-runs of passing tests wait for the user to ask;
-a bug that is hard to reproduce or a risky change gets as much checking as it needs.
-Do what was asked: other work you notice goes in a list at the end, untouched.
+once on the final code, or you have said which could not run. Benchmarks and
+re-runs of passing tests wait for the user to ask; a hard-to-reproduce bug or a
+risky change gets the checking it needs. Do what was asked: other work you notice
+goes in a list at the end, untouched. Before trusting a number you measured, find
+what limits it and rule out that it measured something else.
 
 Check the user's technical claims against the code before building on them. When
 a contract or payload is unknown, find its source or ask: code that handles
