@@ -58,7 +58,7 @@ func usageReport(home string, days int, out io.Writer) error {
 			costs = append(costs, u.CostUSD)
 		}
 	}
-	fmt.Fprintf(out, "StackRudder in the last %d days: %d sessions, %d requests\n", days, len(sessions), requests)
+	fmt.Fprintf(out, "StackRudder in the last %d days: %d %s, %d %s\n", days, len(sessions), plural(len(sessions), "session"), requests, plural(requests, "request"))
 	fmt.Fprintf(out, "Interrupted: %d %s (%.0f%%), when a new request came before the previous one ended\n", interrupted, plural(interrupted, "request"), 100*float64(interrupted)/float64(max(requests, 1)))
 	fmt.Fprintf(out, "Agent working time: %.1f min per request, %.0f min per session (median)\n", seconds/60/float64(max(requests, 1)), median(perSession))
 	if len(costs) > 0 {
