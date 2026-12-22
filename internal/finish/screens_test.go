@@ -26,6 +26,7 @@ func TestScreensAreLookedAt(t *testing.T) {
 		"a style with its test":  {[]string{"src/card.css", "src/Card.test.tsx"}, "", "Done.", true},
 		"looked at in a browser": {[]string{"src/Card.tsx"}, browsed(later), "Done.", false},
 		"looked at before it":    {[]string{"src/Card.tsx"}, browsed(earlier), "Done.", true},
+		"a shell screenshot":     {[]string{"src/Card.tsx"}, `{"timestamp":"` + later + `","type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"screencapture -x screenshot.png"}}]}}`, "Done.", true},
 		"no screen":              {[]string{"b.go", "b_test.go"}, "", "Done.", false},
 		"asks the user":          {[]string{"src/Card.tsx"}, "", "Which colour do you want?", false},
 	} {

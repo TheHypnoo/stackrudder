@@ -26,7 +26,7 @@ func screens(files []string) bool {
 const lookAt = "You changed what users see. Open it in the browser at a desktop and a phone width, compare it with the screens next to it, and fix what looks off; if you cannot run it, say why in one sentence. Then stop again with your answer to the user."
 
 // browserTool names the tools that show a page, in Claude Code's and Codex's transcripts.
-var browserTool = regexp.MustCompile(`(?i)claude-in-chrome|chrome-devtools|playwright|puppeteer|screenshot|orca browser|agent-browser`)
+var browserTool = regexp.MustCompile(`(?i)claude-in-chrome|chrome-devtools|playwright|puppeteer|orca browser|agent-browser`)
 
 // looked reports whether the transcript shows a browser tool used since the request came.
 func looked(transcript string, since time.Time) bool {

@@ -145,7 +145,7 @@ type state struct {
 	Seen   string    // tree when the user last wrote
 	At     time.Time // when the current request arrived
 	Done   bool      // the current request ended
-	Nudged bool      // the agent was already told what is missing
+	Nudged bool      // the agent was already told what is missing; one reminder per request, so the first one silences the others
 	Long   int       // the size of the conversation the user was last told about, in steps of freshAt
 
 	Requests, Interrupted int     // for usage.jsonl
