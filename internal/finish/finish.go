@@ -147,6 +147,10 @@ type state struct {
 	Done   bool      // the current request ended
 	Nudged bool      // the agent was already told what is missing
 	Long   int       // the size of the conversation the user was last told about, in steps of freshAt
+
+	Requests, Interrupted int     // for usage.jsonl
+	Working               float64 // seconds the agent worked
+	Mark                  time.Time
 }
 
 // session joins what one event needs.
@@ -235,6 +239,9 @@ func Hook(event, home string, in io.Reader, out io.Writer) error {
 			err = e.work.Passed(e.Tool.Command)
 		}
 	case "stop":
+		if err := e.account(); err != nil {
+			return err
+		}
 		if answer, err = e.stop(); err == nil {
 			answer, err = e.fresh(answer)
 		}
@@ -321,6 +328,10 @@ func (e session) prompt() error {
 	if s.Seen, err = e.tree.Take(); err != nil {
 		return err
 	}
+	if len(s.Turns) > 0 && !s.Done {
+		s.Interrupted++
+	}
+	s.Requests++
 	// A request that was interrupted keeps its starting point. After one that ended, what
 	// changed in between, such as a pull, is not the agent's work.
 	if s.Base == "" || s.Done {

@@ -56,6 +56,11 @@ and each client's servers, runs install, install with servers and uninstall, and
 the settings.
 `stackrudder doctor` prints the same checks, plus whether Codex runs the hooks and whether
 the settings files can be read, and fails when something is wrong.
+`stackrudder usage [DAYS]` tells how the sessions of the last days went, 7 by default:
+requests, how many were interrupted by a new request before they ended, the agent's
+working time, the cost Claude Code reports at API prices or Codex's tokens, and the
+checks. It reads only StackRudder's own records and the session transcripts on this
+machine, and sends nothing anywhere. Sessions in a folder outside Git are not counted.
 In Claude Code, the status line adds one line under yours with the tasks of the tracked
 work and a risky change that waits for its check.
 

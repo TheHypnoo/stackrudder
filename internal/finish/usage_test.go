@@ -1,0 +1,59 @@
+package finish
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// The record outlives the session's state, which is pruned after a week, and counts a
+// request that a new one cut short.
+func TestUsageIsCounted(t *testing.T) {
+	p := setup(t, answer("pass", "false", "ok"))
+	transcript := filepath.Join(t.TempDir(), "t.jsonl")
+	if err := os.WriteFile(transcript, []byte(`{"type":"cost-state","totalCostUSD":0.5}`+"\n"+`{"type":"assistant"}`+"\n"+`{"type":"cost-state","totalCostUSD":1.5}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	in := func(prompt string) map[string]any {
+		return map[string]any{"prompt": prompt, "last_assistant_message": "Done.", "transcript_path": transcript}
+	}
+	p.hook("prompt", in("A"))
+	p.hook("stop", in(""))
+	p.hook("prompt", in("B"))
+	p.hook("prompt", in("C")) // B had not ended
+	p.hook("stop", in(""))
+	if err := Prune(p.state); err != nil {
+		t.Fatal(err)
+	}
+	all, err := Usages(p.state, time.Now().Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 1 {
+		t.Fatalf("got %+v", all)
+	}
+	u := all[0]
+	if u.Session != "s1" || u.Requests != 3 || u.Interrupted != 1 || u.CostUSD != 1.5 || u.Root == "" || u.Seconds < 0 {
+		t.Errorf("got %+v", u)
+	}
+	if later, _ := Usages(p.state, time.Now().Add(time.Hour)); len(later) != 0 {
+		t.Errorf("a session before the period counts: %+v", later)
+	}
+}
+
+func TestSpentReadsBothClients(t *testing.T) {
+	dir := t.TempDir()
+	claude, codex := filepath.Join(dir, "c.jsonl"), filepath.Join(dir, "x.jsonl")
+	os.WriteFile(claude, []byte(`{"type":"cost-state","totalCostUSD":2}`+"\n"+`{"type":"cost-state","totalCostUSD":3.25}`+"\n"+`not json`+"\n"), 0o600)
+	os.WriteFile(codex, []byte(`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":100}}}}`+"\n"+`{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":250}}}}`+"\n"), 0o600)
+	if cost, tokens := spent(claude); cost != 3.25 || tokens != 0 {
+		t.Errorf("claude: %v %v", cost, tokens)
+	}
+	if cost, tokens := spent(codex); cost != 0 || tokens != 250 {
+		t.Errorf("codex: %v %v", cost, tokens)
+	}
+	if cost, tokens := spent(filepath.Join(dir, "gone")); cost != 0 || tokens != 0 {
+		t.Errorf("a missing transcript: %v %v", cost, tokens)
+	}
+}
