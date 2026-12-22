@@ -192,7 +192,9 @@ a test that was seen failing. It is offered when tracked work is complete, when 
 agent declares `Risk: high`, and when sensitive paths change, such as
 migrations, authentication or CI workflows. It costs about as much as a small
 change, so by default it waits for you: the agent asks, and when you agree it runs
-`stackrudder review` and the check runs as soon as it stops. A risky change you do not
+`stackrudder review` and the check runs as soon as it stops. A worker that an Orca
+coordinator started has nobody to ask, so its risky change is checked as soon as it
+stops. A risky change you do not
 check yet is kept, so a later check covers it and everything since. Ask for a review
 at any time to check the current change. When the check sends a change back, the reviewer
 runs its failing test again on the fix once the agent stops, and the agent hears once

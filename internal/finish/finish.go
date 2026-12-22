@@ -481,10 +481,11 @@ func (e session) settle() (map[string]any, error) {
 }
 
 // asking reports whether a risky change waits for the user's consent before its check,
-// which is the default: the check costs about as much as the change.
+// which is the default: the check costs about as much as the change. An Orca worker has
+// nobody to ask and its coordinator may merge at once, so its risky change is checked then.
 func asking() bool {
 	mode := os.Getenv("STACKRUDDER_CHECK")
-	return mode != "auto" && mode != "always"
+	return mode != "auto" && mode != "always" && !strings.HasPrefix(os.Getenv("ORCA_TERMINAL_HANDLE"), "structworker_")
 }
 
 // held is a risky change that waits for the user's consent to its check.

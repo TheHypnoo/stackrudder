@@ -37,6 +37,7 @@ func run(t *testing.T, dir string, args ...string) string {
 func setup(t *testing.T, reviewer string) project {
 	t.Helper()
 	p := project{t: t, dir: t.TempDir(), state: t.TempDir()}
+	t.Setenv("ORCA_TERMINAL_HANDLE", "") // the tests may run inside an Orca worker
 	bin := t.TempDir()
 	p.seen = filepath.Join(bin, "seen")
 	script := "#!/bin/sh\ncat > '" + p.seen + "'\n" + reviewer + "\n"
@@ -889,6 +890,20 @@ func TestASecondSessionInTheSameCheckoutIsWarned(t *testing.T) {
 	}
 	if got := p.hook("start", map[string]any{"session_id": "s4"}); len(got) != 0 {
 		t.Errorf("sessions idle for two hours: %v", got)
+	}
+}
+
+// An Orca worker has nobody to ask, so its risky change is checked at once.
+func TestOrcaWorkerIsCheckedWithoutAsking(t *testing.T) {
+	p := setup(t, answer("pass", "false", "ok"))
+	t.Setenv("STACKRUDDER_CHECK", "")
+	t.Setenv("ORCA_TERMINAL_HANDLE", "structworker_61dd31a8")
+	p.hook("prompt", map[string]any{"prompt": "Fix the parser"})
+	p.write("b.go", "package a\n")
+	p.write("b_test.go", "package a\n")
+	got := p.hook("stop", map[string]any{"last_assistant_message": "Done.\n\nRisk: high (memory)"})
+	if _, err := os.Stat(p.seen); err != nil || !strings.Contains(got["reason"], "no defect") {
+		t.Fatalf("the worker's change was not checked: %v", got)
 	}
 }
 
