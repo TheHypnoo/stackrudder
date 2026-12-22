@@ -143,7 +143,7 @@ func TestHelperWritesOnlyToItsServer(t *testing.T) {
 	if got := strings.Join(hidden(t, []byte(option("--settings"))), ","); got != "claude.ai PostHog,local,posthog,rea,shared" {
 		t.Errorf("hidden %s", got)
 	}
-	if option("--permission-mode") != "default" || option("--allowedTools") != "mcp__claude_ai_Sentry" || option("--tools") != "ToolSearch" || option("--model") != "claude-sonnet-5-5" {
+	if option("--permission-mode") != "default" || option("--allowedTools") != "mcp__claude_ai_Sentry" || option("--tools") != "ToolSearch" || option("--model") != "sonnet" {
 		t.Errorf("%v", args)
 	}
 	if !strings.Contains(option("--system-prompt"), "nothing more") {

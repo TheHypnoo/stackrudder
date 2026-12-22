@@ -180,8 +180,9 @@ func Helper(userDir, server string, write bool, env []string) ([]string, []strin
 	args := []string{"--print", "--output-format", "json", "--no-session-persistence", "--max-budget-usd", "0.5",
 		"--tools", "ToolSearch", "--settings", string(settings)}
 	if write {
-		// The user approved this command in the session; a mistake costs more here, so Sonnet.
-		return append(args, "--model", "claude-sonnet-5-5", "--permission-mode", "default",
+		// The user approved this command in the session; a mistake costs more here, so Sonnet,
+		// by its alias so that it follows each release.
+		return append(args, "--model", "sonnet", "--permission-mode", "default",
 			"--allowedTools", "mcp__"+notInToolName.ReplaceAllString(found[0], "_"), "--system-prompt", writePrompt), env, nil
 	}
 	// The full model name matters: in plan mode Claude replaces the alias "haiku" with Sonnet.
