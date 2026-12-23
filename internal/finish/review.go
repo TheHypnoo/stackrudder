@@ -146,27 +146,14 @@ func (e session) reviewer(input, model, effort string, setup func(project string
 	signals := append(slices.DeleteFunc([]os.Signal{syscall.SIGINT, syscall.SIGHUP}, signal.Ignored), syscall.SIGTERM)
 	ended, stop := signal.NotifyContext(context.Background(), signals...)
 	defer stop()
-	temp, err := filepath.EvalSymlinks(os.TempDir())
-	if err != nil {
-		return verdict{}, 0, err
-	}
-	scratch, err := os.MkdirTemp(temp, copyPrefix)
-	if err != nil {
-		return verdict{}, 0, err
-	}
-	claim := claimCopy(scratch)
 	ctx, cancel := context.WithTimeout(ended, checkLimit)
 	defer cancel()
-	swept := make(chan error, 1)
-	go func() { swept <- sweepCopies(ctx, temp) }()
+	scratch, remove, err := newCopy(ctx)
+	if err != nil {
+		return verdict{}, 0, err
+	}
 	defer func() {
-		v.left = removeCopy(scratch)
-		claim.Close()
-		select {
-		case err := <-swept:
-			v.left = errors.Join(v.left, err)
-		default: // the review does not wait for it, and the next one goes on where it stopped
-		}
+		v.left = remove()
 		if ended.Err() != nil {
 			err = fmt.Errorf("%w: %w", errSignal, context.Cause(ended))
 		}

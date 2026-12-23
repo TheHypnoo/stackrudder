@@ -226,6 +226,20 @@ func TestOnlyAbandonedCopiesAreRemoved(t *testing.T) {
 	}
 }
 
+func TestReadOnlyFoldersAreRemoved(t *testing.T) {
+	temp := ownTemp(t)
+	p := setup(t, "mkdir -p mod/pkg && touch mod/pkg/file && chmod 500 mod/pkg mod\n"+answer("pass", "false", "ok"))
+	t.Cleanup(func() { _ = exec.Command("chmod", "-R", "u+w", temp).Run() })
+	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	p.write("b.go", "package a // new\n")
+	if got := p.hook("stop", nil); !strings.Contains(got["systemMessage"], "found no defect") || strings.Contains(got["systemMessage"], "could not remove") {
+		t.Errorf("got %v", got)
+	}
+	if left := copies(t, temp); len(left) != 0 {
+		t.Errorf("left %v", left)
+	}
+}
+
 func TestFailedRemovalIsReported(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root can remove everything")
@@ -233,12 +247,8 @@ func TestFailedRemovalIsReported(t *testing.T) {
 	temp := ownTemp(t)
 	for verdict, isError := range map[string]string{"pass": "false", "defect": "true"} {
 		t.Run(verdict, func(t *testing.T) {
-			p := setup(t, "mkdir -p fixed && touch fixed/file && chmod 500 fixed\n"+answer(verdict, isError, "Exit code 1"))
-			t.Cleanup(func() {
-				for _, dir := range copies(t, temp) {
-					_ = os.Chmod(filepath.Join(dir, "project", "fixed"), 0o700)
-				}
-			})
+			p := setup(t, "chmod 500 ../..\n"+answer(verdict, isError, "Exit code 1")) // the folder that holds the copy
+			t.Cleanup(func() { _ = os.Chmod(temp, 0o700) })
 			p.hook("prompt", map[string]any{"prompt": "Add B"})
 			p.write("b.go", "package a // new\n")
 			if got := p.hook("stop", nil); !strings.Contains(got["systemMessage"], "could not remove a disposable copy") {

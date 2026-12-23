@@ -47,7 +47,8 @@ func takeAbandoned(ctx context.Context, dir string) *os.File {
 
 // inUse reports whether another process of this user works in dir or has a file of it open. The
 // reviewer outlives a killed owner, and its commands run in process groups of their own.
-// When the open files cannot be listed, dir counts as used.
+// When the open files cannot be listed, dir counts as used. A command that moved elsewhere
+// and holds nothing open in dir is not seen.
 func inUse(ctx context.Context, dir string) bool {
 	var open []string
 	self := strconv.Itoa(os.Getpid()) // it holds the lock on dir

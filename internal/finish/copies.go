@@ -3,6 +3,7 @@ package finish
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,31 @@ const (
 	// or one whose owner died before it could claim it. It is far above checkLimit.
 	unclaimedAge = time.Hour
 )
+
+// newCopy creates and claims the directory for a copy, and meanwhile removes abandoned ones
+// until ctx ends. remove deletes the new one and says which copies could not be removed.
+func newCopy(ctx context.Context) (dir string, remove func() error, err error) {
+	temp, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil {
+		return "", nil, err
+	}
+	if dir, err = os.MkdirTemp(temp, copyPrefix); err != nil {
+		return "", nil, err
+	}
+	claim := claimCopy(dir)
+	swept := make(chan error, 1)
+	go func() { swept <- sweepCopies(ctx, temp) }()
+	return dir, func() error {
+		left := removeCopy(dir)
+		claim.Close()
+		select {
+		case err := <-swept:
+			return errors.Join(left, err)
+		default: // the review does not wait for it, and the next one goes on where it stopped
+			return left
+		}
+	}, nil
+}
 
 // sweepCopies removes the copies in temp whose owner was killed before it could do it.
 // temp has no symbolic links in its path.
@@ -41,8 +67,18 @@ func sweepCopies(ctx context.Context, temp string) error {
 
 // removeCopy leaves the claim for last, so that a removal cut short is finished by the next review.
 func removeCopy(dir string) error {
-	if err := os.RemoveAll(filepath.Join(dir, "project")); err != nil {
-		return err
+	project := filepath.Join(dir, "project")
+	if os.RemoveAll(project) != nil {
+		// Read-only folders, such as a Go module cache, keep their files until they are writable.
+		_ = filepath.WalkDir(project, func(path string, entry fs.DirEntry, err error) error {
+			if err == nil && entry.IsDir() {
+				_ = os.Chmod(path, 0o700)
+			}
+			return nil // what still fails shows in the second try
+		})
+		if err := os.RemoveAll(project); err != nil {
+			return err
+		}
 	}
 	return os.RemoveAll(dir)
 }
