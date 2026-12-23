@@ -198,7 +198,9 @@ stops. A risky change you do not
 check yet is kept, so a later check covers it and everything since. Ask for a review
 at any time to check the current change. When the check sends a change back, the reviewer
 runs its failing test again on the fix once the agent stops, and the agent hears once
-more if it still fails. Besides its verdict the reviewer may give up to three notes on
+more if it still fails. The copy is removed when the check ends, also when a signal ends
+it; one left by a killed check is removed by the next check once no process uses it.
+Besides its verdict the reviewer may give up to three notes on
 maintainability, such as unclear names or duplicated logic, which never send the change
 back. The agent checks each note about its own change against the code, fixes those that
 hold, tells you which it dropped and why, leaves those marked "Pre-existing:"

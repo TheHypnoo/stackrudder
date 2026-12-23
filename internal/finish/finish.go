@@ -845,6 +845,7 @@ func (e session) check(turns []turn, change string) (answer map[string]any, bloc
 	started := time.Now()
 	model, effort := e.reviewChoice(deepReview(change))
 	v, cost, err := e.review(turns, change, model, effort)
+	defer func() { answer, err = v.withLeft(answer, err) }()
 	record := Record{Session: e.Session, Outcome: v.Verdict, Reason: v.Reason, Notes: v.Notes, CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds(), Model: strings.TrimSpace(model + " " + effort)}
 	if err != nil {
 		record.Outcome, record.Reason = "error", err.Error()
@@ -881,6 +882,15 @@ func (e session) check(turns []turn, change string) (answer map[string]any, bloc
 	return report(note("the independent check did not finish: " + limit(record.Reason, 200))), false, nil
 }
 
+// withLeft adds to a check's answer that a copy of the project could not be removed.
+func (v verdict) withLeft(answer map[string]any, err error) (map[string]any, error) {
+	if v.left == nil || answer == nil {
+		return answer, errors.Join(err, v.left)
+	}
+	answer["systemMessage"] = answer["systemMessage"].(string) + "\nStackRudder could not remove a disposable copy of the project, which takes up disk space: " + limit(v.left.Error(), 300)
+	return answer, err
+}
+
 // receipt records which files were checked, so that a later change to them shows, and keeps the record.
 func (e session) receipt(r *Record) error {
 	r.Root = e.tree.Root
@@ -915,7 +925,7 @@ Answer "pass" if it passed and "defect" if it failed, with that file, that comma
 
 // tryFix runs the test that showed a defect again, once the agent stops after fixing it.
 // The reviewer runs it in its copy, because this program runs no command a model chose.
-func (e session) tryFix() (map[string]any, error) {
+func (e session) tryFix() (answer map[string]any, err error) {
 	path := filepath.Join(e.dir, proofFile)
 	body, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -940,6 +950,7 @@ func (e session) tryFix() (map[string]any, error) {
 		}
 		return os.WriteFile(file, []byte(p.Test), 0o644)
 	})
+	defer func() { answer, err = v.withLeft(answer, err) }()
 	record := Record{Session: e.Session, Outcome: "fixed", Reason: "the test that showed the defect passes", CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds(), Model: strings.TrimSpace(model + " " + effort)}
 	output, failed := lastFailure(v.ran, p.Command)
 	switch {
@@ -951,6 +962,9 @@ func (e session) tryFix() (map[string]any, error) {
 		record.Outcome, record.Reason = "error", "the test was not run again"
 	}
 	if err := e.receipt(&record); err != nil {
+		return nil, err
+	}
+	if errors.Is(err, errSignal) { // the whole check does not follow
 		return nil, err
 	}
 	switch record.Outcome {

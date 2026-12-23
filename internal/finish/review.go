@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/TheHypnoo/stackrudder/internal/work"
@@ -49,6 +51,7 @@ type verdict struct {
 	ran                            []toolRun // the reviewer's commands
 	tokens                         int       // read and written, where the client reports no cost
 	looked                         bool      // a command or a file read of the reviewer succeeded
+	left                           error     // why a copy of the project stayed on disk
 }
 
 func (v verdict) handoff() string {
@@ -133,19 +136,41 @@ func editedTests(change string) []string {
 	return edited
 }
 
+var errSignal = errors.New("stopped by a signal")
+
 // reviewer starts the session's client on input in a disposable copy of the project,
 // after setup, when given, prepared that copy.
-func (e session) reviewer(input, model, effort string, setup func(project string) error) (verdict, float64, error) {
-	scratch, err := os.MkdirTemp("", "stackrudder-check-")
+func (e session) reviewer(input, model, effort string, setup func(project string) error) (v verdict, cost float64, err error) {
+	// A signal ends the reviewer like the time limit does, so the copy is still removed. One
+	// that this process was started to ignore, as with nohup, stays ignored.
+	signals := append(slices.DeleteFunc([]os.Signal{syscall.SIGINT, syscall.SIGHUP}, signal.Ignored), syscall.SIGTERM)
+	ended, stop := signal.NotifyContext(context.Background(), signals...)
+	defer stop()
+	temp, err := filepath.EvalSymlinks(os.TempDir())
 	if err != nil {
 		return verdict{}, 0, err
 	}
-	defer os.RemoveAll(scratch)
-	if scratch, err = filepath.EvalSymlinks(scratch); err != nil {
+	scratch, err := os.MkdirTemp(temp, copyPrefix)
+	if err != nil {
 		return verdict{}, 0, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), checkLimit)
+	claim := claimCopy(scratch)
+	ctx, cancel := context.WithTimeout(ended, checkLimit)
 	defer cancel()
+	swept := make(chan error, 1)
+	go func() { swept <- sweepCopies(ctx, temp) }()
+	defer func() {
+		v.left = removeCopy(scratch)
+		claim.Close()
+		select {
+		case err := <-swept:
+			v.left = errors.Join(v.left, err)
+		default: // the review does not wait for it, and the next one goes on where it stopped
+		}
+		if ended.Err() != nil {
+			err = fmt.Errorf("%w: %w", errSignal, context.Cause(ended))
+		}
+	}()
 	project := filepath.Join(scratch, "project")
 	if err := e.tree.CopyTo(ctx, project); err != nil {
 		return verdict{}, 0, err
@@ -179,7 +204,7 @@ func (e session) reviewer(input, model, effort string, setup func(project string
 	if ctx.Err() != nil {
 		return verdict{}, 0, fmt.Errorf("stopped after %s", checkLimit)
 	}
-	v, cost, err := read(stream, project, e.tree.Root)
+	v, cost, err = read(stream, project, e.tree.Root)
 	if err != nil {
 		if why := cause(stream, runErr); why != "" {
 			err = fmt.Errorf("%s (%w)", why, errors.Join(err, runErr))
