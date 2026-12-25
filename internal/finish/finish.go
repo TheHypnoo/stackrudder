@@ -4,7 +4,6 @@
 package finish
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,8 +31,23 @@ const (
 	maxChange = 200_000
 )
 
-// checkLimit bounds the reviewer; a variable only so that tests can shorten it.
-var checkLimit = 6 * time.Minute
+// checkLimit bounds the reviewer; a variable only so that tests can shorten it. An Orca
+// worker's reviewer gets workerLimit: nobody waits for it, and on a large project a fourth of
+// its checks were still building and testing when 6 minutes ran out.
+var checkLimit, workerLimit = 6 * time.Minute, 12 * time.Minute
+
+// orcaWorker reports whether an Orca coordinator started this session, which Orca names so.
+func orcaWorker() bool {
+	return strings.HasPrefix(os.Getenv("ORCA_TERMINAL_HANDLE"), "structworker_")
+}
+
+// reviewLimit is how long this session's reviewer may run.
+func reviewLimit() time.Duration {
+	if orcaWorker() {
+		return workerLimit
+	}
+	return checkLimit
+}
 
 type hook struct {
 	client, name, matcher, status string // client is the client's name for the event, name is ours
@@ -44,7 +58,7 @@ var hooks = []hook{
 	{"SessionStart", "start", "", "", 30 * time.Second},
 	{"UserPromptSubmit", "prompt", "", "", 30 * time.Second},
 	{"PostToolUse", "passed", "Bash", "", 30 * time.Second},
-	{"Stop", "stop", "", "StackRudder is checking the work", checkLimit + time.Minute},
+	{"Stop", "stop", "", "StackRudder is checking the work", workerLimit + time.Minute},
 	{"SessionEnd", "end", "", "", 30 * time.Second},
 }
 
@@ -146,7 +160,6 @@ type state struct {
 	At     time.Time // when the current request arrived
 	Done   bool      // the current request ended
 	Nudged bool      // the agent was already told what is missing; one reminder per request, so the first one silences the others
-	Long   int       // the size of the conversation the user was last told about, in steps of freshAt
 
 	Requests, Interrupted int     // for usage.jsonl
 	Working               float64 // seconds the agent worked
@@ -242,9 +255,7 @@ func Hook(event, home string, in io.Reader, out io.Writer) error {
 		// shortcut: a usage record that fails is lost without a word, because any error here
 		// would make the client drop the check's answer; report it if records go missing.
 		_ = e.account()
-		if answer, err = e.stop(); err == nil {
-			answer, err = e.fresh(answer)
-		}
+		answer, err = e.stop()
 	default:
 		err = fmt.Errorf("unknown event %q", event)
 	}
@@ -324,6 +335,18 @@ func (e session) prompt() error {
 	s, err := e.load()
 	if err != nil {
 		return err
+	}
+	if work.Machine(e.Prompt) {
+		// A finished task or subagent continues the user's request; after the request ended,
+		// what the agent does next is checked as a part of it.
+		if !s.Done {
+			return nil
+		}
+		if s.Seen, err = e.tree.Take(); err != nil {
+			return err
+		}
+		s.Base, s.Done = s.Seen, false
+		return e.save(s)
 	}
 	if s.Seen, err = e.tree.Take(); err != nil {
 		return err
@@ -485,7 +508,7 @@ func (e session) settle() (map[string]any, error) {
 // nobody to ask and its coordinator may merge at once, so its risky change is checked then.
 func asking() bool {
 	mode := os.Getenv("STACKRUDDER_CHECK")
-	return mode != "auto" && mode != "always" && !strings.HasPrefix(os.Getenv("ORCA_TERMINAL_HANDLE"), "structworker_")
+	return mode != "auto" && mode != "always" && !orcaWorker()
 }
 
 // held is a risky change that waits for the user's consent to its check.
@@ -627,88 +650,6 @@ var (
 // untested reports a change to source code without a change to any test.
 func untested(files []string) bool {
 	return slices.ContainsFunc(files, source.MatchString) && !slices.ContainsFunc(files, testFile.MatchString)
-}
-
-// freshAt is the size from which a conversation costs clearly more than a new session that
-// starts from the saved work: each turn reads it all again, and a new one starts at about 30k.
-const freshAt = 200_000
-
-// fresh tells the user, once for each step of freshAt, how much each turn now reads again,
-// through the agent, as for a check, because some programs do not show the hook's message.
-func (e session) fresh(answer map[string]any) (map[string]any, error) {
-	size := contextSize(e.Transcript)
-	if size < freshAt || answer["decision"] == "block" { // a blocked agent goes on working
-		return answer, nil
-	}
-	s, err := e.load()
-	if err != nil || size/freshAt <= s.Long {
-		return answer, err
-	}
-	s.Long = size / freshAt
-	if err := e.save(s); err != nil {
-		return nil, err
-	}
-	w, err := e.work.Active()
-	if err != nil {
-		return nil, err
-	}
-	text := fmt.Sprintf("StackRudder: each turn of this conversation now reads %dk tokens again. A new session costs a fraction of that per turn", (size+500)/1_000)
-	if w != nil {
-		text += " and continues the tracked work where it is."
-	} else {
-		text += "; to carry the work over, ask the agent to track it first. The tracked work keeps your first request and your latest messages word for word."
-	}
-	if answer == nil {
-		answer = map[string]any{}
-	}
-	if before, ok := answer["systemMessage"].(string); ok {
-		text = before + "\n" + text
-	}
-	answer["systemMessage"] = text
-	return told(report(answer)), nil
-}
-
-// contextSize reads how many tokens the last turn of a transcript read, from the usage that
-// Claude Code and Codex write there. It is zero when the transcript says nothing.
-func contextSize(transcript string) int {
-	f, err := os.Open(transcript)
-	if err != nil {
-		return 0
-	}
-	defer f.Close()
-	if info, err := f.Stat(); err == nil && info.Size() > 1<<20 {
-		_, _ = f.Seek(-1<<20, io.SeekEnd) // the last turn is near the end
-	}
-	var size int
-	lines := bufio.NewScanner(f)
-	lines.Buffer(make([]byte, 0, 64<<10), 16<<20)
-	for lines.Scan() {
-		var line struct {
-			Message struct {
-				Usage struct {
-					Input  int `json:"input_tokens"`
-					Read   int `json:"cache_read_input_tokens"`
-					Create int `json:"cache_creation_input_tokens"`
-				} `json:"usage"`
-			} `json:"message"`
-			Payload struct {
-				Info struct {
-					Last struct {
-						Input int `json:"input_tokens"`
-					} `json:"last_token_usage"`
-				} `json:"info"`
-			} `json:"payload"`
-		}
-		if json.Unmarshal(lines.Bytes(), &line) != nil {
-			continue
-		}
-		if u := line.Message.Usage; u.Input+u.Read+u.Create > 0 {
-			size = u.Input + u.Read + u.Create
-		} else if n := line.Payload.Info.Last.Input; n > 0 {
-			size = n
-		}
-	}
-	return size
 }
 
 // finishWork checks the whole change once and then ends the tracked work.
@@ -866,7 +807,7 @@ func (e session) check(turns []turn, change string) (answer map[string]any, bloc
 	case "pass":
 		return report(note(fmt.Sprintf("an independent check found no defect (%.0f s, %s): %s", record.Seconds, record.Model, limit(v.Reason, 600)) + notes)), false, nil
 	case "defect":
-		body, err := json.Marshal(proof{File: v.File, Test: v.test, Command: v.Command})
+		body, err := json.Marshal(proof{File: v.File, Test: v.test, Command: v.Command, Tree: record.Tree})
 		if err == nil {
 			err = os.WriteFile(filepath.Join(e.dir, proofFile), body, 0o600)
 		}
@@ -912,7 +853,8 @@ func (e session) reviewModel() string {
 }
 
 // proof is the test that showed a defect, kept until the agent's fix is tried against it.
-type proof struct{ File, Test, Command string }
+// Tree is the code it failed on.
+type proof struct{ File, Test, Command, Tree string }
 
 const proofFile = "proof.json"
 
@@ -940,6 +882,11 @@ func (e session) tryFix() (answer map[string]any, err error) {
 	var p proof
 	if err := json.Unmarshal(body, &p); err != nil {
 		return nil, err
+	}
+	// The agent left the code as it was, for example because the test asks for more than the
+	// request, and has told the user so: running the test again would show the same failure.
+	if now, err := e.tree.Take(); err == nil && p.Tree != "" && now == p.Tree {
+		return nil, e.receipt(&Record{Session: e.Session, Outcome: "left as is", Reason: "the agent left the code the test failed on"})
 	}
 	started := time.Now()
 	model, effort := e.reviewChoice(false) // it only runs the failing test again

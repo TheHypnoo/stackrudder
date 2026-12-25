@@ -168,16 +168,6 @@ that does the work stops early it is told once what is missing; other sessions a
 left alone. Run `stackrudder work show` to read the state yourself, or
 `stackrudder work` for help.
 
-**Long conversations.** Every turn reads the whole conversation again, so a turn
-at 400k tokens costs over ten times one in a new session, which starts at about 30k.
-When a turn ends above 200k, and again at each further 200k, the agent tells you, in a
-short extra turn as for a check so that Orca shows it too, the size
-and that a new session (`/clear` in Claude Code) continues the tracked work. Without
-tracked work you are told to ask for it first; work started late still keeps your first
-request and your latest ten messages word for word. The
-size comes from the transcript the client names in its hook, so any client that
-gives one is covered.
-
 **Two sessions in one checkout.** When a session starts in a checkout where another
 one worked in the last hour, the agent tells you at the start of its first answer,
 since both may change the same files. A Claude Code session that ended does not count;
@@ -206,7 +196,7 @@ back. The agent checks each note about its own change against the code, fixes th
 hold, tells you which it dropped and why, leaves those marked "Pre-existing:"
 for you, and then tells you the result in a short extra turn,
 because some programs, such as Orca, do not show a hook's own message. A check that fails or takes over six minutes
-never blocks you. In Claude Code StackRudder picks the reviewer for each change: Sonnet at
+(twelve in an Orca worker, which nobody waits for) never blocks you. In Claude Code StackRudder picks the reviewer for each change: Sonnet at
 low effort, which on ten known defects found every one that Opus found, sooner and for a
 third of the cost; or the session's model at medium effort for a change to a risky path
 (the built-in ones and `STACKRUDDER_RISK_PATHS`) or of more than 400 lines, not counting

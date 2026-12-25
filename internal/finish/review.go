@@ -146,7 +146,8 @@ func (e session) reviewer(input, model, effort string, setup func(project string
 	signals := append(slices.DeleteFunc([]os.Signal{syscall.SIGINT, syscall.SIGHUP}, signal.Ignored), syscall.SIGTERM)
 	ended, stop := signal.NotifyContext(context.Background(), signals...)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ended, checkLimit)
+	limit := reviewLimit()
+	ctx, cancel := context.WithTimeout(ended, limit)
 	defer cancel()
 	scratch, remove, err := newCopy(ctx)
 	if err != nil {
@@ -189,7 +190,7 @@ func (e session) reviewer(input, model, effort string, setup func(project string
 		return verdict{}, 0, err
 	}
 	if ctx.Err() != nil {
-		return verdict{}, 0, fmt.Errorf("stopped after %s", checkLimit)
+		return verdict{}, 0, fmt.Errorf("stopped after %s", limit)
 	}
 	v, cost, err = read(stream, project, e.tree.Root)
 	if err != nil {

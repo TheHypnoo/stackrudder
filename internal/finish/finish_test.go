@@ -135,6 +135,7 @@ func TestCheckVerdicts(t *testing.T) {
 				}
 			}
 			if c.decision == "block" { // the fake reviewer's test fails again
+				p.write("b.go", "package a // tried to fix\n")
 				if again := p.hook("stop", nil); again["decision"] != "block" || !strings.Contains(again["reason"], "still fails") {
 					t.Errorf("the fix was not tried against the test: %v", again)
 				}
@@ -780,50 +781,6 @@ func TestResumedWorkSaysWhetherTheCodeWorked(t *testing.T) {
 	}
 }
 
-func TestLongConversationsSuggestAFreshStart(t *testing.T) {
-	p := setup(t, "exit 1")
-	t.Setenv("STACKRUDDER_CHECK", "")
-	transcript := filepath.Join(t.TempDir(), "t.jsonl")
-	turn := func(line string) map[string]string {
-		t.Helper()
-		f, err := os.OpenFile(transcript, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fmt.Fprintln(f, line)
-		f.Close()
-		p.hook("prompt", map[string]any{"prompt": "go on"})
-		return p.hook("stop", map[string]any{"last_assistant_message": "Done.", "transcript_path": transcript})
-	}
-	claude := func(read int) string {
-		return fmt.Sprintf(`{"type":"assistant","message":{"usage":{"input_tokens":3,"cache_read_input_tokens":%d,"cache_creation_input_tokens":1000,"output_tokens":50}}}`, read)
-	}
-	if got := turn(claude(150_000)); got["systemMessage"] != "" {
-		t.Errorf("a short conversation: %v", got)
-	}
-	got := turn(claude(240_000))
-	if !strings.Contains(got["systemMessage"], "241k tokens") || !strings.Contains(got["systemMessage"], "new session") || !strings.Contains(got["systemMessage"], "first request") {
-		t.Errorf("a long one: %v", got)
-	}
-	// Orca does not show a hook's own message, so the agent tells the user.
-	if decisionOf(got) != "relay" {
-		t.Errorf("the agent is not asked to tell it: %v", got)
-	}
-	if got := turn(claude(260_000)); got["systemMessage"] != "" {
-		t.Errorf("said once for each 200k: %v", got)
-	}
-	codex := `{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":900000},"last_token_usage":{"input_tokens":420000,"cached_input_tokens":400000}}}}`
-	if got := turn(codex); !strings.Contains(got["systemMessage"], "420k tokens") {
-		t.Errorf("Codex reports it differently: %v", got)
-	}
-
-	// With tracked work the new session continues it.
-	p.begin(work.Plan{Goal: "B", Check: "go test ./...", Tasks: []work.Task{{Title: "B"}}})
-	if got := turn(claude(610_000)); !strings.Contains(got["systemMessage"], "continues the tracked work") {
-		t.Errorf("tracked work: %v", got)
-	}
-}
-
 func TestCodeWithoutATestIsQuestioned(t *testing.T) {
 	for name, c := range map[string]struct {
 		files        []string
@@ -890,6 +847,51 @@ func TestASecondSessionInTheSameCheckoutIsWarned(t *testing.T) {
 	}
 	if got := p.hook("start", map[string]any{"session_id": "s4"}); len(got) != 0 {
 		t.Errorf("sessions idle for two hours: %v", got)
+	}
+}
+
+// A background task or subagent that reports back continues the user's request: the
+// reviewer still hears the request, and it counts once, uninterrupted.
+func TestMachineMessagesAreNotRequests(t *testing.T) {
+	p := setup(t, answer("pass", "false", "ok"))
+	t.Setenv("STACKRUDDER_CHECK", "auto")
+	p.hook("prompt", map[string]any{"prompt": "Fix the parser"})
+	p.write("b.go", "package a\n")
+	for i := range 6 {
+		p.hook("prompt", map[string]any{"prompt": fmt.Sprintf("<task-notification> <task-id>b%d</task-id>", i)})
+	}
+	p.hook("prompt", map[string]any{"prompt": `<agent-message from="a1"> [Subagent hand-back] done`})
+	p.write("b_test.go", "package a\n")
+	p.hook("stop", map[string]any{"last_assistant_message": "Done.\n\nRisk: high (parser)"})
+	seen, err := os.ReadFile(p.seen)
+	if err != nil || !strings.Contains(string(seen), "Fix the parser") || strings.Contains(string(seen), "task-notification") {
+		t.Fatalf("the reviewer got %q", seen)
+	}
+	usages, err := Usages(p.state, time.Time{})
+	if err != nil || len(usages) != 1 || usages[0].Requests != 1 || usages[0].Interrupted != 0 {
+		t.Fatalf("usage %+v, %v", usages, err)
+	}
+	_ = os.Remove(p.seen)
+	p.hook("prompt", map[string]any{"prompt": "<task-notification> <task-id>late</task-id>"})
+	p.write("c.go", "package a // after the request ended\n")
+	p.hook("stop", map[string]any{"last_assistant_message": "Also C.\n\nRisk: high (parser)"})
+	if seen, err := os.ReadFile(p.seen); err != nil || !strings.Contains(string(seen), "c.go") {
+		t.Fatalf("work after a notification was not checked: %q", seen)
+	}
+}
+
+func TestOrcaWorkerCheckGetsLonger(t *testing.T) {
+	if got := reviewLimit(); got != checkLimit {
+		t.Errorf("an ordinary session gets %s", got)
+	}
+	t.Setenv("ORCA_TERMINAL_HANDLE", "structworker_61dd31a8")
+	if got := reviewLimit(); got != workerLimit || workerLimit <= checkLimit {
+		t.Errorf("a worker gets %s", got)
+	}
+	for _, h := range hooks {
+		if h.name == "stop" && h.timeout <= workerLimit {
+			t.Error("the client would stop the hook before the worker's reviewer")
+		}
 	}
 }
 
@@ -1030,6 +1032,28 @@ fi`)
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(records), `"outcome":"fixed"`) || !strings.Contains(string(records), `"notes":["b.go`) || !strings.Contains(string(records), `"tree":"`+now+`"`) {
+		t.Errorf("records: %s", records)
+	}
+}
+
+// An agent that judged the proof beyond the request and left the code is not sent back
+// again, and the record says so instead of "not fixed".
+func TestUntouchedProofIsLeft(t *testing.T) {
+	p := setup(t, answer("defect", "true", "Exit code 1 want 2"))
+	p.hook("prompt", map[string]any{"prompt": "Review PR 12 and only report"})
+	p.write("b.go", "package a // new\n")
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Reviewed"}); got["decision"] != "block" {
+		t.Fatalf("got %v", got)
+	}
+	_ = os.Remove(p.seen)
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "The defect is real, but this task only reports it."}); len(got) != 0 {
+		t.Fatalf("sent back again: %v", got)
+	}
+	if _, err := os.Stat(p.seen); err == nil {
+		t.Error("the test ran again on the same code")
+	}
+	records, _ := os.ReadFile(filepath.Join(p.state, "checks", "checks.jsonl"))
+	if !strings.Contains(string(records), `"outcome":"left as is"`) {
 		t.Errorf("records: %s", records)
 	}
 }

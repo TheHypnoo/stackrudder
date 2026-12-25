@@ -90,7 +90,7 @@ func usageReport(home string, days int, out io.Writer) error {
 		return nil
 	}
 	kinds := ""
-	for _, k := range []string{"pass", "defect", "fixed", "not fixed", "unproven", "unverified", "error"} {
+	for _, k := range []string{"pass", "defect", "fixed", "not fixed", "left as is", "unproven", "unverified", "error"} {
 		if outcomes[k] > 0 {
 			if kinds != "" {
 				kinds += ", "

@@ -216,10 +216,17 @@ func (s Store) said() ([]heard, error) {
 	return all, err
 }
 
+// Machine reports whether a prompt came from the client rather than the user: a background
+// task that finished or a subagent that handed its work back.
+func Machine(text string) bool {
+	text = strings.TrimSpace(text)
+	return strings.HasPrefix(text, "<task-notification>") || strings.HasPrefix(text, "<agent-message ")
+}
+
 // Hear keeps what the user says: in the work that this session owns, and the latest
 // messages for a work that it starts or takes over later.
 func (s Store) Hear(text string) error {
-	if text = strings.TrimSpace(text); text == "" || strings.HasPrefix(text, "<task-notification>") {
+	if text = strings.TrimSpace(text); text == "" || Machine(text) {
 		return nil
 	}
 	return s.locked(func() error {
