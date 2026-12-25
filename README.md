@@ -182,7 +182,9 @@ a test that was seen failing. It is offered when tracked work is complete, when 
 agent declares `Risk: high`, and when sensitive paths change, such as
 migrations, authentication or CI workflows. It costs about as much as a small
 change, so by default it waits for you: the agent asks, and when you agree it runs
-`stackrudder review` and the check runs as soon as it stops. A worker that an Orca
+`stackrudder review` and the check runs as soon as it stops. If you choose to check the
+whole session, `stackrudder review --session` also checks its later risky changes without
+asking; a new session asks again. A worker that an Orca
 coordinator started has nobody to ask, so its risky change is checked as soon as it
 stops. A risky change you do not
 check yet is kept, so a later check covers it and everything since. Ask for a review
@@ -195,8 +197,10 @@ maintainability, such as unclear names or duplicated logic, which never send the
 back. The agent checks each note about its own change against the code, fixes those that
 hold, tells you which it dropped and why, leaves those marked "Pre-existing:"
 for you, and then tells you the result in a short extra turn,
-because some programs, such as Orca, do not show a hook's own message. A check that fails or takes over six minutes
-(twelve in an Orca worker, which nobody waits for) never blocks you. In Claude Code StackRudder picks the reviewer for each change: Sonnet at
+because some programs, such as Orca, do not show a hook's own message. A check runs while its reviewer keeps
+working and stops once it has done nothing for eleven minutes, longer than Claude Code lets one
+command run; twenty minutes in all is the ceiling, or an hour in an Orca worker, which nobody
+waits for. A check that fails or stops never blocks you. In Claude Code StackRudder picks the reviewer for each change: Sonnet at
 low effort, which on ten known defects found every one that Opus found, sooner and for a
 third of the cost; or the session's model at medium effort for a change to a risky path
 (the built-in ones and `STACKRUDDER_RISK_PATHS`) or of more than 400 lines, not counting

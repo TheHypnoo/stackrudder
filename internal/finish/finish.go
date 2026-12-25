@@ -31,17 +31,22 @@ const (
 	maxChange = 200_000
 )
 
-// checkLimit bounds the reviewer; a variable only so that tests can shorten it. An Orca
-// worker's reviewer gets workerLimit: nobody waits for it, and on a large project a fourth of
-// its checks were still building and testing when 6 minutes ran out.
-var checkLimit, workerLimit = 6 * time.Minute, 12 * time.Minute
+// A check runs for as long as its reviewer keeps working, and stops once the reviewer has
+// written nothing for idleLimit, longer than Claude Code lets one command run. checkLimit
+// and workerLimit are only a ceiling, which the hook's own timeout needs: an Orca worker's
+// reviewer gets more, since nobody waits for it and on a large project a fourth of its
+// checks were still building and testing after 6 minutes. Variables only for tests.
+var (
+	idleLimit               = 11 * time.Minute
+	checkLimit, workerLimit = 20 * time.Minute, 60 * time.Minute
+)
 
 // orcaWorker reports whether an Orca coordinator started this session, which Orca names so.
 func orcaWorker() bool {
 	return strings.HasPrefix(os.Getenv("ORCA_TERMINAL_HANDLE"), "structworker_")
 }
 
-// reviewLimit is how long this session's reviewer may run.
+// reviewLimit is the longest this session's reviewer may run.
 func reviewLimit() time.Duration {
 	if orcaWorker() {
 		return workerLimit
@@ -485,7 +490,7 @@ func (e session) settle() (map[string]any, error) {
 		return map[string]any{"decision": "block", "reason": lookAt}, e.save(s)
 	}
 	risky := slices.ContainsFunc(files, isCode) && wanted(e.Answer, files)
-	review := risky && !asking()
+	review := risky && !e.asking()
 	// Without a review, the change itself shows whether a test came with new logic.
 	if !review && !s.Nudged && !asks(e.Answer) && untested(files) {
 		s.Nudged = true
@@ -506,9 +511,11 @@ func (e session) settle() (map[string]any, error) {
 // asking reports whether a risky change waits for the user's consent before its check,
 // which is the default: the check costs about as much as the change. An Orca worker has
 // nobody to ask and its coordinator may merge at once, so its risky change is checked then.
-func asking() bool {
+// A user who allowed checks for the session is not asked again in it.
+func (e session) asking() bool {
 	mode := os.Getenv("STACKRUDDER_CHECK")
-	return mode != "auto" && mode != "always" && !orcaWorker()
+	_, err := os.Stat(filepath.Join(e.dir, allowedFile))
+	return mode != "auto" && mode != "always" && !orcaWorker() && err != nil
 }
 
 // held is a risky change that waits for the user's consent to its check.
@@ -520,8 +527,22 @@ type held struct {
 
 const (
 	heldFile     = "held.json"
-	approvalFile = "review" // written by stackrudder review when the user wants the check
+	approvalFile = "review"  // written by stackrudder review when the user wants the check
+	allowedFile  = "allowed" // written by stackrudder review --session: check without asking
 )
+
+// AllowSession approves the check of the current change, as Approve does, and of every
+// later risky change in the session, which a new session does not inherit.
+func AllowSession(home, session string) error {
+	if err := Approve(home, session); err != nil {
+		return err
+	}
+	dir, err := work.SessionDir(home, session)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, allowedFile), nil, 0o600)
+}
 
 // Approve asks for the independent check of the session's held change, or of the
 // current request's change, when the session's agent stops next.
@@ -694,7 +715,7 @@ func (e session) finishWork(s state, w *work.Work, approved bool) (map[string]an
 			if len(turns) > 0 {
 				turns[len(turns)-1].Agent = limit(e.Answer, maxText)
 			}
-			if asking() && !approved {
+			if e.asking() && !approved {
 				answer, err := e.hold("", fit(change, maxChange), turns)
 				if err != nil {
 					return nil, err

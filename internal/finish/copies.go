@@ -15,7 +15,7 @@ const (
 	// claimed is a file in a copy whose owner holds a lock on it for as long as it runs.
 	claimed = "claimed"
 	// unclaimedAge is when a copy without that file is abandoned: one from an older version,
-	// or one whose owner died before it could claim it. It is far above checkLimit.
+	// or one whose owner died before it could claim it; a claimed copy is never taken for one.
 	unclaimedAge = time.Hour
 )
 

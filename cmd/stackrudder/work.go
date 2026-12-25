@@ -172,13 +172,16 @@ func workCommand(name string, args []string, out io.Writer) error {
 }
 
 // runReview records the user's consent to the independent check of this session's change.
-func runReview(out, stderr io.Writer) int {
+func runReview(session bool, out, stderr io.Writer) int {
 	home, err := stackrudderHome()
 	if err == nil {
 		if id := sessionOf(home); id == "" {
 			err = errors.New("run it from the agent of a StackRudder session in a Git project")
 		} else {
 			err = finish.Approve(home, id)
+			if session {
+				err = finish.AllowSession(home, id)
+			}
 		}
 	}
 	if err != nil {

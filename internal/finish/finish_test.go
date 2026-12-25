@@ -895,6 +895,29 @@ func TestOrcaWorkerCheckGetsLonger(t *testing.T) {
 	}
 }
 
+// After the user allows checks for the session, later risky changes are checked without asking.
+func TestSessionConsent(t *testing.T) {
+	p := setup(t, answer("pass", "false", "ok"))
+	t.Setenv("STACKRUDDER_CHECK", "")
+	p.hook("prompt", map[string]any{"prompt": "Fix the parser"})
+	p.write("b.go", "package a\n")
+	p.write("b_test.go", "package a\n")
+	if err := AllowSession(p.state, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	p.hook("stop", map[string]any{"last_assistant_message": "Done.\n\nRisk: high (parser)"})
+	_ = os.Remove(p.seen)
+	p.hook("prompt", map[string]any{"prompt": "Also C"})
+	p.write("c.go", "package a\n")
+	p.write("c_test.go", "package a\n")
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Added C.\n\nRisk: high (parser)"}); !strings.Contains(got["reason"], "no defect") {
+		t.Fatalf("the next risky change was not checked: %v", got)
+	}
+	if _, err := os.Stat(p.seen); err != nil {
+		t.Fatal("not checked")
+	}
+}
+
 // An Orca worker has nobody to ask, so its risky change is checked at once.
 func TestOrcaWorkerIsCheckedWithoutAsking(t *testing.T) {
 	p := setup(t, answer("pass", "false", "ok"))
@@ -1065,6 +1088,29 @@ func decisionOf(got map[string]string) string {
 		return "relay"
 	}
 	return got["decision"]
+}
+
+// A check goes on while the reviewer works and stops when it goes silent.
+func TestSilentReviewerIsStopped(t *testing.T) {
+	idle := idleLimit
+	idleLimit = 500 * time.Millisecond
+	t.Cleanup(func() { idleLimit = idle })
+	working := "for i in 1 2 3 4 5 6 7 8; do echo '{\"type\":\"system\"}'; sleep 0.2; done\n" + answer("pass", "false", "ok")
+	for name, c := range map[string]struct{ reviewer, want string }{
+		"silent":  {"echo '{\"type\":\"system\"}'\nsleep 30", "silent for"},
+		"working": {working, "found no defect"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := setup(t, c.reviewer)
+			p.hook("prompt", map[string]any{"prompt": "Add B"})
+			p.write("b.go", "package a // new\n")
+			started := time.Now()
+			got := p.hook("stop", map[string]any{"last_assistant_message": "Added B"})
+			if took := time.Since(started); took > 15*time.Second || !strings.Contains(got["reason"], c.want) {
+				t.Fatalf("took %s: %v", took, got)
+			}
+		})
+	}
 }
 
 func TestReviewerChildrenDie(t *testing.T) {

@@ -33,9 +33,11 @@ const usage = `Usage: stackrudder                (in a terminal: sessions, work,
        stackrudder mcp [--write] SERVER REQUEST
        stackrudder work (start|show|add|done|drop|note|abandon)
        stackrudder review                (inside a session: check the risky change when the agent stops)
+       stackrudder review --session      (the same, and check later risky changes of the session without asking)
        stackrudder set [--project] [NAME VALUE]
        stackrudder doctor                (what stops a session from working)
        stackrudder usage [DAYS]          (how the sessions of the last days went, 7 by default)
+       stackrudder checked REV           (whether the last check of exactly that commit's files passed)
        stackrudder replay [--summary] < events.json
        stackrudder compare < trials.json
        stackrudder plan < request.json
@@ -97,8 +99,14 @@ func run(args []string, in io.Reader, out, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "usage" {
 		return runUsage(args[1:], out, stderr)
 	}
+	if len(args) > 0 && args[0] == "checked" {
+		return runChecked(args[1:], out, stderr)
+	}
 	if len(args) == 1 && args[0] == "review" {
-		return runReview(out, stderr)
+		return runReview(false, out, stderr)
+	}
+	if len(args) == 2 && args[0] == "review" && args[1] == "--session" {
+		return runReview(true, out, stderr)
 	}
 	if len(args) == 1 && args[0] == "status" { // Claude's status line runs it
 		return runStatus(in, out)

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -15,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -136,7 +138,18 @@ func editedTests(change string) []string {
 	return edited
 }
 
-var errSignal = errors.New("stopped by a signal")
+var errSignal, errSilent = errors.New("stopped by a signal"), errors.New("the reviewer went silent")
+
+// active passes the reviewer's output on and keeps when it last wrote.
+type active struct {
+	w  io.Writer
+	at atomic.Int64
+}
+
+func (a *active) Write(p []byte) (int, error) {
+	a.at.Store(time.Now().UnixNano())
+	return a.w.Write(p)
+}
 
 // reviewer starts the session's client on input in a disposable copy of the project,
 // after setup, when given, prepared that copy.
@@ -147,8 +160,10 @@ func (e session) reviewer(input, model, effort string, setup func(project string
 	ended, stop := signal.NotifyContext(context.Background(), signals...)
 	defer stop()
 	limit := reviewLimit()
-	ctx, cancel := context.WithTimeout(ended, limit)
+	ceiling, cancel := context.WithTimeout(ended, limit)
 	defer cancel()
+	ctx, quiet := context.WithCancelCause(ceiling)
+	defer quiet(nil)
 	scratch, remove, err := newCopy(ctx)
 	if err != nil {
 		return verdict{}, 0, err
@@ -184,10 +199,37 @@ func (e session) reviewer(input, model, effort string, setup func(project string
 	cmd.Env = append(os.Environ(), "STACKRUDDER_CHECK=off") // the reviewer's own session is not reviewed
 	ownGroup(cmd)
 	cmd.WaitDelay = 5 * time.Second // a child that keeps the output open does not hold the hook
-	stream, runErr := cmd.Output()
+	var stdout, stderr bytes.Buffer
+	out := &active{w: &stdout}
+	out.at.Store(time.Now().UnixNano())
+	cmd.Stdout, cmd.Stderr = out, &stderr
+	idle := idleLimit
+	go func() { // every event, such as a command that finished, shows the reviewer still works
+		tick := time.NewTicker(idle / 10)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if time.Since(time.Unix(0, out.at.Load())) > idle {
+					quiet(errSilent)
+					return
+				}
+			}
+		}
+	}()
+	runErr := cmd.Run()
+	stream := stdout.Bytes()
+	if exit, ok := runErr.(*exec.ExitError); ok {
+		exit.Stderr = stderr.Bytes()
+	}
 	// Kept with the session, so a rejected proof can be explained later.
 	if err := os.WriteFile(filepath.Join(e.dir, "review.jsonl"), stream, 0o600); err != nil {
 		return verdict{}, 0, err
+	}
+	if errors.Is(context.Cause(ctx), errSilent) {
+		return verdict{}, 0, fmt.Errorf("stopped: the reviewer was silent for %s", idle)
 	}
 	if ctx.Err() != nil {
 		return verdict{}, 0, fmt.Errorf("stopped after %s", limit)

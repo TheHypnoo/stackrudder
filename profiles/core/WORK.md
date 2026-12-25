@@ -11,8 +11,8 @@ work complete while it says something is missing. When the user asked for only
 some of the tasks, stop after those and end by asking whether to go on.
 
 After a change with `Risk: high`, end by asking the user whether StackRudder should run
-its independent check, which takes about two or three minutes. Ask with the client's
-question tool when it has one, such as AskUserQuestion, with the options "Check it" and
-"Not now", so that the user can answer with a click; otherwise ask in your answer. When
-they agree, or ask for a review, run `stackrudder review` and stop;
-do not start a reviewer yourself.
+its independent check, which takes two or three minutes. Ask with the client's
+question tool when it has one, such as AskUserQuestion, with the options "Check it",
+"Check all this session" and "Not now"; otherwise ask in your answer. When they agree,
+or ask for a review, run `stackrudder review` (with `--session` for the second option)
+and stop; do not start a reviewer yourself.
