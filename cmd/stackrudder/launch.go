@@ -88,7 +88,23 @@ func start(client string, args []string) error {
 			fmt.Fprintln(os.Stderr, "Codex runs StackRudder's three hooks only once you trust them, and asks only in an interactive session: run `stackrudder codex` in a terminal once and accept them. Until then, there and in programs that use codex app-server, there are no kept messages, reminders or final check.")
 		}
 	}
-	return syscall.Exec(path, append([]string{path}, args...), env)
+	return syscall.Exec(path, append([]string{path}, args...), lastWins(env))
+}
+
+// lastWins keeps only the last value of each variable. The client reads the first one, so
+// a program that sets CODEX_HOME or PATH itself, as Orca does, would otherwise win.
+func lastWins(env []string) []string {
+	seen := map[string]bool{}
+	var kept []string
+	for _, e := range slices.Backward(env) {
+		name, _, _ := strings.Cut(e, "=")
+		if !seen[name] {
+			seen[name] = true
+			kept = append(kept, e)
+		}
+	}
+	slices.Reverse(kept)
+	return kept
 }
 
 // realClient finds the client in PATH, passing over links to this program.
