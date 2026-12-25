@@ -918,6 +918,22 @@ func TestSessionConsent(t *testing.T) {
 	}
 }
 
+// A request that ended with a question about tracked work stays open for the user's answer
+// when a background task reports back and the agent changes nothing.
+func TestLateNotificationAfterAQuestion(t *testing.T) {
+	p := setup(t, "exit 1")
+	t.Setenv("STACKRUDDER_CHECK", "")
+	p.hook("prompt", map[string]any{"prompt": "Do B"})
+	p.begin(work.Plan{Goal: "B", Check: "go test ./...", Tasks: []work.Task{{Title: "B"}}})
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Which format do you want?"}); got["decision"] == "block" {
+		t.Fatalf("the question was not let through: %v", got)
+	}
+	p.hook("prompt", map[string]any{"prompt": "<task-notification> <task-id>b1</task-id>"})
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "The background build finished."}); got["decision"] == "block" {
+		t.Fatalf("sent on past its open question: %s", got["reason"])
+	}
+}
+
 // An Orca worker has nobody to ask, so its risky change is checked at once.
 func TestOrcaWorkerIsCheckedWithoutAsking(t *testing.T) {
 	p := setup(t, answer("pass", "false", "ok"))

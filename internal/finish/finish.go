@@ -350,7 +350,8 @@ func (e session) prompt() error {
 		if s.Seen, err = e.tree.Take(); err != nil {
 			return err
 		}
-		s.Base, s.Done = s.Seen, false
+		// From now on, as for a new request: tracked work touched before it is not new work.
+		s.Base, s.Done, s.At = s.Seen, false, time.Now()
 		return e.save(s)
 	}
 	if s.Seen, err = e.tree.Take(); err != nil {
