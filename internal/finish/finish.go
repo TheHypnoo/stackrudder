@@ -63,7 +63,7 @@ var hooks = []hook{
 	{"SessionStart", "start", "", "", 30 * time.Second},
 	{"UserPromptSubmit", "prompt", "", "", 30 * time.Second},
 	{"PostToolUse", "passed", "Bash", "", 30 * time.Second},
-	{"Stop", "stop", "", "StackRudder is checking the work", workerLimit + time.Minute},
+	{"Stop", "stop", "", "StackRudder is checking the work", 2*workerLimit + time.Minute}, // a fix tried and then a check
 	{"SessionEnd", "end", "", "", 30 * time.Second},
 }
 
@@ -808,7 +808,7 @@ func (e session) check(turns []turn, change string) (answer map[string]any, bloc
 	model, effort := e.reviewChoice(deepReview(change))
 	v, cost, err := e.review(turns, change, model, effort)
 	defer func() { answer, err = v.withLeft(answer, err) }()
-	record := Record{Session: e.Session, Outcome: v.Verdict, Reason: v.Reason, Notes: v.Notes, CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds(), Model: strings.TrimSpace(model + " " + effort)}
+	record := Record{Session: e.Session, Tree: v.tree, Outcome: v.Verdict, Reason: v.Reason, Notes: v.Notes, CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds(), Model: strings.TrimSpace(model + " " + effort)}
 	if err != nil {
 		record.Outcome, record.Reason = "error", err.Error()
 	} else if v.Verdict == "pass" && !v.looked { // a sandbox that denied everything is not a review
@@ -856,7 +856,9 @@ func (v verdict) withLeft(answer map[string]any, err error) (map[string]any, err
 // receipt records which files were checked, so that a later change to them shows, and keeps the record.
 func (e session) receipt(r *Record) error {
 	r.Root = e.tree.Root
-	r.Tree, _ = e.tree.Take() // shortcut: the record is kept without its tree if taking it fails
+	if r.Tree == "" {
+		r.Tree, _ = e.tree.Take() // shortcut: the record is kept without its tree if taking it fails
+	}
 	return appendRecord(filepath.Join(e.logs, "checks.jsonl"), *r)
 }
 
@@ -919,7 +921,7 @@ func (e session) tryFix() (answer map[string]any, err error) {
 		return os.WriteFile(file, []byte(p.Test), 0o644)
 	})
 	defer func() { answer, err = v.withLeft(answer, err) }()
-	record := Record{Session: e.Session, Outcome: "fixed", Reason: "the test that showed the defect passes", CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds(), Model: strings.TrimSpace(model + " " + effort)}
+	record := Record{Session: e.Session, Tree: v.tree, Outcome: "fixed", Reason: "the test that showed the defect passes", CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds(), Model: strings.TrimSpace(model + " " + effort)}
 	output, failed := lastFailure(v.ran, p.Command)
 	switch {
 	case err != nil:

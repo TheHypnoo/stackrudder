@@ -54,6 +54,7 @@ type verdict struct {
 	tokens                         int       // read and written, where the client reports no cost
 	looked                         bool      // a command or a file read of the reviewer succeeded
 	left                           error     // why a copy of the project stayed on disk
+	tree                           string    // the files the reviewer got, taken just before the copy
 }
 
 func (v verdict) handoff() string {
@@ -175,6 +176,7 @@ func (e session) reviewer(input, model, effort string, setup func(project string
 		}
 	}()
 	project := filepath.Join(scratch, "project")
+	tree, _ := e.tree.Take() // shortcut: without it the record takes the tree after the review
 	if err := e.tree.CopyTo(ctx, project); err != nil {
 		return verdict{}, 0, err
 	}
@@ -235,6 +237,7 @@ func (e session) reviewer(input, model, effort string, setup func(project string
 		return verdict{}, 0, fmt.Errorf("stopped after %s", limit)
 	}
 	v, cost, err = read(stream, project, e.tree.Root)
+	v.tree = tree
 	if err != nil {
 		if why := cause(stream, runErr); why != "" {
 			err = fmt.Errorf("%s (%w)", why, errors.Join(err, runErr))

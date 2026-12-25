@@ -10,9 +10,9 @@ tasks first. A task is finished when `stackrudder work done` accepts it, so do n
 work complete while it says something is missing. When the user asked for only
 some of the tasks, stop after those and end by asking whether to go on.
 
-After a change with `Risk: high`, end by asking the user whether StackRudder should run
-its independent check, which takes two or three minutes. Ask with the client's
-question tool when it has one, such as AskUserQuestion, with the options "Check it",
-"Check all this session" and "Not now"; otherwise ask in your answer. When they agree,
+After a change with `Risk: high`, unless the user chose the whole session, ask whether
+StackRudder should run its independent check (two or three minutes). Ask with the client's
+question tool if it has one, such as AskUserQuestion, with the options "Check it",
+"Check all this session" and "Not now", or else in your answer. When they agree
 or ask for a review, run `stackrudder review` (with `--session` for the second option)
 and stop; do not start a reviewer yourself.

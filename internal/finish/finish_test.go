@@ -889,7 +889,7 @@ func TestOrcaWorkerCheckGetsLonger(t *testing.T) {
 		t.Errorf("a worker gets %s", got)
 	}
 	for _, h := range hooks {
-		if h.name == "stop" && h.timeout <= workerLimit {
+		if h.name == "stop" && h.timeout <= 2*workerLimit {
 			t.Error("the client would stop the hook before the worker's reviewer")
 		}
 	}
@@ -1110,6 +1110,23 @@ func TestSilentReviewerIsStopped(t *testing.T) {
 				t.Fatalf("took %s: %v", took, got)
 			}
 		})
+	}
+}
+
+// The record names the files the reviewer got, not those that changed while it ran.
+func TestRecordKeepsTheReviewedTree(t *testing.T) {
+	p := setup(t, "echo 'package a // during' > \"$LATE\"\n"+answer("pass", "false", "ok"))
+	t.Setenv("LATE", filepath.Join(p.dir, "late.go"))
+	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	p.write("b.go", "package a // new\n")
+	before, err := snapshot.Current(p.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.hook("stop", map[string]any{"last_assistant_message": "Added B"})
+	records, _ := os.ReadFile(filepath.Join(p.state, "checks", "checks.jsonl"))
+	if _, err := os.Stat(filepath.Join(p.dir, "late.go")); err != nil || !strings.Contains(string(records), `"tree":"`+before+`"`) {
+		t.Errorf("records %s, want the tree %s", records, before)
 	}
 }
 
