@@ -3,10 +3,13 @@ package finish
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -70,6 +73,9 @@ func (p project) write(name, body string) {
 func (p project) hook(event string, extra map[string]any) map[string]string {
 	p.t.Helper()
 	in := map[string]any{"session_id": "s1", "cwd": p.dir}
+	if os.Getenv("STACKRUDDER_CLIENT") == "codex" { // Codex leaves it out only for a thread it does not keep
+		in["transcript_path"] = filepath.Join(p.state, "rollout.jsonl")
+	}
 	for k, v := range extra {
 		in[k] = v
 	}
@@ -728,8 +734,37 @@ func TestCodexTrustIsRemembered(t *testing.T) {
 		t.Error("no hook has run")
 	}
 	p.hook("start", nil)
-	if !CodexTrusts(p.state, mine) || CodexTrusts(p.state, mine[1:]) {
-		t.Error("only the hooks that ran are trusted")
+	if CodexTrusts(p.state, mine) {
+		t.Error("trusted before the stop hook ran: Codex trusts each hook apart")
+	}
+	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	p.hook("stop", map[string]any{"last_assistant_message": "Added."})
+	if !CodexTrusts(p.state, mine) {
+		t.Error("every hook ran")
+	}
+	changed := slices.Clone(mine)
+	changed[len(changed)-1] = strings.Replace(changed[len(changed)-1], "timeout=", "timeout=1", 1)
+	if CodexTrusts(p.state, changed) {
+		t.Error("a changed hook is trusted, but Codex skips it until the user trusts it again")
+	}
+}
+
+// Orca starts threads that Codex does not keep, to name a branch or guess the next
+// message. They are not the user's work.
+func TestCodexThreadsWithoutATranscriptAreLeftAlone(t *testing.T) {
+	p := setup(t, "exit 1")
+	t.Setenv("STACKRUDDER_CLIENT", "codex")
+	none := map[string]any{"session_id": "h1", "transcript_path": nil}
+	if got := p.hook("start", none); len(got) != 0 {
+		t.Errorf("start: %v", got)
+	}
+	p.hook("prompt", map[string]any{"session_id": "h1", "transcript_path": nil, "prompt": "Generate a short git branch name"})
+	p.write("b.go", "package a\n")
+	if got := p.hook("stop", map[string]any{"session_id": "h1", "transcript_path": nil, "last_assistant_message": "add-b"}); len(got) != 0 {
+		t.Errorf("stop: %v", got)
+	}
+	if _, err := os.Stat(filepath.Join(p.state, "checks", "h1")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the thread was recorded: %v", err)
 	}
 }
 

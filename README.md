@@ -155,7 +155,9 @@ Both work in `stackrudder claude` and `stackrudder codex`, inside a Git project.
 Codex asks once whether you trust StackRudder's three hooks; nothing below happens
 until you accept. `codex exec` and programs that use `codex app-server` skip them
 without asking, so accept them first in `stackrudder codex` in a terminal; after that,
-`codex app-server` runs them too.
+`codex app-server` runs them too. Codex asks again after an update changes a hook, and
+`stackrudder doctor` says when one has not run since. Threads that Codex does not
+keep, such as the ones Orca starts to name a branch, are left alone.
 
 **Long work.** For a request with several results, the agent runs
 `stackrudder work start` and the program keeps your literal messages, the tasks

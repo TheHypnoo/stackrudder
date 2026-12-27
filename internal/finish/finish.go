@@ -59,6 +59,7 @@ type hook struct {
 	timeout                       time.Duration
 }
 
+// Changing a definition makes Codex skip that hook until the user trusts it again.
 var hooks = []hook{
 	{"SessionStart", "start", "", "", 30 * time.Second},
 	{"UserPromptSubmit", "prompt", "", "", 30 * time.Second},
@@ -106,14 +107,15 @@ func CodexHooks(binary string) ([]string, error) {
 	return all, nil
 }
 
-// Codex skips hooks until the user trusts them, without telling this program. So the first
-// hook that runs leaves this file, with the definitions that were trusted.
-func trusted(home string) string { return filepath.Join(home, "codex-hooks") }
+// Codex skips a hook until the user trusts it, and again after its definition changes,
+// without telling this program. So each hook that runs adds its definition to this file.
+func trusted(home string) string { return filepath.Join(home, "codex-hooks-run") } // a new name: the old file listed hooks that never ran
 
-// CodexTrusts reports whether these hooks have run before.
+// CodexTrusts reports whether each of these hooks has run as it is now.
 func CodexTrusts(home string, hooks []string) bool {
 	body, err := os.ReadFile(trusted(home))
-	return err == nil && string(body) == strings.Join(hooks, "\n")
+	ran := strings.Split(string(body), "\n")
+	return err == nil && !slices.ContainsFunc(hooks, func(h string) bool { return !slices.Contains(ran, h) })
 }
 
 // Self is this program's file. Through a link named after a client it would be that client,
@@ -126,19 +128,34 @@ func Self() (string, error) {
 	return filepath.EvalSymlinks(binary)
 }
 
-func rememberTrust(home string) error {
+// rememberTrust records that the hook for this event ran, so Codex trusts it as it is now.
+func rememberTrust(home, event string) error {
 	binary, err := Self()
 	if err != nil {
 		return err
 	}
 	hooks, err := CodexHooks(binary)
-	if err != nil || CodexTrusts(home, hooks) {
+	if err != nil {
 		return err
+	}
+	body, err := os.ReadFile(trusted(home))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	ran := strings.Split(string(body), "\n")
+	var kept []string
+	for _, h := range hooks {
+		if slices.Contains(ran, h) || strings.Contains(h, fmt.Sprintf(" hook %s\",", event)) {
+			kept = append(kept, h)
+		}
+	}
+	if slices.Equal(kept, ran) {
+		return nil
 	}
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(trusted(home), []byte(strings.Join(hooks, "\n")), 0o600)
+	return os.WriteFile(trusted(home), []byte(strings.Join(kept, "\n")), 0o600)
 }
 
 type input struct {
@@ -218,11 +235,16 @@ func Hook(event, home string, in io.Reader, out io.Writer) error {
 		}
 		return nil
 	}
-	lead := ""
-	if event == "start" && codex() {
-		if err := rememberTrust(home); err != nil {
+	if codex() {
+		if err := rememberTrust(home, event); err != nil {
 			return err
 		}
+		if e.Transcript == "" { // a thread Codex does not keep, such as Orca's to name a branch: not the user's work
+			return nil
+		}
+	}
+	lead := ""
+	if event == "start" && codex() {
 		// Only here does Codex say which model runs; the model itself does not know.
 		if strings.Contains(e.Model, "astra") && os.Getenv(WorkerModel) != "off" {
 			lead = profiles.CodexLead()
