@@ -2,7 +2,7 @@
 
 ## Plan
 
-Pass one request like [lookup.json](../examples/terminal/lookup.json) on
+Pass one request like [lookup.json](../../examples/terminal/lookup.json) on
 stdin. The objective and checks are prompt content, not executable scripts.
 Use a unique launch ID and the same controls across benchmark arms.
 Model and effort are explicit; the prototype accepts low, medium and high.

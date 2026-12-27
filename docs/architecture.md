@@ -24,7 +24,7 @@ docs/                     architecture, terminal contract and evaluation protoco
 The CLI selects the adapter. Orchestration owns the terminal interface and
 imports policy and replay, never the concrete adapter. Policy reuses the
 comparison controls from replay. Neither imports host or transport code.
-The [workflow CLI](workflows.md) uses SQLite for new sessions. Its ledger
+The [workflow CLI](research/workflows.md) uses SQLite for new sessions. Its ledger
 implements the orchestration interface. The daemon and additional host
 integrations remain design targets.
 
@@ -50,7 +50,7 @@ Use a proportional, ODD-inspired workflow: understand the goal, inspect evidence
 
 ## Still open
 
-See the [routing audit](routing-audit.md) for what the engine decides,
+See the [routing audit](research/routing-audit.md) for what the engine decides,
 what the benchmark fixes and what remains unverified.
 
 Validate daemon recovery, transport and host-specific hook coverage before promising hard limits. Orca is an integration, never a prerequisite.
