@@ -1,0 +1,4 @@
+# Local plans and agent notes, never part of the repository
+.atl/
+odd/
+__pycache__/
