@@ -730,6 +730,15 @@ func TestCodexTrustIsRemembered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A session started before an update runs this binary with the old hooks: what ran is not these.
+	t.Setenv(HooksGiven, "an older set")
+	p.hook("start", nil)
+	t.Setenv(HooksGiven, "")
+	p.hook("prompt", nil)
+	if CodexTrusts(p.state, mine[:1]) {
+		t.Error("trusted from a session that has other hooks")
+	}
+	t.Setenv(HooksGiven, HooksDigest(mine))
 	if CodexTrusts(p.state, mine) {
 		t.Error("no hook has run")
 	}
@@ -741,6 +750,16 @@ func TestCodexTrustIsRemembered(t *testing.T) {
 	p.hook("stop", map[string]any{"last_assistant_message": "Added."})
 	if !CodexTrusts(p.state, mine) {
 		t.Error("every hook ran")
+	}
+	var wg sync.WaitGroup // Orca starts threads together
+	for range 20 {
+		for _, event := range []string{"start", "prompt", "stop"} {
+			wg.Go(func() { p.hook(event, map[string]any{"session_id": "h1", "transcript_path": nil}) })
+		}
+	}
+	wg.Wait()
+	if !CodexTrusts(p.state, mine) {
+		t.Error("hooks that ran together lost each other")
 	}
 	changed := slices.Clone(mine)
 	changed[len(changed)-1] = strings.Replace(changed[len(changed)-1], "timeout=", "timeout=1", 1)

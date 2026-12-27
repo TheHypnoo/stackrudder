@@ -4,6 +4,8 @@
 package finish
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -95,27 +97,52 @@ func Hooks(binary string) map[string]any {
 func CodexHooks(binary string) ([]string, error) {
 	var all []string
 	for _, h := range hooks {
-		if h.name == "passed" || h.name == "end" {
-			continue
+		if line, err := h.codex(binary); err != nil || line != "" {
+			if err != nil {
+				return nil, err
+			}
+			all = append(all, line)
 		}
-		command, err := json.Marshal(h.command(binary)) // a JSON string is also a TOML string
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, fmt.Sprintf(`hooks.%s=[{hooks=[{type="command",command=%s,timeout=%d,statusMessage=%q}]}]`, h.client, command, int(h.timeout.Seconds()), h.status))
 	}
 	return all, nil
 }
 
+// codex returns the hook as Codex settings, or nothing for an event Codex does not get.
+func (h hook) codex(binary string) (string, error) {
+	if h.name == "passed" || h.name == "end" {
+		return "", nil
+	}
+	command, err := json.Marshal(h.command(binary)) // a JSON string is also a TOML string
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf(`hooks.%s=[{hooks=[{type="command",command=%s,timeout=%d,statusMessage=%q}]}]`, h.client, command, int(h.timeout.Seconds()), h.status), nil
+}
+
+// HooksGiven names the variable with the digest of the hooks a Codex session started with.
+const HooksGiven = "STACKRUDDER_CODEX_HOOKS"
+
+// HooksDigest identifies a set of hook definitions.
+func HooksDigest(hooks []string) string {
+	sum := sha256.Sum256([]byte(strings.Join(hooks, "\n")))
+	return hex.EncodeToString(sum[:8])
+}
+
 // Codex skips a hook until the user trusts it, and again after its definition changes,
-// without telling this program. So each hook that runs adds its definition to this file.
+// without telling this program. So each hook that runs leaves its definition in this
+// directory, one file for each event.
 func trusted(home string) string { return filepath.Join(home, "codex-hooks-run") } // a new name: the old file listed hooks that never ran
 
 // CodexTrusts reports whether each of these hooks has run as it is now.
 func CodexTrusts(home string, hooks []string) bool {
-	body, err := os.ReadFile(trusted(home))
-	ran := strings.Split(string(body), "\n")
-	return err == nil && !slices.ContainsFunc(hooks, func(h string) bool { return !slices.Contains(ran, h) })
+	var ran []string
+	files, _ := os.ReadDir(trusted(home))
+	for _, f := range files {
+		if body, err := os.ReadFile(filepath.Join(trusted(home), f.Name())); err == nil {
+			ran = append(ran, string(body))
+		}
+	}
+	return !slices.ContainsFunc(hooks, func(h string) bool { return !slices.Contains(ran, h) })
 }
 
 // Self is this program's file. Through a link named after a client it would be that client,
@@ -129,33 +156,43 @@ func Self() (string, error) {
 }
 
 // rememberTrust records that the hook for this event ran, so Codex trusts it as it is now.
+// A session started before an update has the old hooks: what ran there says nothing.
 func rememberTrust(home, event string) error {
 	binary, err := Self()
 	if err != nil {
 		return err
 	}
-	hooks, err := CodexHooks(binary)
+	all, err := CodexHooks(binary)
+	if err != nil || os.Getenv(HooksGiven) != HooksDigest(all) {
+		return err
+	}
+	i := slices.IndexFunc(hooks, func(h hook) bool { return h.name == event })
+	if i < 0 {
+		return nil
+	}
+	line, err := hooks[i].codex(binary)
+	if err != nil || line == "" {
+		return err
+	}
+	dir := trusted(home)
+	if body, err := os.ReadFile(filepath.Join(dir, event)); err == nil && string(body) == line {
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".run-*")
 	if err != nil {
 		return err
 	}
-	body, err := os.ReadFile(trusted(home))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+	_, err = f.WriteString(line)
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = os.Rename(f.Name(), filepath.Join(dir, event)) // whole, even with hooks running together
 	}
-	ran := strings.Split(string(body), "\n")
-	var kept []string
-	for _, h := range hooks {
-		if slices.Contains(ran, h) || strings.Contains(h, fmt.Sprintf(" hook %s\",", event)) {
-			kept = append(kept, h)
-		}
+	if err != nil {
+		_ = os.Remove(f.Name())
 	}
-	if slices.Equal(kept, ran) {
-		return nil
-	}
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(trusted(home), []byte(strings.Join(kept, "\n")), 0o600)
+	return err
 }
 
 type input struct {

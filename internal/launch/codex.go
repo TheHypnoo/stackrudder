@@ -42,7 +42,7 @@ func Codex(userHome, ownHome, records, cache, binary string, args, env []string)
 	if err := errors.Join(os.MkdirAll(records, 0o700), write(filepath.Join(bin, "stackrudder"), []byte(Command(binary)), 0o700)); err != nil {
 		return nil, nil, err
 	}
-	env = append(env, "PATH="+bin+string(os.PathListSeparator)+lookup(env, "PATH"), work.Client+"=codex")
+	env = append(env, "PATH="+bin+string(os.PathListSeparator)+lookup(env, "PATH"), work.Client+"=codex", finish.HooksGiven+"="+finish.HooksDigest(hooks))
 	own := []string{"--add-dir", records}
 	for _, hook := range hooks {
 		own = append(own, "-c", hook)

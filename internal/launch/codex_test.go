@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/TheHypnoo/stackrudder/internal/finish"
 )
 
 func codexHome(t *testing.T, files map[string]string) string {
@@ -44,6 +46,10 @@ func codex(t *testing.T, user, own string, args, env []string) ([]string, []stri
 	}
 	if path := lookup(gotEnv, "PATH"); path != filepath.Join(dir, "cache", "bin")+":/usr/bin" || lookup(gotEnv, "STACKRUDDER_CLIENT") != "codex" {
 		t.Error(gotEnv)
+	}
+	mine, _ := finish.CodexHooks("/opt/it's/stackrudder")
+	if lookup(gotEnv, finish.HooksGiven) != finish.HooksDigest(mine) { // so a hook knows it runs as defined now
+		t.Error("the session is not told which hooks it got")
 	}
 	rest := got[at+8:]
 	if len(rest) > 1 && rest[1] == askOn { // tested on its own
