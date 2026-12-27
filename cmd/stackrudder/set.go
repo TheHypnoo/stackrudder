@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -28,14 +29,17 @@ func set(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	root := ""
+	root, rootErr := "", error(nil)
 	if here, err := os.Getwd(); err == nil {
-		root, _ = snapshot.Root(here)
+		root, rootErr = snapshot.Root(here)
 	}
 	project := len(args) > 0 && args[0] == "--project"
 	if project {
 		args = args[1:]
 		if root == "" {
+			if errors.Is(rootErr, snapshot.ErrHome) {
+				return rootErr
+			}
 			return fmt.Errorf("not inside a Git checkout")
 		}
 	}

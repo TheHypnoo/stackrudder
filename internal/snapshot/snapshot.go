@@ -28,10 +28,13 @@ var secrets = []string{"**/.env*", "**/*.pem", "**/*.key", "**/secrets/**", "**/
 var source = regexp.MustCompile(`(?i)\.(go|rs|py|rb|php|java|kt|kts|scala|swift|cs|fs|c|cc|cpp|h|hpp|m|mm|js|jsx|mjs|cjs|ts|tsx|mts|cts|vue|svelte|ex|exs|erl|clj|dart|lua|r|sh|sql)$`)
 
 // Root returns the top directory of the checkout that contains dir.
+// ErrHome is the answer for a home directory kept in Git.
+var ErrHome = errors.New("the home directory is not a project, even in Git: run this in a project inside it")
+
 func Root(dir string) (string, error) {
 	root, err := Repository{Root: dir}.git("rev-parse", "--show-toplevel")
 	if err == nil && home(root) {
-		return "", errors.New("the home directory is not a project")
+		return "", ErrHome
 	}
 	return root, err
 }

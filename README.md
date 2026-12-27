@@ -152,6 +152,8 @@ own variable, to more than the 12000 characters used here.
 ### Long work and the final check
 
 Both work in `stackrudder claude` and `stackrudder codex`, inside a Git project.
+A home directory kept in Git does not count, because taking it whole would read
+every file you have; the projects inside it still do.
 Codex asks once whether you trust StackRudder's three hooks; nothing below happens
 until you accept. `codex exec` and programs that use `codex app-server` skip them
 without asking, so accept them first in `stackrudder codex` in a terminal; after that,
