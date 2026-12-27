@@ -61,7 +61,7 @@ off. StackRudder's records stay on your machine.
 Requires Go 1.27.5 or later, macOS or Linux, and Claude Code or Codex.
 
 ```sh
-git clone git@github.com:TheHypnoo/stackrudder.git
+git clone https://github.com/TheHypnoo/stackrudder.git
 cd stackrudder
 go install ./cmd/stackrudder      # into $(go env GOPATH)/bin, which must be on your PATH
 stackrudder install               # links for programs such as Orca; optional
