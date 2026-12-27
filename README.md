@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
-    <img src="docs/assets/logo.svg" alt="StackRudder logo: a ship's helm with a check mark at its center" width="128">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.png">
+    <img src="docs/assets/logo.png" alt="StackRudder logo: three stacked layers forming a rudder fin" width="128">
   </picture>
 </p>
 
