@@ -18,7 +18,7 @@ type Setting struct {
 	Examples   []string
 }
 
-// Known lists the options a session reads, as the README's table describes them.
+// Known lists the options a session reads, as the table in docs/guide.md describes them.
 var Known = []Setting{
 	{"STACKRUDDER_MCP", "MCP servers that Claude always loads, separated by commas", []string{"engram,codegraph", "all"}},
 	{"STACKRUDDER_MCP_WRITE", "MCP servers whose changes run without asking each time, separated by commas", []string{"pencil"}},
