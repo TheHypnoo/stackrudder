@@ -279,8 +279,8 @@ func (e session) start(lead string) (map[string]any, error) {
 	if ago, err := e.neighbour(); err != nil {
 		return nil, err
 	} else if ago > 0 {
-		lead = strings.TrimSpace(lead + "\n" + fmt.Sprintf("Another session worked in this same checkout %d min ago, so both may change the same files. "+
-			"Tell the user this in one sentence at the start of your first answer; a separate worktree avoids it.", int(ago.Minutes())))
+		lead = strings.TrimSpace(lead + "\n" + fmt.Sprintf("Another session changed files in this same checkout %d min ago. "+
+			"Only if you are about to change files too, tell the user in one sentence first that both sessions may change the same files and a separate worktree avoids it.", int(ago.Minutes())))
 	}
 	w, err := e.work.Active()
 	if err != nil {
@@ -300,8 +300,11 @@ func (e session) start(lead string) (map[string]any, error) {
 	return starting(strings.TrimSpace(lead + "\n" + text)), nil
 }
 
+const editedFile = "edited" // its time is when this session last changed files
+
 // neighbour records this session's checkout and returns how long ago another session last
-// worked in the same one, or zero when none did within the last hour.
+// changed files in the same one, or zero when none did within the last hour. Sessions that
+// only read, such as the helper threads Orca starts to name a branch, never count.
 func (e session) neighbour() (time.Duration, error) {
 	if err := os.MkdirAll(e.dir, 0o700); err != nil {
 		return 0, err
@@ -322,11 +325,9 @@ func (e session) neighbour() (time.Duration, error) {
 		if body, err := os.ReadFile(path); err != nil || string(body) != e.tree.Root {
 			continue // another checkout, or a session removed meanwhile
 		}
-		for _, file := range []string{path, filepath.Join(dir, "state.json")} {
-			if info, err := os.Stat(file); err == nil {
-				if ago := time.Since(info.ModTime()); ago < time.Hour && (nearest == 0 || ago < nearest) {
-					nearest = max(ago, time.Minute)
-				}
+		if info, err := os.Stat(filepath.Join(dir, editedFile)); err == nil {
+			if ago := time.Since(info.ModTime()); ago < time.Hour && (nearest == 0 || ago < nearest) {
+				nearest = max(ago, time.Minute)
 			}
 		}
 	}
@@ -446,6 +447,11 @@ func (e session) settle() (map[string]any, error) {
 	now, err := e.tree.Take()
 	if err != nil {
 		return nil, err
+	}
+	if now != s.Seen { // the files changed during this request: other sessions here are told
+		if err := os.WriteFile(filepath.Join(e.dir, editedFile), nil, 0o600); err != nil {
+			return nil, err
+		}
 	}
 	w, err := e.work.Active()
 	if err != nil {

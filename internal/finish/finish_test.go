@@ -820,11 +820,25 @@ func TestASecondSessionInTheSameCheckoutIsWarned(t *testing.T) {
 	if got := p.hook("start", nil); len(got) != 0 {
 		t.Errorf("the first session: %v", got)
 	}
+	p.hook("prompt", map[string]any{"prompt": "What does B do?"})
+	p.hook("stop", map[string]any{"last_assistant_message": "It adds."})
+	// A session that only read, such as a helper thread that names the branch, is no risk.
+	if got := p.hook("start", map[string]any{"session_id": "s2"}); len(got) != 0 {
+		t.Errorf("a session that changed nothing: %v", got)
+	}
 	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	p.write("b.txt", "b\n")
+	p.hook("stop", map[string]any{"last_assistant_message": "Added."})
 	got := p.hook("start", map[string]any{"session_id": "s2"})["hookSpecificOutput"]
 	if !strings.Contains(got, "Another session") || !strings.Contains(got, "same files") {
 		t.Errorf("the second session: %q", got)
 	}
+	if got := p.hook("start", nil); len(got) != 0 {
+		t.Errorf("the first one, resumed, while the second changed nothing: %v", got)
+	}
+	p.hook("prompt", map[string]any{"session_id": "s2", "prompt": "Add C"})
+	p.write("c.txt", "c\n")
+	p.hook("stop", map[string]any{"session_id": "s2", "last_assistant_message": "Added."})
 	if got := p.hook("start", nil); !strings.Contains(got["hookSpecificOutput"], "Another session") {
 		t.Errorf("the first one, resumed, is told as well: %v", got)
 	}
@@ -842,8 +856,7 @@ func TestASecondSessionInTheSameCheckoutIsWarned(t *testing.T) {
 	}
 	old := time.Now().Add(-2 * time.Hour)
 	for _, s := range []string{"s1", "s2"} {
-		_ = os.Chtimes(filepath.Join(p.state, "checks", s, "state.json"), old, old)
-		_ = os.Chtimes(filepath.Join(p.state, "checks", s, "root"), old, old)
+		_ = os.Chtimes(filepath.Join(p.state, "checks", s, "edited"), old, old)
 	}
 	if got := p.hook("start", map[string]any{"session_id": "s4"}); len(got) != 0 {
 		t.Errorf("sessions idle for two hours: %v", got)
