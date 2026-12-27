@@ -3,6 +3,7 @@ package snapshot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -28,13 +29,29 @@ var source = regexp.MustCompile(`(?i)\.(go|rs|py|rb|php|java|kt|kts|scala|swift|
 
 // Root returns the top directory of the checkout that contains dir.
 func Root(dir string) (string, error) {
-	return Repository{Root: dir}.git("rev-parse", "--show-toplevel")
+	root, err := Repository{Root: dir}.git("rev-parse", "--show-toplevel")
+	if err == nil && home(root) {
+		return "", errors.New("the home directory is not a project")
+	}
+	return root, err
+}
+
+// home reports whether the root is the user's home directory, which some put under Git:
+// taking it whole would read every file the user has.
+func home(root string) bool {
+	dir, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	a, errA := filepath.EvalSymlinks(dir)
+	b, errB := filepath.EvalSymlinks(root)
+	return errA == nil && errB == nil && a == b
 }
 
 // Open fails outside a Git project.
 func Open(dir, store string) (Repository, error) {
 	r := Repository{Root: dir, store: store}
-	root, err := r.git("rev-parse", "--show-toplevel")
+	root, err := Root(dir)
 	if err != nil {
 		return r, err
 	}

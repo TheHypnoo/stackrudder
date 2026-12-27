@@ -126,3 +126,26 @@ func TestDependenciesAreLinkedWhereCopiesCost(t *testing.T) {
 		t.Errorf("a linked dependency cannot be read: %q %v", body, err)
 	}
 }
+
+// A home directory under Git would make every session outside a project take the whole
+// home, and time out doing it.
+func TestTheHomeDirectoryIsNoProject(t *testing.T) {
+	home := t.TempDir()
+	git(t, home, "init", "-q")
+	put(t, filepath.Join(home, "notes", "a.txt"), "a")
+	t.Setenv("HOME", home)
+	for _, dir := range []string{home, filepath.Join(home, "notes")} {
+		if root, err := Root(dir); err == nil {
+			t.Errorf("Root(%s) = %s", dir, root)
+		}
+		if _, err := Open(dir, t.TempDir()); err == nil {
+			t.Errorf("Open(%s) works", dir)
+		}
+	}
+	project := filepath.Join(home, "project") // a project inside it still is one
+	put(t, filepath.Join(project, "a.go"), "package a\n")
+	git(t, project, "init", "-q")
+	if _, err := Root(project); err != nil {
+		t.Error(err)
+	}
+}
