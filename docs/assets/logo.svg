@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>StackRudder</title>
+  <g fill="none" stroke="#0B2545" stroke-linecap="round">
+    <line x1="168.0" y1="128.0" x2="216.0" y2="128.0" stroke-width="12"/>
+    <line x1="224.0" y1="128.0" x2="242.0" y2="128.0" stroke-width="22"/>
+    <line x1="156.3" y1="156.3" x2="190.2" y2="190.2" stroke-width="12"/>
+    <line x1="195.9" y1="195.9" x2="208.6" y2="208.6" stroke-width="22"/>
+    <line x1="128.0" y1="168.0" x2="128.0" y2="216.0" stroke-width="12"/>
+    <line x1="128.0" y1="224.0" x2="128.0" y2="242.0" stroke-width="22"/>
+    <line x1="99.7" y1="156.3" x2="65.8" y2="190.2" stroke-width="12"/>
+    <line x1="60.1" y1="195.9" x2="47.4" y2="208.6" stroke-width="22"/>
+    <line x1="88.0" y1="128.0" x2="40.0" y2="128.0" stroke-width="12"/>
+    <line x1="32.0" y1="128.0" x2="14.0" y2="128.0" stroke-width="22"/>
+    <line x1="99.7" y1="99.7" x2="65.8" y2="65.8" stroke-width="12"/>
+    <line x1="60.1" y1="60.1" x2="47.4" y2="47.4" stroke-width="22"/>
+    <line x1="128.0" y1="88.0" x2="128.0" y2="40.0" stroke-width="12"/>
+    <line x1="128.0" y1="32.0" x2="128.0" y2="14.0" stroke-width="22"/>
+    <line x1="156.3" y1="99.7" x2="190.2" y2="65.8" stroke-width="12"/>
+    <line x1="195.9" y1="60.1" x2="208.6" y2="47.4" stroke-width="22"/>
+    <circle cx="128" cy="128" r="84" stroke-width="15"/>
+  </g>
+  <circle cx="128" cy="128" r="48" fill="#0B2545"/>
+  <path d="M104 129 L121 146 L153 112" fill="none" stroke="#2EC27E" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <img src="docs/assets/logo.svg" alt="StackRudder logo: a ship's helm with a check mark at its center" width="128">
+  </picture>
+</p>
+
 # StackRudder
 
 **An independent reviewer for Claude Code and Codex that proves every defect with a
