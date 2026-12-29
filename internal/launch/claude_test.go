@@ -465,3 +465,18 @@ func TestTheUserLeavesSectionsAndSkillsOut(t *testing.T) {
 		t.Errorf("skillOverrides %v, %v", settings.Skills, err)
 	}
 }
+
+func TestTheBestModelsWork(t *testing.T) {
+	args, _, err := Claude(t.TempDir(), t.TempDir(), "/bin/echo", []string{"hi"}, []string{"PATH=/bin", "STACKRUDDER_MODELS=best"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var agents map[string]struct{ Model string }
+	if err := json.Unmarshal([]byte(args[slices.Index(args, "--agents")+1]), &agents); err != nil || agents["worker"].Model != "opus" {
+		t.Errorf("worker %+v, %v", agents, err)
+	}
+	body, _ := os.ReadFile(args[3])
+	if !strings.Contains(string(body), "runs on your own model") || strings.Contains(string(body), `model: "haiku"`) {
+		t.Errorf("the instructions still send work to a cheaper model:\n%s", body)
+	}
+}

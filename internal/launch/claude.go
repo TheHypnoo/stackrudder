@@ -71,7 +71,11 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	instructions, worker := leaveOut(profiles.Core+"\n"+profiles.Work, lookup(env, "STACKRUDDER_SECTIONS_OFF")), profiles.Worker
 
 	model := lookup(env, finish.WorkerModel)
-	if model != "off" { // the agent stays available to a user who asks for it
+	switch {
+	case model == "" && finish.Best(env):
+		instructions += "\n" + profiles.BestLead()
+		model = "opus"
+	case model != "off": // the agent stays available to a user who asks for it
 		instructions += "\n" + profiles.Lead
 	}
 	if model == "" || model == "off" {

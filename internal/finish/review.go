@@ -384,10 +384,14 @@ func deepReview(change string) bool {
 // third of the cost; a deep review gets the session's model at medium. A Haiku session keeps
 // Haiku. Codex keeps the session's model at medium, the only setting measured there.
 func (e session) reviewChoice(client string, deep bool) (model, effort string) {
-	own := (client == "codex") == codex()
+	own, best := (client == "codex") == codex(), Best(nil)
 	chosen := os.Getenv("STACKRUDDER_REVIEW_MODEL")
-	if !own && os.Getenv("STACKRUDDER_REVIEWER") == "both" {
-		chosen = "" // it names a model of the session's client
+	if !own { // that setting names a model of the session's client, unless the user chose the other alone
+		other := os.Getenv(OtherModel)
+		if other == "" && os.Getenv("STACKRUDDER_REVIEWER") == client {
+			other = chosen
+		}
+		chosen = other
 	}
 	switch {
 	case chosen != "":
@@ -395,14 +399,20 @@ func (e session) reviewChoice(client string, deep bool) (model, effort string) {
 	case own:
 		model = e.sessionModel()
 	case client == "codex":
-		model = codexModel("")
-	case deep:
+		if model = codexModel("-astra"); model == "" || !best {
+			model = codexModel("")
+		}
+	case deep || best:
 		model = "opus"
 	}
 	if client == "codex" || deep {
 		return model, reviewEffort("medium")
 	}
-	if chosen == "" && !strings.Contains(strings.ToLower(model), "haiku") {
+	switch {
+	case chosen != "":
+	case best && model == "": // the session's model is not known
+		model = "opus"
+	case !best && !strings.Contains(strings.ToLower(model), "haiku"):
 		model = "sonnet"
 	}
 	return model, reviewEffort("low")

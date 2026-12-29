@@ -121,3 +121,9 @@ func TestCoreKeepsTheAgentOnTheTask(t *testing.T) {
 		}
 	}
 }
+
+func TestBestLeadKeepsTheWorkerOnTheSessionModel(t *testing.T) {
+	if lead := BestLead(); !strings.Contains(lead, "runs on your own model") || strings.Contains(lead, `"haiku"`) || !strings.Contains(lead, "Give the worker") {
+		t.Errorf("%s", lead)
+	}
+}
