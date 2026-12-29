@@ -18,13 +18,19 @@ if [ "$(uname -sm)" != "$platform" ]; then
     exit 1
 fi
 
+valid_sum() {
+    [ "${#1}" -eq 64 ] || return 1
+    case "$1" in *[!0-9a-f]*) return 1 ;; esac
+}
 digest() {
     if command -v sha256sum >/dev/null; then
         line=$(sha256sum < "$1") || return 1
     else
         line=$(shasum -a 256 < "$1") || return 1
     fi
-    printf '%s\n' "${line%% *}"
+    sum=${line%% *}
+    valid_sum "$sum" || return 1
+    printf '%s\n' "$sum"
 }
 actual=$(digest stackrudder)
 IFS= read -r expected < SHA256SUMS
@@ -52,8 +58,11 @@ if [ -e "$dest" ]; then
         exit 0
     fi
     [ "${1-}" = --update ] && [ -f "$receipt" ] || refuse "$dest"
-    IFS= read -r prior < "$receipt"
-    [ "$(digest "$dest")" = "$prior" ] || refuse "$dest"
+    IFS=' ' read -r prior pending < "$receipt" || refuse "$receipt"
+    valid_sum "$prior" || refuse "$receipt"
+    if [ -n "$pending" ]; then valid_sum "$pending" || refuse "$receipt"; fi
+    installed=$(digest "$dest") || refuse "$dest"
+    [ "$installed" = "$prior" ] || [ "$installed" = "$pending" ] || refuse "$dest"
     replace=yes
 elif [ -e "$receipt" ]; then
     refuse "$receipt"
@@ -62,10 +71,15 @@ fi
 stage=$(mktemp -d "$bin/.stackrudder.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 cp stackrudder "$stage/bin"
-[ "$(digest "$stage/bin")" = "$actual" ] || exit 1
+staged=$(digest "$stage/bin") || exit 1
+[ "$staged" = "$actual" ] || exit 1
 chmod 755 "$stage/bin"
 printf '%s\n' "$actual" > "$stage/receipt"
 if [ "$replace" = yes ]; then
+    # Either binary can be in place if interrupted between the renames.
+    # Record both verified digests first, then narrow to the new one.
+    printf '%s %s\n' "$installed" "$actual" > "$stage/pending"
+    mv -f "$stage/pending" "$receipt"
     mv -f "$stage/bin" "$dest"
     mv -f "$stage/receipt" "$receipt"
 else

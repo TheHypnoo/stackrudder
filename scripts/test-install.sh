@@ -75,3 +75,15 @@ printf 'modified\n' > "$HOME/.local/bin/stackrudder"
 if /bin/sh install.sh --update 2>/dev/null; then exit 1; fi
 printf 'modified\n' > expected
 cmp "$HOME/.local/bin/stackrudder" expected
+
+# A failed digest must never match an empty receipt. A privileged test
+# runner may be able to read an execute-only file, so also check the exit.
+dest=$HOME/.local/bin/stackrudder
+printf '\n' > "$HOME/.local/bin/.stackrudder.sha256"
+chmod 111 "$dest"
+if /bin/sh install.sh --update 2>/dev/null; then
+    echo "Accepted an unreadable or modified binary and blank receipt" >&2
+    exit 1
+fi
+chmod 700 "$dest"
+cmp "$dest" expected

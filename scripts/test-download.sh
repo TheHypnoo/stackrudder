@@ -14,12 +14,15 @@ esac
 os=$(uname -s | tr '[:upper:]' '[:lower:]')
 name=stackrudder-$os-$arch
 mkdir "$tmp/$name"
-printf '#!/bin/sh\necho demo\n' > "$tmp/$name/stackrudder"
 cp scripts/install.sh "$tmp/$name/"
 checksum() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi; }
-(cd "$tmp/$name"; uname -sm > PLATFORM; checksum stackrudder > SHA256SUMS)
-tar -czf "$ASSETS/$name.tar.gz" -C "$tmp" "$name"
-(cd "$ASSETS"; checksum "./$name.tar.gz" > SHA256SUMS)
+package() {
+    printf '#!/bin/sh\necho %s\n' "$1" > "$tmp/$name/stackrudder"
+    (cd "$tmp/$name"; uname -sm > PLATFORM; checksum stackrudder > SHA256SUMS)
+    tar -czf "$ASSETS/$name.tar.gz" -C "$tmp" "$name"
+    (cd "$ASSETS"; checksum "./$name.tar.gz" > SHA256SUMS)
+}
+package demo
 cat > "$tmp/curl" <<'STUB'
 #!/bin/sh
 set -eu
@@ -32,7 +35,21 @@ STUB
 chmod +x "$tmp/curl"
 sh scripts/get.sh
 [ "$("$HOME/.local/bin/stackrudder")" = demo ]
+# Fail the receipt commit after switching the executable. A later update
+# must still be able to verify that executable and advance to a new version.
+package second
+cat > "$tmp/mv" <<'STUB'
+#!/bin/sh
+case "$2" in */receipt) exit 1 ;; esac
+exec /bin/mv "$@"
+STUB
+chmod +x "$tmp/mv"
+if sh scripts/get.sh --update; then exit 1; fi
+[ "$("$HOME/.local/bin/stackrudder")" = second ]
+rm "$tmp/mv"
+package third
 sh scripts/get.sh --update
+[ "$("$HOME/.local/bin/stackrudder")" = third ]
 echo damaged >> "$ASSETS/$name.tar.gz"
 if sh scripts/get.sh --update 2>/dev/null; then exit 1; fi
-[ "$("$HOME/.local/bin/stackrudder")" = demo ]
+[ "$("$HOME/.local/bin/stackrudder")" = third ]
