@@ -369,7 +369,9 @@ func Hook(event, home string, in io.Reader, out io.Writer) error {
 		}
 		answer, err = e.start(lead)
 	case "prompt":
-		err = e.prompt()
+		if err = e.prompt(); err == nil {
+			answer, err = e.ended()
+		}
 	case "passed":
 		if e.Result.Background == "" { // a command in the background has not finished
 			err = e.work.Passed(e.Tool.Command)
@@ -855,7 +857,11 @@ func (e session) finishWork(s state, w *work.Work, approved bool) (map[string]an
 				return answer, err
 			}
 			closed += "; " + strings.TrimPrefix(answer["systemMessage"].(string), "StackRudder: ")
-			return e.end(report(note(closed)), w, closed)
+			result := note(closed)
+			if answer[reportKey] != nil { // notes or a doubt the agent acts on now
+				result = report(result)
+			}
+			return e.end(result, w, closed)
 		}
 		return e.end(tell(note(closed)), w, closed)
 	}
@@ -871,6 +877,12 @@ func (e session) end(answer map[string]any, w *work.Work, outcome string) (map[s
 		return nil, err
 	}
 	w.Notes = append(w.Notes, outcome)
+	record := memoryAsk + "\n\n" + w.Text(true, e.work.Tree.Branch())
+	// Nothing for the agent to do now: it gets the record with the user's next message, so the
+	// session does not stop again. Codex is not known to take context from that hook.
+	if answer[reportKey] == nil && !codex() {
+		return answer, os.WriteFile(filepath.Join(e.dir, endedFile), []byte(record+"\n"), 0o600)
+	}
 	answer = told(report(answer))
 	reason, relayed := strings.CutSuffix(answer["reason"].(string), relayAsk)
 	if relayed {
@@ -878,8 +890,28 @@ func (e session) end(answer map[string]any, w *work.Work, outcome string) (map[s
 	} else {
 		reason += "\n\n"
 	}
-	answer["reason"] = reason + memoryAsk + "\n\n" + w.Text(true, e.work.Tree.Branch())
+	answer["reason"] = reason + record
 	return answer, nil
+}
+
+// endedFile holds the record of tracked work that ended, until the user's next message.
+const endedFile = "ended.md"
+
+// ended gives the agent, with the user's message, the record of tracked work that ended
+// after its last turn, so that it can keep what it learned.
+func (e session) ended() (map[string]any, error) {
+	file := filepath.Join(e.dir, endedFile)
+	body, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Remove(file); err != nil {
+		return nil, err
+	}
+	return map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "UserPromptSubmit", "additionalContext": strings.TrimSpace(string(body))}}, nil
 }
 
 func open(w *work.Work) int {
