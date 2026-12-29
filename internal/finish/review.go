@@ -72,7 +72,7 @@ Judge it against the user's request. If it shows something the request asks for,
 		v.Reason, v.File, "```\n"+v.test+"\n```", v.Command, limit(v.output, 3_000))
 }
 
-func (e session) review(client string, turns []turn, change, model, effort string) (verdict, float64, error) {
+func (e session) review(client string, turns []turn, change, model, effort string, deep bool) (verdict, float64, error) {
 	var conversation strings.Builder
 	for _, t := range turns {
 		fmt.Fprintf(&conversation, "<user>\n%s\n</user>\n", t.User)
@@ -80,7 +80,7 @@ func (e session) review(client string, turns []turn, change, model, effort strin
 			fmt.Fprintf(&conversation, "<engineer>\n%s\n</engineer>\n", t.Agent)
 		}
 	}
-	return e.reviewer(client, fmt.Sprintf(reviewPrompt, conversation.String(), change)+focus(change), model, effort, nil)
+	return e.reviewer(client, fmt.Sprintf(reviewPrompt, conversation.String(), change)+focus(change), model, effort, deep, nil)
 }
 
 // ownClient is the client the session runs in.
@@ -117,7 +117,8 @@ func (e session) reviewAll(turns []turn, change string, whole bool) (verdict, fl
 		model string
 		err   error
 	}
-	clients := reviewers(whole || deepReview(change))
+	deep := whole || deepReview(change)
+	clients := reviewers(deep)
 	results := make([]result, len(clients))
 	var wg sync.WaitGroup
 	for i, client := range clients {
@@ -125,7 +126,7 @@ func (e session) reviewAll(turns []turn, change string, whole bool) (verdict, fl
 		go func() {
 			defer wg.Done()
 			model, effort := e.reviewChoice(client, deepReview(change))
-			v, cost, err := e.review(client, turns, change, model, effort)
+			v, cost, err := e.review(client, turns, change, model, effort, deep)
 			results[i] = result{v, cost, strings.TrimSpace(model + " " + effort), err}
 		}()
 	}
@@ -230,13 +231,13 @@ func (a *active) Write(p []byte) (int, error) {
 
 // reviewer starts the session's client on input in a disposable copy of the project,
 // after setup, when given, prepared that copy.
-func (e session) reviewer(client, input, model, effort string, setup func(project string) error) (v verdict, cost float64, err error) {
+func (e session) reviewer(client, input, model, effort string, deep bool, setup func(project string) error) (v verdict, cost float64, err error) {
 	// A signal ends the reviewer like the time limit does, so the copy is still removed. One
 	// that this process was started to ignore, as with nohup, stays ignored.
 	signals := append(slices.DeleteFunc([]os.Signal{syscall.SIGINT, syscall.SIGHUP}, signal.Ignored), syscall.SIGTERM)
 	ended, stop := signal.NotifyContext(context.Background(), signals...)
 	defer stop()
-	limit := reviewLimit()
+	limit := reviewLimit(client, deep)
 	ceiling, cancel := context.WithTimeout(ended, limit)
 	defer cancel()
 	ctx, quiet := context.WithCancelCause(ceiling)
