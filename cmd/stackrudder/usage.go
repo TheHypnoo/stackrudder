@@ -34,12 +34,13 @@ func runUsage(args []string, out, stderr io.Writer) int {
 }
 
 func usageReport(home string, days int, out io.Writer) error {
-	sessions, err := finish.Usages(home, time.Now().AddDate(0, 0, -days))
+	since := time.Now().AddDate(0, 0, -days)
+	sessions, err := finish.Usages(home, since)
 	if err != nil {
 		return err
 	}
 	if len(sessions) == 0 {
-		fmt.Fprintf(out, "No StackRudder session in the last %d days.\n", days)
+		fmt.Fprintf(out, "No StackRudder session in the last %d %s.\n", days, plural(days, "day"))
 		return nil
 	}
 	in := map[string]bool{}
@@ -58,26 +59,29 @@ func usageReport(home string, days int, out io.Writer) error {
 			costs = append(costs, u.CostUSD)
 		}
 	}
-	fmt.Fprintf(out, "StackRudder in the last %d days: %d %s, %d %s\n", days, len(sessions), plural(len(sessions), "session"), requests, plural(requests, "request"))
+	fmt.Fprintf(out, "StackRudder in the last %d %s: %d %s, %d %s\n", days, plural(days, "day"), len(sessions), plural(len(sessions), "session"), requests, plural(requests, "request"))
 	fmt.Fprintf(out, "Interrupted: %d %s (%.0f%%), when a new request came before the previous one ended\n", interrupted, plural(interrupted, "request"), 100*float64(interrupted)/float64(max(requests, 1)))
 	fmt.Fprintf(out, "Agent working time: %.1f min per request, %.0f min per session (median)\n", seconds/60/float64(max(requests, 1)), median(perSession))
 	if len(costs) > 0 {
-		fmt.Fprintf(out, "Cost: $%.2f in Claude Code at API prices, $%.2f per session (median)\n", cost, median(costs))
+		fmt.Fprintf(out, "Cost: $%.2f in Claude Code at API prices (full sessions), $%.2f per session (median)\n", cost, median(costs))
 	}
 	if tokens > 0 {
-		fmt.Fprintf(out, "Tokens: %d in Codex\n", tokens)
+		fmt.Fprintf(out, "Tokens: %d in Codex (full sessions)\n", tokens)
 	}
 	records, err := tui.Checks(home)
 	if err != nil {
 		return err
 	}
 	outcomes := map[string]int{}
-	var checks, notes int
+	var checks, notes, undated int
 	var checkCost float64
 	var times []float64
 	for _, r := range records {
-		if !in[r.Session] {
+		if !in[r.Session] || !r.At.IsZero() && r.At.Before(since) {
 			continue
+		}
+		if r.At.IsZero() {
+			undated++
 		}
 		checks++
 		outcomes[r.Outcome]++
@@ -99,6 +103,9 @@ func usageReport(home string, days int, out io.Writer) error {
 		}
 	}
 	fmt.Fprintf(out, "Checks: %d (%s), $%.2f, %.0f s each (median), %d %s\n", checks, kinds, checkCost, median(times), notes, plural(notes, "note"))
+	if undated > 0 {
+		fmt.Fprintf(out, "Includes %d undated %s from active sessions.\n", undated, plural(undated, "check"))
+	}
 	return nil
 }
 
