@@ -233,3 +233,25 @@ func TestWorkerGetsTheLoadedServers(t *testing.T) {
 		}
 	}
 }
+
+func TestHelperModelIsChosen(t *testing.T) {
+	user := install(t, "")
+	for name, c := range map[string]struct {
+		env         []string
+		read, write string
+	}{
+		"usual":  {[]string{"A=b"}, "claude-haiku-5-5", "sonnet"},
+		"best":   {[]string{"STACKRUDDER_MODELS=best"}, "opus", "opus"},
+		"chosen": {[]string{"STACKRUDDER_MODELS=best", "STACKRUDDER_HELPER_MODEL=sonnet"}, "sonnet", "sonnet"},
+	} {
+		for write, want := range map[bool]string{false: c.read, true: c.write} {
+			args, _, err := Helper(user, "sentry", write, c.env)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := args[slices.Index(args, "--model")+1]; got != want {
+				t.Errorf("%s, write %v: %s", name, write, got)
+			}
+		}
+	}
+}

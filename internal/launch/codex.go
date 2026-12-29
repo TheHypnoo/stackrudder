@@ -47,7 +47,7 @@ func Codex(userHome, ownHome, records, cache, binary string, args, env []string)
 	for _, hook := range hooks {
 		own = append(own, "-c", hook)
 	}
-	worker, err := codexWorker(userHome, cache, lookup(env, finish.WorkerModel), lookup(env, "STACKRUDDER_WORKER_EFFORT"))
+	worker, err := codexWorker(userHome, cache, lookup(env, finish.WorkerModel), lookup(env, "STACKRUDDER_WORKER_EFFORT"), finish.Best(env))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -160,7 +160,7 @@ func linkHome(user, own string) error {
 // askFeature gives the agent Codex's question tool outside plan mode.
 const askFeature = "default_mode_request_user_input"
 
-func codexWorker(userHome, cache, model, effort string) ([]string, error) {
+func codexWorker(userHome, cache, model, effort string, best bool) ([]string, error) {
 	if model == "" {
 		var catalog struct {
 			Models []struct{ Slug, Visibility string }
@@ -170,7 +170,7 @@ func codexWorker(userHome, cache, model, effort string) ([]string, error) {
 			_ = json.Unmarshal(body, &catalog)
 		}
 		for _, m := range catalog.Models {
-			if strings.HasSuffix(m.Slug, "-sol") && m.Visibility == "list" {
+			if strings.HasSuffix(m.Slug, map[bool]string{true: "-astra", false: "-sol"}[best]) && m.Visibility == "list" {
 				model = m.Slug
 				break
 			}

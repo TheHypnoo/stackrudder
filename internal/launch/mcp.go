@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/TheHypnoo/stackrudder/internal/finish"
 )
 
 const connector = "claude.ai "
@@ -183,12 +185,22 @@ func Helper(userDir, server string, write bool, env []string) ([]string, []strin
 	}
 	args := []string{"--print", "--output-format", "json", "--no-session-persistence", "--max-budget-usd", "0.5",
 		"--tools", "ToolSearch", "--settings", string(settings)}
+	model := lookup(env, "STACKRUDDER_HELPER_MODEL")
+	if model == "" && finish.Best(env) {
+		model = "opus"
+	}
 	if write {
 		// The user approved this command in the session; a mistake costs more here, so Sonnet,
 		// by its alias so that it follows each release.
-		return append(args, "--model", "sonnet", "--permission-mode", "default",
+		if model == "" {
+			model = "sonnet"
+		}
+		return append(args, "--model", model, "--permission-mode", "default",
 			"--allowedTools", "mcp__"+notInToolName.ReplaceAllString(found[0], "_"), "--system-prompt", writePrompt), env, nil
 	}
 	// The full model name matters: in plan mode Claude replaces the alias "haiku" with Sonnet.
-	return append(args, "--model", "claude-haiku-5-5", "--permission-mode", "plan", "--system-prompt", helperPrompt), env, nil
+	if model == "" {
+		model = "claude-haiku-5-5"
+	}
+	return append(args, "--model", model, "--permission-mode", "plan", "--system-prompt", helperPrompt), env, nil
 }

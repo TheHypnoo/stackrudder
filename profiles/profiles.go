@@ -39,8 +39,17 @@ var ClaudeServers []byte
 var Systems []byte
 
 // CodexLead is Lead for Codex, where the worker has one model, set by the program.
-func CodexLead() string {
+func CodexLead() string { return leadWith("- The worker runs on a cheaper model than yours.\n") }
+
+// BestLead is Lead when the user wants only the best models, so the worker runs on the
+// session's own one.
+func BestLead() string {
+	return leadWith("- The worker runs on your own model, so it pays off only for work that does not fit\n  here or for pieces that run at the same time.\n")
+}
+
+// leadWith puts bullet in place of the choice of the worker's model and the advice that follows it.
+func leadWith(bullet string) string {
 	at := strings.Index(Lead, "- Choose the worker's model")
 	end := strings.Index(Lead, "\nGive the worker")
-	return Lead[:at] + "- The worker runs on a cheaper model than yours.\n" + Lead[end:]
+	return Lead[:at] + bullet + Lead[end:]
 }

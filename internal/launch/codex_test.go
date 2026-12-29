@@ -281,3 +281,17 @@ func TestCodexLeavesSectionsOut(t *testing.T) {
 		t.Errorf("%.300q", args[1])
 	}
 }
+
+func TestCodexWorkerOnAstraWithTheBestModels(t *testing.T) {
+	user, cache := codexHome(t, map[string]string{"models_cache.json": `{"models":[{"slug":"gpt-9-astra","visibility":"list"},{"slug":"gpt-9-sol","visibility":"list"}]}`}), t.TempDir()
+	if _, _, err := Codex(user, "/own", t.TempDir(), cache, "/bin/echo", []string{"hi"}, []string{"PATH=/bin", "STACKRUDDER_MODELS=best"}); err != nil {
+		t.Fatal(err)
+	}
+	found, _ := filepath.Glob(filepath.Join(cache, "worker-*.toml"))
+	if len(found) != 1 {
+		t.Fatal(found)
+	}
+	if body, _ := os.ReadFile(found[0]); !strings.HasPrefix(string(body), `model = "gpt-9-astra"`) {
+		t.Errorf("%s", body)
+	}
+}

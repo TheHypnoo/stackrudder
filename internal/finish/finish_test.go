@@ -51,6 +51,8 @@ func setup(t *testing.T, reviewer string) project {
 	}
 	t.Setenv("STACKRUDDER_CLIENT", "")
 	t.Setenv("STACKRUDDER_REVIEWER", "")
+	t.Setenv(Models, "") // the user's own choice of models would change what the tests expect
+	t.Setenv(OtherModel, "")
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	t.Setenv("STACKRUDDER_CHECK", "always")
 	p.write("a.go", "package a\n")
@@ -1529,6 +1531,9 @@ func TestNotesTellOldCodeApart(t *testing.T) {
 
 func TestReviewerIsChosenByTheChange(t *testing.T) {
 	t.Setenv("STACKRUDDER_CLIENT", "claude")
+	t.Setenv(Models, "")
+	t.Setenv(OtherModel, "")
+	t.Setenv("STACKRUDDER_REVIEWER", "")
 	t.Setenv("STACKRUDDER_REVIEW_MODEL", "")
 	t.Setenv("STACKRUDDER_REVIEW_EFFORT", "")
 	t.Setenv("STACKRUDDER_RISK_PATHS", "core/ledger.go")
@@ -1795,5 +1800,47 @@ END`)
 	}
 	if !strings.Contains(got["reason"], "the name B says nothing") || !strings.HasSuffix(got["reason"], fixNotes) {
 		t.Errorf("the agent reads:\n%s", got["reason"])
+	}
+}
+
+func TestTheBestModelsOnly(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "models_cache.json"), []byte(`{"models":[{"slug":"gpt-9-mini","visibility":"list"},{"slug":"gpt-9-astra","visibility":"list"},{"slug":"gpt-9-sol","visibility":"list"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEX_HOME", home)
+	t.Setenv("STACKRUDDER_REVIEW_MODEL", "")
+	t.Setenv("STACKRUDDER_REVIEW_EFFORT", "")
+	t.Setenv("STACKRUDDER_REVIEWER", "")
+	t.Setenv(OtherModel, "")
+	opus, astra := session{input: input{Model: "claude-opus-5-6"}}, session{input: input{Model: "gpt-9-astra"}}
+	for name, c := range map[string]struct {
+		session, client, models string
+		e                       session
+		want                    string
+	}{
+		"usual: Sonnet in Claude":         {"claude", "claude", "", opus, "sonnet"},
+		"best: the session's own model":   {"claude", "claude", "best", opus, "claude-opus-5-6"},
+		"usual: Codex for Claude, newest": {"claude", "codex", "", opus, "gpt-9-mini"},
+		"best: Codex for Claude, Astra":   {"claude", "codex", "best", opus, "gpt-9-astra"},
+		"usual: Claude for Codex, Sonnet": {"codex", "claude", "", astra, "sonnet"},
+		"best: Claude for Codex, Opus":    {"codex", "claude", "best", astra, "opus"},
+		"best: an unknown session model":  {"claude", "claude", "best", session{}, "opus"},
+	} {
+		t.Setenv("STACKRUDDER_CLIENT", c.session)
+		t.Setenv(Models, c.models)
+		if model, _ := c.e.reviewChoice(c.client, false); model != c.want {
+			t.Errorf("%s: %s", name, model)
+		}
+	}
+	// The user's model for the other client wins, and a Claude model is never given to Codex.
+	t.Setenv("STACKRUDDER_CLIENT", "claude")
+	t.Setenv("STACKRUDDER_REVIEW_MODEL", "fable")
+	if model, _ := opus.reviewChoice("codex", true); model != "gpt-9-astra" {
+		t.Errorf("Codex got %s", model)
+	}
+	t.Setenv(OtherModel, "gpt-9-sol")
+	if model, _ := opus.reviewChoice("codex", true); model != "gpt-9-sol" {
+		t.Errorf("Codex got %s", model)
 	}
 }

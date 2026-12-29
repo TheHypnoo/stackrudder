@@ -30,7 +30,14 @@ func Delegate(dir, task string) (string, error) {
 	}
 	defer os.RemoveAll(temp)
 	report := filepath.Join(temp, "report.txt")
-	args, err := workerArgs(client, dir, report)
+	model := os.Getenv(OtherModel)
+	if model == "" && client == "codex" {
+		model = codexModel(newestCodex(Best(nil)))
+	}
+	if model == "" && client == "claude" {
+		model = map[bool]string{true: "opus", false: "sonnet"}[Best(nil)]
+	}
+	args, err := workerArgs(client, dir, report, model)
 	if err != nil {
 		return "", err
 	}
@@ -55,13 +62,13 @@ func Delegate(dir, task string) (string, error) {
 	return strings.TrimSpace(answer), nil
 }
 
-// workerArgs starts the client on its cheaper writing model, without the user's MCP servers,
-// able to edit dir and run commands there.
-func workerArgs(client, dir, report string) ([]string, error) {
+// workerArgs starts the client on model, empty for its own default, without the user's MCP
+// servers, able to edit dir and run commands there.
+func workerArgs(client, dir, report, model string) ([]string, error) {
 	if client == "codex" {
 		args := []string{"exec", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--disable", "hooks",
 			"--sandbox", "workspace-write", "-c", "developer_instructions=" + strconv.Quote(profiles.Worker), "-o", report}
-		if model := codexModel("-sol"); model != "" {
+		if model != "" {
 			args = append(args, "--model", model)
 		}
 		if cache := goCache(); cache != "" {
@@ -76,7 +83,7 @@ func workerArgs(client, dir, report string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []string{"--print", "--model", "sonnet", "--append-system-prompt", profiles.Worker, "--no-session-persistence",
+	return []string{"--print", "--model", model, "--append-system-prompt", profiles.Worker, "--no-session-persistence",
 		"--setting-sources", "project,local", "--settings", string(settings), "--strict-mcp-config",
 		"--disallowedTools", "Agent", "--permission-mode", "acceptEdits", "--permission-prompts", "none"}, nil
 }

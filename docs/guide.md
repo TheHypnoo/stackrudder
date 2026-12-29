@@ -95,7 +95,10 @@ does not fit in the conversation or splits into three or more independent pieces
 different files: Haiku to read, search, summarize or move data, never to write code, and
 Sonnet for code whose design is decided. Anthropic measured forced delegation as costlier
 with no gain, and a cold worker rereads what the session already has. The worker starts with the programming
-tools only, without your MCP servers and skills.
+tools only, without your MCP servers and skills. If you would rather have the best model
+everywhere, set Models used to `best` in the interface: the worker, every reviewer,
+`stackrudder worker` and the MCP helper then run on Opus in Claude and the newest Astra in
+Codex, and the session hands work off only when it does not fit or runs in parallel.
 
 Claude's own advisor tool, which lets the model consult a stronger one at a hard decision,
 is off unless you set `STACKRUDDER_ADVISOR`. On 37 real fixes, a Haiku session with an Opus
@@ -239,6 +242,9 @@ checked for the other's. Use a worktree for each.
 | `STACKRUDDER_REVIEWER` | Who checks the change: `claude`, `codex` or `both` at once. By default it is chosen for each change: the session's own client for a usual one, and both for a risky or large one and at the end of tracked work, when the other client is installed, since each finds defects the other misses. With both, a defect either one proves sends the change back, and the review model applies only to the session's client |
 | `STACKRUDDER_REVIEW_MODEL` | Model for the reviewer; chosen for each change by default (see above) |
 | `STACKRUDDER_WORKER_MODEL` | Model of the worker: by default `sonnet` in Claude and the newest Sol in Codex; `off` stops delegation |
+| `STACKRUDDER_MODELS` | `best` puts every reviewer, worker and helper on the best model, Opus in Claude and the newest Astra in Codex, instead of a cheaper one where that was measured to lose nothing; a model set for one of them still wins |
+| `STACKRUDDER_OTHER_MODEL` | Model of the other client, Codex in a Claude session or Claude in a Codex one, when it reviews or works for the session; by default Opus or the newest Codex model to review, and Sonnet or the newest Sol to work |
+| `STACKRUDDER_HELPER_MODEL` | Model of the helper behind `stackrudder mcp`; by default Haiku to read and Sonnet to change |
 | `STACKRUDDER_ADVISOR` | Model of Claude's advisor, such as `opus`; none by default |
 | `STACKRUDDER_MCP` | MCP servers that Claude always loads, separated by commas; `all` loads every one |
 | `STACKRUDDER_MCP_WRITE` | MCP servers whose changes run without asking each time, separated by commas |

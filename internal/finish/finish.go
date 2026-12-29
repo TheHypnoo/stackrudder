@@ -28,6 +28,29 @@ import (
 // WorkerModel is the variable with the model that writes for an expensive one.
 const WorkerModel = "STACKRUDDER_WORKER_MODEL"
 
+// Models set to "best" puts every reviewer, worker and helper on Opus or the newest Astra
+// instead of a cheaper model; a model set for one of them still wins.
+const Models = "STACKRUDDER_MODELS"
+
+// OtherModel is the model of the other client when it reviews or works for the session.
+const OtherModel = "STACKRUDDER_OTHER_MODEL"
+
+// Best reports whether the user wants only the best models, in env or, when nil, here.
+func Best(env []string) bool {
+	if env == nil {
+		return os.Getenv(Models) == "best"
+	}
+	return slices.Contains(env, Models+"=best")
+}
+
+// newestCodex is the suffix of the Codex model to look for: Astra, the best, or Sol.
+func newestCodex(best bool) string {
+	if best {
+		return "-astra"
+	}
+	return "-sol"
+}
+
 const (
 	maxTurns  = 5
 	maxText   = 6_000
@@ -301,6 +324,9 @@ func Hook(event, home string, in io.Reader, out io.Writer) error {
 		// Only here does Codex say which model runs; the model itself does not know.
 		if strings.Contains(e.Model, "astra") && os.Getenv(WorkerModel) != "off" {
 			lead = profiles.CodexLead()
+			if Best(nil) && os.Getenv(WorkerModel) == "" {
+				lead = profiles.BestLead()
+			}
 		}
 	}
 	if _, err := snapshot.Root(e.Dir); err != nil { // not a Git project: there is no change to compare
