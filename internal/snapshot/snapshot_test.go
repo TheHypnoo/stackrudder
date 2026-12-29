@@ -149,3 +149,33 @@ func TestTheHomeDirectoryIsNoProject(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// A build left where Git does not ignore it, such as a second cargo target, is no change
+// to review, and kept with every snapshot it filled the disk.
+func TestBuildCachesAndLargeFilesAreLeftOut(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	put(t, filepath.Join(root, "a.go"), "package a\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-qm", "first")
+	put(t, filepath.Join(root, "target-check", "CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n")
+	put(t, filepath.Join(root, "target-check", "debug", "incremental", "x.bin"), "RSIC")
+	put(t, filepath.Join(root, "out", "app.bin"), strings.Repeat("x", largeFile+1))
+	put(t, filepath.Join(root, "b.go"), "package a // new\n")
+
+	r, err := Open(root, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := r.Take()
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := r.git("ls-tree", "-r", "--name-only", tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Fields(listed); !slices.Equal(got, []string{"a.go", "b.go"}) {
+		t.Errorf("snapshot holds %v", got)
+	}
+}
