@@ -2,6 +2,7 @@ package settings
 
 import (
 	"os"
+	"slices"
 	"testing"
 )
 
@@ -87,6 +88,14 @@ func TestValuesAreChecked(t *testing.T) {
 	for value, ok := range map[string]bool{"90": true, "0": false, "ten": false, "99999": false} {
 		if err := SaveProject(home, "/src/shop", "STACKRUDDER_WORK_DAYS", value); (err == nil) != ok {
 			t.Errorf("STACKRUDDER_WORK_DAYS=%q: %v", value, err)
+		}
+	}
+}
+
+func TestEverySettingHasALabelAndAGroup(t *testing.T) {
+	for _, s := range Known {
+		if s.Label == "" || !slices.Contains(Groups, s.Group) {
+			t.Errorf("%s: label %q, group %q", s.Name, s.Label, s.Group)
 		}
 	}
 }

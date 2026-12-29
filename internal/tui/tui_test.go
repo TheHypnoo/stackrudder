@@ -76,8 +76,8 @@ func TestRecordsAreRead(t *testing.T) {
 
 func TestNoRecordsIsNotAnError(t *testing.T) {
 	m := New(t.TempDir(), Actions{})
-	if m.message != "" || !strings.Contains(m.View(), "No sessions yet") {
-		t.Errorf("message %q, view:\n%s", m.message, m.View())
+	if v := press(m, "1").View(); m.message != "" || !strings.Contains(v, "No sessions yet") {
+		t.Errorf("message %q, view:\n%s", m.message, v)
 	}
 }
 
@@ -100,7 +100,7 @@ func press(m tea.Model, keys ...string) tea.Model {
 }
 
 func TestTabsShowTheRecords(t *testing.T) {
-	m := tea.Model(New(records(t), Actions{}))
+	m := press(New(records(t), Actions{}), "1")
 	if v := m.View(); !strings.Contains(v, "shop") || !strings.Contains(v, "fix the login bug") || !strings.Contains(v, "ended") {
 		t.Errorf("sessions view:\n%s", v)
 	}
@@ -118,11 +118,18 @@ func TestTabsShowTheRecords(t *testing.T) {
 	}
 }
 
-// to moves the cursor of the Setup tab to a setting.
+// to moves the cursor to a setting, inside its section of the settings screen.
 func to(name string) []string {
+	i := slices.IndexFunc(settings.Known, func(s settings.Setting) bool { return s.Name == name })
 	keys := []string{"4"}
-	for range slices.IndexFunc(settings.Known, func(s settings.Setting) bool { return s.Name == name }) {
+	for range slices.Index(settings.Groups, settings.Known[i].Group) {
 		keys = append(keys, "down")
+	}
+	keys = append(keys, "enter")
+	for _, s := range settings.Known[:i] {
+		if s.Group == settings.Known[i].Group {
+			keys = append(keys, "down")
+		}
 	}
 	return keys
 }
@@ -189,24 +196,23 @@ func TestServersAreTicked(t *testing.T) {
 	}
 }
 
-func TestUninstallAsksTwice(t *testing.T) {
+func TestUninstallAsks(t *testing.T) {
 	calls := 0
 	a := Actions{Install: func(bool, io.Writer) error { return nil }, Uninstall: func(io.Writer) error { calls++; return nil }}
-	m := press(New(t.TempDir(), a), "4", "u")
-	if !strings.Contains(m.View(), "Press u again") {
+	m := press(New(t.TempDir(), a), "5", "down", "down", "enter")
+	if !strings.Contains(m.View(), "Remove the links") {
 		t.Fatalf("view:\n%s", m.View())
 	}
-	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("u")})
+	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil {
-		t.Fatal("the second u did not start the uninstall")
+		t.Fatal("enter did not start the uninstall")
 	}
 	m, _ = m.Update(cmd())
 	if calls != 1 {
 		t.Errorf("uninstall ran %d times", calls)
 	}
-	press(m, "u", "j", "u")
-	if calls != 1 {
-		t.Error("a key between the two presses should cancel the confirmation")
+	if m, cmd = press(m, "enter").Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")}); cmd != nil || calls != 1 || !strings.Contains(m.View(), "Nothing was removed") {
+		t.Errorf("another key should cancel: %d calls\n%s", calls, m.View())
 	}
 }
 
@@ -271,7 +277,7 @@ func TestAComponentIsSwitched(t *testing.T) {
 		},
 	}
 	m, _ := New(t.TempDir(), a).Update(componentsMsg(a.Components()))
-	m = press(m, "4")
+	m = press(m, "5", "down", "down", "down")
 	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if v := m.View(); !strings.Contains(v, "✓ server engram") || !strings.Contains(v, "Removing server engram") || cmd == nil {
 		t.Fatalf("view:\n%s", v)
@@ -293,13 +299,32 @@ func TestAComponentIsSwitched(t *testing.T) {
 // Default says what it does, and a fixed value what it means.
 func TestDefaultsSayWhatTheyDo(t *testing.T) {
 	home := t.TempDir()
-	if v := press(New(home, Actions{}), to("STACKRUDDER_WORK_DAYS")...).View(); !strings.Contains(v, "default: 30 days") {
+	if v := press(New(home, Actions{}), to("STACKRUDDER_WORK_DAYS")...).View(); !strings.Contains(v, "Ended work kept") || !strings.Contains(v, "30 days") {
 		t.Errorf("list:\n%s", v)
 	}
 	v := press(New(home, Actions{}), append(to("STACKRUDDER_CHECK"), "enter")...).View()
 	for _, want := range []string{"Default: ask you before a risky change is checked", "auto: check a risky change without asking"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("no %q in the picker:\n%s", want, v)
+		}
+	}
+}
+
+// Orca's mail and worker instructions say who sent them, not what was asked.
+func TestARequestFromOrcaShowsWhatItAsks(t *testing.T) {
+	mail := "──── From: ORCA_SESSION_ID:D58C (orca_session_id:d58c) (handoff) ────\nSubject: New heads for #18621\nTake these heads."
+	worker := "You are working inside Orca, a multi-agent IDE. You are a dispatched worker.\nYour task ID is: task_ac58\n\n=== CLI COMMANDS ==="
+	for _, c := range []struct {
+		turns []string
+		want  string
+	}{
+		{[]string{mail}, "Mail: New heads for #18621"},
+		{[]string{"Fix the login bug", worker}, "Fix the login bug"},
+		{[]string{worker}, "Orca worker, task_ac58"},
+		{[]string{"plain"}, "plain"},
+	} {
+		if got := request(c.turns); got != c.want {
+			t.Errorf("%q: got %q, want %q", c.turns, got, c.want)
 		}
 	}
 }

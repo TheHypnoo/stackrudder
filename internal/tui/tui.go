@@ -42,21 +42,42 @@ func Run(home string, a Actions) error {
 	return err
 }
 
-var tabs = []string{"Sessions", "Work", "Checks", "Setup"}
-
+// The screens: home lists the others.
 const (
-	sessionsTab = iota
-	workTab
-	checksTab
-	setupTab
+	homeScreen = iota
+	sessionsScreen
+	workScreen
+	checksScreen
+	settingsScreen
+	installScreen
+	quitRow
 )
+
+// menu is the home screen's rows, one per screen, with what each one shows.
+var menu = [][2]string{
+	{"Sessions", "What each session is doing and was last asked"},
+	{"Tracked work", "The goals and tasks kept for long requests"},
+	{"Final checks", "What the independent checks found, and what they cost"},
+	{"Settings", "When checks run, which models work, which servers load"},
+	{"Install", "Add or remove StackRudder's links and MCP servers"},
+	{"Quit", ""},
+}
+
+// installRows are the install screen's actions, above its components.
+var installRows = [][2]string{
+	{"Install the links", "claude and codex start through StackRudder"},
+	{"Install the links and the MCP servers", "also engram, codegraph and context7, where missing"},
+	{"Uninstall", "remove the links and the servers that install added"},
+}
 
 // Model is the interface's state.
 type Model struct {
 	home     string
 	actions  Actions
-	tab      int
-	cursor   [4]int
+	screen   int
+	cursor   [6]int // the row of each screen; on settings, the section
+	inGroup  bool   // a settings section is open
+	inRow    int    // the setting under the cursor in that section
 	open     bool // the selected work shows its tasks
 	sessions []Session
 	projects []Project
@@ -143,24 +164,49 @@ func (m Model) markChanged() tea.Cmd {
 func (m Model) Init() tea.Cmd { return tea.Batch(m.loadStatus(), m.markChanged()) }
 
 func (m Model) rows() int {
-	switch m.tab {
-	case sessionsTab:
+	switch m.screen {
+	case homeScreen:
+		return len(menu)
+	case sessionsScreen:
 		return len(m.sessions)
-	case workTab:
+	case workScreen:
 		return len(m.projects)
-	case checksTab:
+	case checksScreen:
 		return len(m.checks)
+	case settingsScreen:
+		if m.inGroup {
+			return len(m.group())
+		}
+		return len(settings.Groups)
 	}
-	return len(m.components) + len(settings.Known)
+	return len(installRows) + len(m.components)
 }
 
-// setting is the one under the cursor of the Setup tab, if a setting is there.
+// group is the open settings section.
+func (m Model) group() []settings.Setting {
+	return slices.DeleteFunc(slices.Clone(settings.Known), func(s settings.Setting) bool {
+		return s.Group != settings.Groups[m.cursor[settingsScreen]]
+	})
+}
+
+// setting is the one under the cursor of an open settings section.
 func (m Model) setting() (settings.Setting, bool) {
-	i := m.cursor[setupTab] - len(m.components)
-	if i < 0 || i >= len(settings.Known) {
+	if m.screen != settingsScreen || !m.inGroup {
 		return settings.Setting{}, false
 	}
-	return settings.Known[i], true
+	g := m.group()
+	if m.inRow >= len(g) {
+		return settings.Setting{}, false
+	}
+	return g[m.inRow], true
+}
+
+// at is the cursor of the current screen.
+func (m *Model) at() *int {
+	if m.screen == settingsScreen && m.inGroup {
+		return &m.inRow
+	}
+	return &m.cursor[m.screen]
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -195,71 +241,93 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m Model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	k := msg.String()
-	if k != "u" {
+	if m.confirm { // the uninstall question
 		m.confirm = false
+		if k == "enter" || k == "y" {
+			return m.run("u")
+		}
+		m.message = "Nothing was removed."
+		return m, nil
 	}
 	switch k {
 	case "q", "ctrl+c":
 		return m, tea.Quit
-	case "tab", "right", "l":
-		m.tab, m.open = (m.tab+1)%len(tabs), false
-	case "shift+tab", "left", "h":
-		m.tab, m.open = (m.tab+len(tabs)-1)%len(tabs), false
-	case "1", "2", "3", "4":
-		m.tab, m.open = int(k[0]-'1'), false
+	case "1", "2", "3", "4", "5":
+		m.screen, m.open, m.inGroup = int(k[0]-'0'), false, false
 	case "down", "j":
-		if m.cursor[m.tab] < m.rows()-1 {
-			m.cursor[m.tab]++
+		if at := m.at(); *at < m.rows()-1 {
+			*at++
 		}
 	case "up", "k":
-		if m.cursor[m.tab] > 0 {
-			m.cursor[m.tab]--
+		if at := m.at(); *at > 0 {
+			*at--
 		}
-	case "esc":
-		m.open = false
+	case "esc", "backspace", "left", "h":
+		switch {
+		case m.open:
+			m.open = false
+		case m.inGroup:
+			m.inGroup = false
+		default:
+			m.screen = homeScreen
+		}
 	case "r":
 		m.message = ""
 		m.reload()
 		return m, tea.Batch(m.loadStatus(), m.markChanged())
-	case "enter":
-		switch m.tab {
-		case workTab:
-			m.open = !m.open && len(m.projects) > 0
-		case setupTab:
-			s, ok := m.setting()
-			if !ok {
-				if m.busy == "" && m.actions.Toggle != nil && m.cursor[setupTab] < len(m.components) {
-					return m.switchComponent(m.components[m.cursor[setupTab]])
-				}
-				break
-			}
-			if s.Text {
-				m.editing, m.input = true, m.shown()[s.Name]
-				break
-			}
-			m.picking, m.pick, m.ticked = true, 0, map[string]bool{}
-			current := m.shown()[s.Name]
-			for _, name := range strings.Split(current, ",") {
-				m.ticked[strings.TrimSpace(name)] = current != ""
-			}
-			if i := slices.Index(m.options(s), current); i >= 0 && !s.List {
-				m.pick = i
-			}
-		}
 	case "p":
-		if m.tab == setupTab && m.actions.Project != "" {
+		if m.screen == settingsScreen && m.actions.Project != "" {
 			m.project = !m.project
 		}
-	case "i", "s", "u":
-		if m.tab != setupTab || m.busy != "" || m.actions.Install == nil {
+	case "enter", "right", "l":
+		return m.enter()
+	}
+	return m, nil
+}
+
+// enter opens what is under the cursor.
+func (m Model) enter() (tea.Model, tea.Cmd) {
+	switch m.screen {
+	case homeScreen:
+		if m.cursor[homeScreen]+1 == quitRow {
+			return m, tea.Quit
+		}
+		m.screen = m.cursor[homeScreen] + 1
+	case workScreen:
+		m.open = !m.open && len(m.projects) > 0
+	case settingsScreen:
+		s, ok := m.setting()
+		if !m.inGroup {
+			m.inGroup, m.inRow = true, 0
 			break
 		}
-		if k == "u" && !m.confirm {
-			m.confirm, m.message = true, "Press u again to remove the links and the servers that install added."
+		if !ok {
 			break
 		}
-		m.confirm = false
-		return m.run(k)
+		if s.Text {
+			m.editing, m.input = true, m.shown()[s.Name]
+			break
+		}
+		m.picking, m.pick, m.ticked = true, 0, map[string]bool{}
+		current := m.shown()[s.Name]
+		for _, name := range strings.Split(current, ",") {
+			m.ticked[strings.TrimSpace(name)] = current != ""
+		}
+		if i := slices.Index(m.options(s), current); i >= 0 && !s.List {
+			m.pick = i
+		}
+	case installScreen:
+		i := m.cursor[installScreen]
+		switch {
+		case m.busy != "":
+		case i < len(installRows) && m.actions.Install == nil:
+		case i == 2:
+			m.confirm = true
+		case i < len(installRows):
+			return m.run([]string{"i", "s"}[i])
+		case m.actions.Toggle != nil:
+			return m.switchComponent(m.components[i-len(installRows)])
+		}
 	}
 	return m, nil
 }
@@ -458,10 +526,11 @@ func (m Model) edit(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 var (
 	accent  = lipgloss.Color("#7D56F4")
-	title   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(accent).Padding(0, 1)
-	active  = lipgloss.NewStyle().Bold(true).Foreground(accent).Underline(true)
-	dim     = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
-	chosen  = lipgloss.NewStyle().Bold(true)
+	brand   = lipgloss.NewStyle().Bold(true).Foreground(accent)
+	heading = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#C4A7E7"))
+	frame   = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(accent).Padding(1, 2)
+	dim     = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
+	chosen  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#E0DEF4"))
 	green   = lipgloss.NewStyle().Foreground(lipgloss.Color("42"))
 	red     = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
 	yellow  = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
@@ -469,33 +538,31 @@ var (
 )
 
 func (m Model) View() string {
-	var b strings.Builder
-	b.WriteString(title.Render("StackRudder"))
-	for i, t := range tabs {
-		label := fmt.Sprintf("%d %s", i+1, t)
-		if i == m.tab {
-			b.WriteString("  " + active.Render(label))
-		} else {
-			b.WriteString("  " + dim.Render(label))
-		}
+	if m.screen == homeScreen {
+		return m.homeView()
 	}
-	b.WriteString("\n\n")
+	name, about := menu[m.screen-1][0], menu[m.screen-1][1]
 	var body []string
-	switch m.tab {
-	case sessionsTab:
+	switch m.screen {
+	case sessionsScreen:
 		body = m.sessionView()
-	case workTab:
+	case workScreen:
 		body = m.workView()
-	case checksTab:
+	case checksScreen:
 		body = m.checkView()
-	case setupTab:
-		body = m.setupView()
+	case settingsScreen:
+		body = m.settingsView()
 		if m.picking {
 			body = m.pickerView()
 		}
+	case installScreen:
+		body = m.installView()
 	}
-	room := max(m.height-6, 5)
-	at := m.cursor[m.tab]
+	if m.screen == settingsScreen && m.inGroup {
+		name += " › " + settings.Groups[m.cursor[settingsScreen]]
+	}
+	room := max(m.height-8, 5)
+	at := *m.at()
 	if m.picking {
 		at = m.pick + 3 // below the picker's name, help and blank line
 	}
@@ -503,34 +570,74 @@ func (m Model) View() string {
 		start := min(max(at-room/2, 0), len(body)-room)
 		body = body[start : start+room]
 	}
+	var b strings.Builder
+	b.WriteString(brand.Render("StackRudder") + dim.Render("  ›  ") + heading.Render(name) + "\n")
+	b.WriteString(dim.Render(about) + "\n\n")
 	b.WriteString(strings.Join(body, "\n"))
 	if m.message != "" {
 		b.WriteString("\n\n" + yellow.Render(cut(m.message, m.width*3)))
 	}
-	help := "←/→ tabs • ↑/↓ move • r reload • q quit"
+	help := "↑/↓ move • esc back • r reload • q quit"
 	switch {
+	case m.confirm:
+		help = "enter remove • any other key cancels"
 	case m.picking && m.listing():
 		help = "↑/↓ move • space tick • enter save • esc back • nothing ticked means the default"
 	case m.picking:
 		help = "↑/↓ move • enter choose • esc back"
 	case m.editing:
 		help = "enter save • esc cancel • ctrl+u clear • an empty value means the default"
-	case m.tab == workTab:
+	case m.screen == workScreen:
 		help = "enter tasks • " + help
-	case m.tab == setupTab && m.actions.Project != "":
-		help = "enter change • p this project or all • i install • s install with servers • u uninstall • " + help
-	case m.tab == setupTab:
-		help = "enter change • i install • s install with servers • u uninstall • " + help
+	case m.screen == settingsScreen && m.actions.Project != "":
+		help = "enter open • p this project or all • " + help
+	case m.screen == settingsScreen, m.screen == installScreen:
+		help = "enter open • " + help
 	}
 	b.WriteString("\n\n" + dim.Render(help))
 	return b.String()
 }
 
-func (m Model) row(i int, text string) string {
-	if i == m.cursor[m.tab] {
-		return chosen.Render("▸ " + cut(text, m.width-2))
+// logo is drawn on the home screen when it fits.
+const logo = ` ╔═╗┌┬┐┌─┐┌─┐┬┌─╦═╗┬ ┬┌┬┐┌┬┐┌─┐┬─┐
+ ╚═╗ │ ├─┤│  ├┴┐╠╦╝│ │ ││ ││├┤ ├┬┘
+ ╚═╝ ┴ ┴ ┴└─┘┴ ┴╩╚═└─┘─┴┘─┴┘└─┘┴└─`
+
+func (m Model) homeView() string {
+	var b strings.Builder
+	if m.width >= 44 && m.height >= 20 {
+		b.WriteString(brand.Render(logo) + "\n")
+	} else {
+		b.WriteString(brand.Render("StackRudder") + "\n")
 	}
-	return "  " + cut(text, m.width-2)
+	b.WriteString(dim.Render("A layer over Claude Code and Codex: tracked work, a final check, fewer tokens") + "\n\n")
+	b.WriteString(heading.Render("Menu") + "\n")
+	for i, item := range menu {
+		label := fmt.Sprintf("%d  %s", i+1, item[0])
+		if i+1 == quitRow {
+			label = "   " + item[0]
+		}
+		if i == m.cursor[homeScreen] {
+			b.WriteString(chosen.Render("▸ "+label) + "\n")
+			if item[1] != "" {
+				b.WriteString(dim.Render("     "+item[1]) + "\n")
+			}
+		} else {
+			b.WriteString("  " + label + "\n")
+		}
+	}
+	if m.message != "" {
+		b.WriteString("\n" + yellow.Render(cut(m.message, m.width*3)) + "\n")
+	}
+	b.WriteString("\n" + dim.Render("↑/↓ move • enter open • 1-5 go to • q quit"))
+	return frame.Render(b.String())
+}
+
+func (m Model) row(i int, text string) string {
+	if i == *m.at() {
+		return chosen.Render("▸ " + cut(text, m.width-4))
+	}
+	return "  " + cut(text, m.width-4)
 }
 
 func (m Model) sessionView() []string {
@@ -546,7 +653,7 @@ func (m Model) sessionView() []string {
 				mark = green.Render("●")
 			}
 		}
-		lines = append(lines, mark+m.row(i, fmt.Sprintf("%-8s %-18s %3d turns  %s", ago(s.Last), cut(where, 18), s.Turns, oneLine(s.Request))))
+		lines = append(lines, m.row(i, mark+" "+fmt.Sprintf("%-8s %-18s %3d turns  %s", ago(s.Last), cut(where, 18), s.Turns, oneLine(s.Request))))
 	}
 	return lines
 }
@@ -556,7 +663,7 @@ func (m Model) workView() []string {
 		return []string{dim.Render("No tracked work. Agents track it for changes that take several steps.")}
 	}
 	if m.open {
-		p := m.projects[m.cursor[workTab]]
+		p := m.projects[m.cursor[workScreen]]
 		lines := []string{chosen.Render(p.Name) + dim.Render("  "+p.Branch), p.Goal, dim.Render("Check: " + p.Check), ""}
 		for _, t := range p.Tasks {
 			box := map[string]string{work.Done: green.Render("[x]"), work.Dropped: dim.Render("[-]")}[t.Status]
@@ -606,14 +713,69 @@ func (m Model) checkView() []string {
 		if r.Changed {
 			reason = "[code changed since] " + reason
 		}
-		lines = append(lines, outcome[r.Outcome].Render(fmt.Sprintf("%-9s", r.Outcome))+m.row(i, fmt.Sprintf("%-8s %4.0fs  %s", spent, r.Seconds, reason)))
+		lines = append(lines, m.row(i, outcome[r.Outcome].Render(fmt.Sprintf("%-10s", r.Outcome))+fmt.Sprintf("%-8s %4.0fs  %s", spent, r.Seconds, reason)))
 	}
 	return lines
 }
 
-func (m Model) setupView() []string {
-	lines := []string{chosen.Render("Installation")}
+// settingsView lists the sections, or the settings of the open one.
+func (m Model) settingsView() []string {
+	scope := "For all projects"
+	if m.project {
+		scope = "Only for " + base(m.actions.Project) + ", over the values for all projects"
+	}
+	lines := []string{dim.Render(scope + "; a variable set in the shell wins over these"), ""}
+	if !m.inGroup {
+		for i, g := range settings.Groups {
+			var names []string
+			for _, s := range settings.Known {
+				if s.Group == g {
+					names = append(names, strings.ToLower(s.Label))
+				}
+			}
+			lines = append(lines, m.row(i, g))
+			if i == m.cursor[settingsScreen] {
+				lines = append(lines, dim.Render("    "+strings.Join(names, ", ")))
+			}
+		}
+		return lines
+	}
+	for i, s := range m.group() {
+		value := m.shown()[s.Name]
+		switch {
+		case m.editing && i == m.inRow:
+			value = m.input + "▏"
+		case value == "" && m.project && m.values[s.Name] != "":
+			value = dim.Render("as for all projects: " + m.values[s.Name])
+		case value == "" && s.Default != "":
+			value = dim.Render(s.Default)
+		case value == "":
+			value = dim.Render("default")
+		case s.Means[value] != "":
+			value += dim.Render(": " + s.Means[value])
+		}
+		if m.project && m.own[s.Name] != "" && m.values[s.Name] != "" {
+			value += dim.Render("  (all projects: " + m.values[s.Name] + ")")
+		}
+		lines = append(lines, m.row(i, fmt.Sprintf("%-36s %s", s.Label, value)))
+		if i == m.inRow {
+			detail := s.Help
+			if s.Default != "" {
+				detail += " · default: " + s.Default
+			}
+			lines = append(lines, strings.Split(dim.Width(max(m.width-4, 20)).PaddingLeft(4).Render(detail+" · "+s.Name), "\n")...)
+		}
+	}
+	return lines
+}
+
+// installView shows what is installed, the actions and each component.
+func (m Model) installView() []string {
+	var lines []string
 	switch {
+	case m.confirm:
+		return []string{red.Render("Remove the links and the MCP servers that install added?"),
+			dim.Render("Servers you added yourself stay. Your settings and records are kept.")}
 	case m.busy != "":
 		lines = append(lines, yellow.Render(m.busy+"…"))
 	case m.status == nil:
@@ -621,46 +783,25 @@ func (m Model) setupView() []string {
 	default:
 		lines = append(lines, m.status...)
 	}
-	if len(m.components) > 0 {
-		lines = append(lines, "", chosen.Render("Components")+dim.Render("  enter adds or removes one; removing leaves what you added yourself"))
+	lines = append(lines, "", heading.Render("Actions"))
+	for i, a := range installRows {
+		lines = append(lines, m.row(i, a[0]))
+		if i == m.cursor[installScreen] {
+			lines = append(lines, dim.Render("    "+a[1]))
+		}
 	}
-	for i, c := range m.components {
+	if len(m.components) > 0 {
+		lines = append(lines, "", heading.Render("Components")+dim.Render("  enter adds or removes one; removing leaves what you added yourself"))
+	}
+	for j, c := range m.components {
+		i := len(installRows) + j
 		mark := red.Render("✗")
 		if c.On {
 			mark = green.Render("✓")
 		}
 		lines = append(lines, m.row(i, mark+" "+c.Name))
-		if i == m.cursor[setupTab] {
+		if i == m.cursor[installScreen] {
 			lines = append(lines, dim.Render("    "+c.Help))
-		}
-	}
-	scope := "for all projects"
-	if m.project {
-		scope = "for " + base(m.actions.Project) + " only, over the ones for all projects"
-	}
-	lines = append(lines, "", chosen.Render("Settings "+scope)+dim.Render("  a variable set in the shell wins over these"))
-	for j, s := range settings.Known {
-		i := len(m.components) + j
-		value := m.shown()[s.Name]
-		switch {
-		case m.editing && i == m.cursor[setupTab]:
-			value = m.input + "▏"
-		case value == "" && m.project && m.values[s.Name] != "":
-			value = dim.Render("all projects: " + m.values[s.Name])
-		case value == "" && s.Default != "":
-			value = dim.Render("default: " + s.Default)
-		case value == "":
-			value = dim.Render("default")
-		case m.project && m.values[s.Name] != "":
-			value += dim.Render("  all projects: " + m.values[s.Name])
-		}
-		lines = append(lines, m.row(i, fmt.Sprintf("%-27s %s", s.Name, value)))
-		if i == m.cursor[setupTab] {
-			allowed := "for example " + strings.Join(s.Examples, ", ")
-			if len(s.Choices) > 0 {
-				allowed = "enter steps through " + strings.Join(s.Choices, ", ") + " and the default"
-			}
-			lines = append(lines, dim.Render("    "+s.Help+"; "+allowed))
 		}
 	}
 	return lines
