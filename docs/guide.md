@@ -36,9 +36,10 @@ attribution. Type `/context` to inspect what was loaded.
 
 `stackrudder` with no arguments, in a terminal, opens an interface with four tabs:
 the sessions and what each was last asked, the tracked work of each checkout with its
-tasks, the final checks with their outcome and cost, and Setup, which shows the links
-and each client's servers, runs install, install with servers and uninstall, and edits
-the settings.
+tasks, the final checks with their outcome and cost, and Setup. There each link and
+each server is a component that enter adds or removes on its own; removing one leaves
+what you added yourself. Setup also runs install, install with servers and uninstall,
+and edits the settings, for all projects or only the current one.
 `stackrudder doctor` prints the same checks, plus whether Codex runs the hooks and whether
 the settings files can be read, and fails when something is wrong.
 `stackrudder usage [DAYS]` tells how the sessions of the last days went, 7 by default:
