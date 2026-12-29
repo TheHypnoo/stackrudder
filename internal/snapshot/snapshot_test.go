@@ -217,3 +217,42 @@ func TestASameSizeEditInTheSecondOfTheCommitIsSeen(t *testing.T) {
 		t.Error("the edit was taken for the committed file")
 	}
 }
+
+// Cache exclusions apply to build output, not to files already in the index.
+func TestCacheMarkerBesideTrackedFiles(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	src := filepath.Join(root, "src")
+	file := filepath.Join(src, "price.go")
+	put(t, file, "package src\nconst Price = 1\n")
+	git(t, root, "add", "src/price.go")
+	r, err := Open(root, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	take := func() string {
+		t.Helper()
+		tree, err := r.Take()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tree
+	}
+	base := take()
+	put(t, filepath.Join(src, "CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n")
+	put(t, filepath.Join(src, "debug", "out.bin"), "cache")
+	if take() != base {
+		t.Fatal("cache output entered snapshot")
+	}
+	put(t, file, "package src\nconst Price = 200\n")
+	if take() == base {
+		t.Error("missed edit beside cache marker")
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := r.git("ls-tree", "-r", "--name-only", take()); err != nil || files != "" {
+		t.Errorf("after deletion: %q, %v", files, err)
+	}
+	git(t, root, "ls-files", "--error-unmatch", "src/price.go")
+}

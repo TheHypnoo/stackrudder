@@ -36,19 +36,20 @@ type Task struct {
 }
 
 type Work struct {
-	Goal     string            `json:"goal"`
-	Check    string            `json:"check"` // proves the whole work
-	Started  time.Time         `json:"started"`
-	Touched  time.Time         `json:"touched"` // last change made through a command
-	Owner    string            `json:"owner"`   // session that made it: only that one is told to go on
-	Dir      string            `json:"dir"`     // where the checks run, from the project's root
-	Branch   string            `json:"branch"`
-	Base     string            `json:"base"` // tree before the first edit
-	Messages []string          `json:"messages"`
-	Tasks    []Task            `json:"tasks"`
-	Notes    []string          `json:"notes"`
-	Proofs   map[string]string `json:"proofs"` // check to the tree on which it last passed
-	Reviewed bool              `json:"reviewed"`
+	Goal        string            `json:"goal"`
+	Check       string            `json:"check"` // proves the whole work
+	Started     time.Time         `json:"started"`
+	Touched     time.Time         `json:"touched"` // last change made through a command
+	Owner       string            `json:"owner"`   // session that made it: only that one is told to go on
+	Dir         string            `json:"dir"`     // where the checks run, from the project's root
+	Branch      string            `json:"branch"`
+	Base        string            `json:"base"` // tree before the first edit
+	Messages    []string          `json:"messages"`
+	Tasks       []Task            `json:"tasks"`
+	Notes       []string          `json:"notes"`
+	Proofs      map[string]string `json:"proofs"` // check to the tree on which it last passed
+	Reviewed    bool              `json:"reviewed"`
+	PreviewHash string            `json:"preview_hash,omitempty"` // only replace an unchanged checkout copy
 }
 
 // Plan is what the agent proposes. Only the title and check of its tasks count.
@@ -571,38 +572,16 @@ func (s Store) Remaining(w *Work) ([]string, error) {
 	return missing, nil
 }
 
-// shown is the copy of the active work that the user can read in the checkout.
-// ownIgnore is the .gitignore that save writes in the checkout's folder.
-const ownIgnore = "*\n"
-
-func (s Store) shown() string { return filepath.Join(s.Tree.Root, ".stackrudder", "work.md") }
-
-// save writes the work, and then its copy in the checkout.
+// The private record is authoritative. A checkout need not have room for a preview.
 func (s Store) save(w *Work) error {
+	preview := s.preparePreview(w)
 	if err := write(s.file(), w); err != nil {
 		return err
 	}
-	dir := filepath.Dir(s.shown())
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+	if preview == nil {
+		return nil
 	}
-	// The folder ignores itself, so that Git, and the snapshots that proofs depend on, never see it.
-	// A file the user wrote there stays as it is.
-	ignore, err := os.OpenFile(filepath.Join(dir, ".gitignore"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err == nil {
-		_, err = ignore.WriteString(ownIgnore)
-		err = errors.Join(err, ignore.Close())
-	} else if errors.Is(err, fs.ErrExist) {
-		err = nil
-	}
-	if err != nil {
-		return err
-	}
-	text := "# " + w.Goal + "\n\nStackRudder writes this file while the work is tracked and removes it when the work ends. Editing it changes nothing: use `stackrudder work`.\n\n" + w.Text(false, s.Tree.Branch())
-	if err := os.WriteFile(s.shown()+".new", []byte(text), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(s.shown()+".new", s.shown())
+	return s.publishPreview(preview)
 }
 
 // Archive ends the work and keeps its record.
@@ -622,19 +601,7 @@ func (s Store) Archive(outcome string) error {
 		if err := os.Rename(s.file(), filepath.Join(s.dir, "ended-"+time.Now().UTC().Format("20060102-150405.000")+".json")); err != nil {
 			return err
 		}
-		// Only what save wrote goes, and the folder only when nothing else is in it.
-		dir := filepath.Dir(s.shown())
-		remove := []string{s.shown()}
-		if body, err := os.ReadFile(filepath.Join(dir, ".gitignore")); err == nil && string(body) == ownIgnore {
-			remove = append(remove, filepath.Join(dir, ".gitignore"))
-		}
-		for _, path := range remove {
-			if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return err
-			}
-		}
-		_ = os.Remove(dir)
-		return nil
+		return s.removePreview(w)
 	})
 }
 
