@@ -39,7 +39,9 @@ the sessions and what each was last asked, the tracked work of each checkout wit
 tasks, the final checks with their outcome and cost, and Setup. There each link and
 each server is a component that enter adds or removes on its own; removing one leaves
 what you added yourself. Setup also runs install, install with servers and uninstall,
-and edits the settings, for all projects or only the current one.
+and edits the settings, for all projects or only the current one: enter offers the
+values of a setting to choose from, the MCP servers you have to tick, and Other for a
+value of your own, such as a Codex model; only paths are typed.
 `stackrudder doctor` prints the same checks, plus whether Codex runs the hooks and whether
 the settings files can be read, and fails when something is wrong.
 `stackrudder usage [DAYS]` tells how the sessions of the last days went, 7 by default:

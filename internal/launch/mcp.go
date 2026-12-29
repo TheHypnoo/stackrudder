@@ -53,6 +53,10 @@ func takeWith(args []string) (rest, with []string, err error) {
 	return rest, with, nil
 }
 
+// Servers returns the names of the MCP servers that Claude would load in the current
+// directory, for userDir, the user's Claude Code directory.
+func Servers(userDir string) []string { return servers(userDir, os.Environ()) }
+
 // servers returns the names of the user's MCP servers that Claude would load here.
 // shortcut: plugins keep theirs elsewhere, so those stay loaded; read them when they prove costly.
 func servers(userDir string, env []string) []string {

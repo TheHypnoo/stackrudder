@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/TheHypnoo/stackrudder/internal/finish"
@@ -127,16 +128,28 @@ func Checks(home string) ([]finish.Record, error) {
 		}
 	}
 	slices.Reverse(all)
-	// The newest check of each checkout tells whether its code changed since.
+	return all, lines.Err()
+}
+
+// MarkChanged returns the records with Changed set on the newest check of each checkout
+// whose code differs since. Reading a large checkout takes seconds, so they run together.
+func MarkChanged(records []finish.Record) []finish.Record {
+	all := slices.Clone(records)
+	var wg sync.WaitGroup
 	seen := map[string]bool{}
 	for i, r := range all {
 		if r.Tree == "" || seen[r.Root] {
 			continue
 		}
 		seen[r.Root] = true
-		if now, err := snapshot.Current(r.Root); err == nil { // a checkout that is gone says nothing
-			all[i].Changed = now != r.Tree
-		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if now, err := snapshot.Current(r.Root); err == nil { // a checkout that is gone says nothing
+				all[i].Changed = now != r.Tree
+			}
+		}()
 	}
-	return all, lines.Err()
+	wg.Wait()
+	return all
 }
