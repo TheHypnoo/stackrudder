@@ -1573,3 +1573,42 @@ func TestAgentFixesTheNotes(t *testing.T) {
 		t.Fatalf("without notes the agent only tells the result: %v", got)
 	}
 }
+
+// The user sets how long a check may run, within what the Stop hook allows, and how long an
+// idle session's state stays.
+func TestLimitsAreTheUsers(t *testing.T) {
+	t.Setenv("ORCA_TERMINAL_HANDLE", "")
+	t.Setenv("STACKRUDDER_REVIEW_MINUTES", "40")
+	if got := reviewLimit(); got != 40*time.Minute {
+		t.Errorf("limit %s", got)
+	}
+	t.Setenv("STACKRUDDER_REVIEW_MINUTES", "500")
+	if got := reviewLimit(); got != workerLimit {
+		t.Errorf("past the hook's timeout: %s", got)
+	}
+	home := t.TempDir()
+	state := filepath.Join(home, "checks", "s1", "state.json")
+	if err := os.MkdirAll(filepath.Dir(state), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(state, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-3 * 24 * time.Hour)
+	if err := os.Chtimes(state, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := Prune(home); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(state); err != nil {
+		t.Fatal("a session idle for 3 days went with the default of 7")
+	}
+	t.Setenv("STACKRUDDER_SESSION_DAYS", "2")
+	if err := Prune(home); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(state); err == nil {
+		t.Error("the state stayed past the user's 2 days")
+	}
+}
