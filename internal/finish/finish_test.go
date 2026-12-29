@@ -334,24 +334,24 @@ func TestPruneKeepsRecentSessions(t *testing.T) {
 	}
 }
 
-func TestLastFailure(t *testing.T) {
+func TestLastRun(t *testing.T) {
 	for name, c := range map[string]struct {
 		runs []toolRun
-		want bool
+		want runResult
 	}{
-		"alone":            {[]toolRun{{"go test .", "out", true}}, true},
-		"ends a script":    {[]toolRun{{"cat > x <<'E'\nE\ngo test .", "out", true}}, true},
-		"after and":        {[]toolRun{{"cd a && go test .", "out", true}}, true},
-		"fixed afterwards": {[]toolRun{{"go test .", "out", true}, {"go test .", "ok", false}}, false},
-		"output was cut":   {[]toolRun{{"go test . | tail", "out", false}}, false},
-		"only mentioned":   {[]toolRun{{"false || echo go test .", "out", true}}, false},
-		"never ran":        {nil, false},
+		"alone":            {[]toolRun{{"go test .", "out", runFailed}}, runFailed},
+		"ends a script":    {[]toolRun{{"cat > x <<'E'\nE\ngo test .", "out", runFailed}}, runUnknown},
+		"after and":        {[]toolRun{{"cd a && go test .", "out", runFailed}}, runUnknown},
+		"fixed afterwards": {[]toolRun{{"go test .", "out", runFailed}, {"go test .", "ok", runPassed}}, runPassed},
+		"output was cut":   {[]toolRun{{"go test . | tail", "out", runPassed}}, runUnknown},
+		"only mentioned":   {[]toolRun{{"false || echo go test .", "out", runFailed}}, runUnknown},
+		"never ran":        {nil, runUnknown},
 	} {
-		if _, got := lastFailure(c.runs, "go test ."); got != c.want {
+		if got := lastRun(c.runs, "go test .").result; got != c.want {
 			t.Errorf("%s: got %v", name, got)
 		}
 	}
-	if _, got := lastFailure([]toolRun{{"false", "", true}}, ""); got {
+	if lastRun([]toolRun{{"false", "", runFailed}}, "").result != runUnknown {
 		t.Error("an empty command proves nothing")
 	}
 }
@@ -751,6 +751,10 @@ func TestCodexVerdicts(t *testing.T) {
 }
 
 func TestShellScript(t *testing.T) {
+	const guarded = "exit 0; /bin/zsh -lc 'check it'"
+	if shellScript(guarded) != guarded {
+		t.Error("discarded the guard before a nested shell")
+	}
 	for command, want := range map[string]string{
 		`/bin/zsh -lc 'go test .'`: "go test .", `/bin/zsh -lc pwd`: "pwd", `go test`: "go test",
 		`/bin/zsh -lc "printf \"a\\n\" && echo \$HOME 'x'"`: `printf "a\n" && echo $HOME 'x'`,
@@ -1200,7 +1204,7 @@ END`
 	}
 	p := setup(t, `if grep -q 'fixed a defect' "$(dirname "$0")/seen"; then
 test "$(cat x_stackrudder_proof_test.go)" = "the test" || exit 1
-`+stream("false", "ok", "pass")+`
+`+stream("false", "--- PASS: TestProof (0.01s)", "pass")+`
 else
 echo 'the test' > x_stackrudder_proof_test.go
 `+stream("true", "Exit code 1", "defect")+`
@@ -1853,5 +1857,161 @@ func TestTheBestModelsOnly(t *testing.T) {
 	t.Setenv(OtherModel, "gpt-9-sol")
 	if model, _ := opus.reviewChoice("codex", true); model != "gpt-9-sol" {
 		t.Errorf("Codex got %s", model)
+	}
+}
+
+func TestProofRerun(t *testing.T) {
+	for name, tc := range map[string]struct{ client, retry, want string }{
+		"skipped by guard":      {"claude", strings.Replace(answer("pass", "false", ""), "check it", "test -f missing-prerequisite || exit 0; check it", 1), "error"},
+		"skipped after success": {"codex", codexAnswer("pass", "0") + "\n" + strings.ReplaceAll(codexAnswer("pass", "0"), "check it", "exit 0; check it"), "error"},
+		"failed before test":    {"codex", strings.ReplaceAll(codexAnswer("defect", "1"), "check it", "false && check it"), "error"},
+		"no matches":            {"claude", answer("pass", "false", "ok example 0.1s [no tests to run]"), "error"},
+		"skipped":               {"claude", answer("pass", "false", "--- SKIP: TestPrice (0.00s)"), "error"},
+		"reviewer disagrees":    {"codex", strings.ReplaceAll(codexAnswer("defect", "0"), "want 2", "1 passed"), "error"},
+		"missing command":       {"claude", answer("pass", "true", "Exit code 127"), "error"},
+		"denied":                {"claude", answer("pass", "true", "Permission denied"), "error"},
+		"unknown result":        {"claude", answer("pass", "null", ""), "error"},
+		"not executable":        {"codex", codexAnswer("pass", "126"), "error"},
+		"no exit status":        {"codex", codexAnswer("pass", "null"), "error"},
+		"last run unavailable":  {"codex", codexAnswer("pass", "0") + "\n" + codexAnswer("pass", "127"), "error"},
+		"failed":                {"codex", codexAnswer("defect", "1"), "not fixed"},
+		"passed":                {"codex", strings.ReplaceAll(codexAnswer("pass", "0"), "want 2", "1 passed"), "fixed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			first := answer("defect", "true", "Exit code 1")
+			if tc.client == "codex" {
+				first = codexAnswer("defect", "1")
+			}
+			p := setup(t, `if grep -q 'fixed a defect' "$(dirname "$0")/seen"; then
+`+tc.retry+"\nelse\n"+first+"\nfi")
+			t.Setenv("STACKRUDDER_CLIENT", tc.client)
+			p.hook("prompt", map[string]any{"prompt": "Add B"})
+			p.write("b.go", "package a // new\n")
+			if got := p.hook("stop", nil); got["decision"] != "block" {
+				t.Fatal(got)
+			}
+			p.write("b.go", "package a // fixed\n")
+			p.hook("stop", nil)
+			if r, err := Last(p.state); err != nil || r.Outcome != tc.want {
+				t.Errorf("want %s, got %s: %s (%v)", tc.want, r.Outcome, r.Reason, err)
+			}
+		})
+	}
+}
+
+func TestStandaloneProof(t *testing.T) {
+	const guarded = "test -d missing-directory && go test ."
+	for _, client := range []string{"claude", "codex"} {
+		stream := answer("defect", "true", "Exit code 1")
+		if client == "codex" {
+			stream = codexAnswer("defect", "1")
+		}
+		for _, declared := range []string{"go test .", guarded} {
+			t.Run(client+"/"+declared, func(t *testing.T) {
+				// Only the prerequisite ran. Neither reporting the final test nor
+				// reporting the entire conditional script proves the defect.
+				script := strings.ReplaceAll(stream, "check it", guarded)
+				i := strings.LastIndex(script, guarded)
+				p := setup(t, script[:i]+declared+script[i+len(guarded):])
+				t.Setenv("STACKRUDDER_CLIENT", client)
+				p.hook("prompt", map[string]any{"prompt": "Add B"})
+				p.write("b.go", "package a // new\n")
+				p.hook("stop", nil)
+				if r, err := Last(p.state); err != nil || r.Outcome != "unproven" {
+					t.Fatalf("want unproven, got %s: %s (%v)", r.Outcome, r.Reason, err)
+				}
+			})
+		}
+	}
+}
+
+func TestProofExecution(t *testing.T) {
+	for _, tc := range []struct{ name, output, want string }{
+		{"skipped", `s [100%]\n1 skipped in 0.01s`, "error"},
+		{"xfail", "1 xfailed in 0.01s", "error"},
+		{"empty", "no tests ran in 0.01s", "error"},
+		{"missing summary", "", "error"},
+		{"mixed", "1 passed, 1 skipped in 0.01s", "error"},
+		{"passed", "1 passed in 0.01s", "fixed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stream := func(verdict, code, output string) string {
+				s := strings.ReplaceAll(codexAnswer(verdict, code), "check it", "pytest -q test_stackrudder_proof.py")
+				s = strings.ReplaceAll(s, "x_stackrudder_proof_test.go", "test_stackrudder_proof.py")
+				return strings.ReplaceAll(s, "want 2", output)
+			}
+			p := setup(t, "if test -f test_stackrudder_proof.py; then\n"+stream("pass", "0", tc.output)+"\nelse\n"+stream("defect", "1", "1 failed in 0.01s")+"\nfi")
+			t.Setenv("STACKRUDDER_CLIENT", "codex")
+			p.hook("prompt", map[string]any{"prompt": "Add price"})
+			p.write("price.py", "price = 1\n")
+			p.hook("stop", nil)
+			if r, err := Last(p.state); err != nil || r.Outcome != "defect" {
+				t.Fatal(r, err)
+			}
+			p.write("price.py", "price = 2\n")
+			p.hook("stop", nil)
+			if r, err := Last(p.state); err != nil || r.Outcome != tc.want {
+				t.Errorf("want %s, got %s: %s (%v)", tc.want, r.Outcome, r.Reason, err)
+			}
+		})
+	}
+}
+
+func TestProofSummary(t *testing.T) {
+	for name, tc := range map[string]struct {
+		output string
+		want   bool
+	}{
+		"node tap":          {"TAP version 13\nok 1 - price\n1..1\n# tests 1\n# pass 1\n# fail 0\n# skipped 0", true},
+		"node skip":         {"TAP version 13\nok 1 - price # SKIP\n1..1\n# tests 1\n# pass 0\n# fail 0\n# skipped 1", false},
+		"node mixed":        {"# pass 1\n# skipped 1", false},
+		"node todo":         {"# pass 1\n# todo 1", false},
+		"node spec":         {"ℹ tests 1\nℹ pass 1\nℹ skipped 0", true},
+		"node spec skipped": {"ℹ tests 1\nℹ pass 0\nℹ skipped 1", false},
+		"go verbose":        {"--- PASS: TestPrice (0.00s)\nPASS\nok  example 0.1s", true},
+		"go skipped":        {"--- SKIP: TestPrice (0.00s)\nPASS\nok  example 0.1s", false},
+		"go no evidence":    {"ok  example 0.1s", false},
+		"positive count":    {"1 passed in 0.01s", true},
+		"unknown":           {"suite finished", false},
+		"empty":             {"", false},
+		"zero passed":       {"0 passed", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := toolRun{"runner test", tc.output, runPassed}
+			if got := r.confirmsPass(); got != tc.want {
+				t.Errorf("%q: got %t, want %t", tc.output, got, tc.want)
+			}
+			r.result = runUnknown
+			if r.confirmsPass() {
+				t.Error("a summary alone must not confirm an unknown exit status")
+			}
+		})
+	}
+}
+
+func TestPytestFailureRequiresAnExecutedTest(t *testing.T) {
+	for _, tc := range []struct{ client, command, code, output, want string }{
+		{"codex", "pytest -q test_stackrudder_proof.py -k missing_case", "5", "1 deselected in 0.01s", "unproven"},
+		{"claude", "python -m pytest -q test_stackrudder_proof.py", "5", "no tests ran", "unproven"},
+		{"codex", ".venv/bin/pytest -q", "2", "interrupted", "unproven"},
+		{"claude", "pytest -q", "1", "1 error in 0.01s", "unproven"},
+		{"codex", "pytest -q", "1", "1 failed in 0.01s", "defect"},
+		{"claude", "python -m pytest -q", "1", "1 failed, 23 deselected in 0.01s", "defect"},
+	} {
+		t.Run(tc.client+"/"+tc.code, func(t *testing.T) {
+			stream := answer("defect", "true", "Exit code "+tc.code+"\\n"+tc.output)
+			if tc.client == "codex" {
+				stream = strings.ReplaceAll(codexAnswer("defect", tc.code), "want 2", tc.output)
+			}
+			stream = strings.NewReplacer("check it", tc.command, "x_stackrudder_proof_test.go", "test_stackrudder_proof.py").Replace(stream)
+			p := setup(t, stream)
+			t.Setenv("STACKRUDDER_CLIENT", tc.client)
+			p.hook("prompt", map[string]any{"prompt": "Change price"})
+			p.write("price.py", "price = 1\n")
+			p.hook("stop", nil)
+			if r, err := Last(p.state); err != nil || r.Outcome != tc.want {
+				t.Fatalf("expected %s, got %s: %s (%v)", tc.want, r.Outcome, r.Reason, err)
+			}
+		})
 	}
 }

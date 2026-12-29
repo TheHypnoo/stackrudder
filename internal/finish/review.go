@@ -29,7 +29,7 @@ const reviewPrompt = `Another engineer worked on the request below and reports i
 
 Look for behavior that the request asks for, or that existing users of this code rely on, and that the change gets wrong or leaves out. Read first: the change, the code around it, and the inputs and callers the request reaches. Build or run tests only to prove a concrete suspicion that reading gave you, since a build of a large project takes minutes; when reading leaves no suspicion, accept without building.
 
-You may reject only with proof: a test that fails on the delivered code. Put it in a new file with "stackrudder_proof" in its name, where the project's test tool finds it, and run only that test with one plain command from the project root, without pipes or redirections. See it fail for the reason you claim, not because it does not build. Use only names that existed before the change or that the request gives, so that any correct solution could pass. Assert what the request states or what follows from it and from the project's documented behavior. Where the request leaves a choice open, such as wording, names or design, every reasonable choice is correct. Change no other file and install nothing. The copy has no network, so a command that downloads something fails or waits: run the tools already installed in the project instead.
+You may reject only with proof: a test that fails on the delivered code. Put it in a new file with "stackrudder_proof" in its name, where the project's test tool finds it, and run only that test with one plain command from the project root, without pipes or redirections. Choose output that explicitly shows which test ran or how many passed, including on a later rerun (use go test -v -count=1 for Go). See it fail for the reason you claim, not because it does not build. Use only names that existed before the change or that the request gives, so that any correct solution could pass. Assert what the request states or what follows from it and from the project's documented behavior. Where the request leaves a choice open, such as wording, names or design, every reasonable choice is correct. Change no other file and install nothing. The copy has no network, so a command that downloads something fails or waits: run the tools already installed in the project instead.
 
 Accepting is a normal result. Answer "pass" when the request only asked for part of the work, when your tests pass, or when the project has no way to run a test. Give one sentence with what you read or ran, and say so when no test could run. If a serious doubt remains that you could not prove, add it in a second sentence: the user sees it and the change is still accepted.
 
@@ -498,19 +498,35 @@ func authStore() string {
 	return ""
 }
 
+type runResult uint8
+
+const (
+	runUnknown runResult = iota // missing, denied or unable to start
+	runPassed
+	runFailed
+)
+
 type toolRun struct {
 	command, output string
-	failed          bool
+	result          runResult
 }
 
-// lastFailure returns the output of the command's last run, if that run failed.
-func lastFailure(runs []toolRun, command string) (string, bool) {
+// A script's exit status belongs to the whole script, not necessarily
+// to the test. Require the same standalone command for defects and fixes.
+func lastRun(runs []toolRun, command string) toolRun {
+	command = strings.TrimSpace(command)
+	if command == "" || strings.ContainsAny(command, ";&|<>\r\n`") || strings.Contains(command, "$(") {
+		return toolRun{}
+	}
 	for i := len(runs) - 1; i >= 0; i-- {
+		if runs[i].command == command {
+			return runs[i]
+		}
 		if work.Ends(runs[i].command, command) {
-			return runs[i].output, runs[i].failed
+			break // a later, ambiguous attempt invalidates earlier evidence
 		}
 	}
-	return "", false
+	return toolRun{}
 }
 
 // readReview accepts a defect only when the stream shows the named command failing.
@@ -544,7 +560,7 @@ func readReview(stream []byte, project, original string) (verdict, float64, erro
 				Type, Name, ID string
 				Input          struct{ Command string }
 				Call           string `json:"tool_use_id"`
-				Error          bool   `json:"is_error"`
+				Error          *bool  `json:"is_error"`
 				Content        json.RawMessage
 			}
 		}
@@ -559,13 +575,13 @@ func readReview(stream []byte, project, original string) (verdict, float64, erro
 					commands[item.ID] = strings.TrimSpace(item.Input.Command)
 				}
 			case "tool_result":
-				looked = looked || tools[item.Call] && !item.Error
+				looked = looked || tools[item.Call] && (item.Error == nil || !*item.Error)
 				command, ok := commands[item.Call]
 				if !ok {
 					continue
 				}
 				text := plain(item.Content)
-				runs = append(runs, toolRun{command, text, item.Error && testFailed(text)})
+				runs = append(runs, toolRun{command, text, claudeResult(command, item.Error, text)})
 			}
 		}
 	}
@@ -581,13 +597,20 @@ func readReview(stream []byte, project, original string) (verdict, float64, erro
 
 var exitCode = regexp.MustCompile(`Exit code (\d+)`)
 
-func testFailed(output string) bool {
-	m := exitCode.FindStringSubmatch(output)
-	return m != nil && isFailure(m[1])
+func claudeResult(command string, failed *bool, output string) runResult {
+	if failed == nil {
+		return runUnknown
+	}
+	if !*failed {
+		return runPassed
+	}
+	if m := exitCode.FindStringSubmatch(output); m != nil {
+		if code, err := strconv.Atoi(m[1]); err == nil && code != 0 {
+			return exitResult(command, output, &code)
+		}
+	}
+	return runUnknown
 }
-
-// isFailure leaves out the codes for a command that could not start.
-func isFailure(code string) bool { return code != "0" && code != "126" && code != "127" }
 
 // readCodexReview is readReview for the events of codex exec, which report no cost.
 func readCodexReview(stream []byte, project, original string) (verdict, float64, error) {
@@ -623,7 +646,9 @@ func readCodexReview(stream []byte, project, original string) (verdict, float64,
 		case "agent_message":
 			answer = e.Item.Text
 		case "command_execution":
-			runs = append(runs, toolRun{shellScript(e.Item.Command), e.Item.Output, e.Item.Code != nil && isFailure(strconv.Itoa(*e.Item.Code))})
+			command := shellScript(e.Item.Command)
+			result := exitResult(command, e.Item.Output, e.Item.Code)
+			runs = append(runs, toolRun{command, e.Item.Output, result})
 			looked = looked || e.Item.Code != nil && *e.Item.Code == 0
 		}
 	}
@@ -640,8 +665,8 @@ func readCodexReview(stream []byte, project, original string) (verdict, float64,
 
 // shellScript returns the script in a command such as: /bin/zsh -lc 'go test .'
 func shellScript(command string) string {
-	_, word, ok := strings.Cut(command, " -lc ")
-	if !ok {
+	shell, word, ok := strings.Cut(command, " -lc ")
+	if !ok || strings.ContainsAny(shell, " \t\n;&|") || !slices.Contains([]string{"bash", "sh", "zsh"}, filepath.Base(shell)) {
 		return command
 	}
 	var script strings.Builder
@@ -668,8 +693,8 @@ func (v verdict) proven(runs []toolRun, project, original string) verdict {
 	if v.Verdict != "defect" {
 		return v
 	}
-	output, ok := lastFailure(runs, strings.TrimSpace(v.Command))
-	if !ok || !filepath.IsLocal(v.File) || !strings.Contains(filepath.Base(v.File), "stackrudder_proof") {
+	run := lastRun(runs, v.Command)
+	if run.result != runFailed || !filepath.IsLocal(v.File) || !strings.Contains(filepath.Base(v.File), "stackrudder_proof") {
 		v.Verdict = "unproven"
 		return v
 	}
@@ -678,7 +703,7 @@ func (v verdict) proven(runs []toolRun, project, original string) verdict {
 		v.Verdict = "unproven"
 		return v
 	}
-	v.test, v.output = string(body), output
+	v.test, v.output = string(body), run.output
 	return v
 }
 

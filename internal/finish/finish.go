@@ -1066,7 +1066,7 @@ const fixPrompt = `An engineer fixed a defect that the test in %s showed. You ar
 Run exactly this command once from the project root. Change no file and install nothing.
 %s
 
-Answer "pass" if it passed and "defect" if it failed, with that file, that command, one sentence with the result and no notes.`
+Answer "pass" only if the proof test ran and passed. Otherwise answer "defect", with that file, that command, one sentence with the result and no notes.`
 
 // tryFix runs the test that showed a defect again, once the agent stops after fixing it.
 // The reviewer runs it in its copy, because this program runs no command a model chose.
@@ -1109,15 +1109,19 @@ func (e session) tryFix() (answer map[string]any, err error) {
 		return os.WriteFile(file, []byte(p.Test), 0o644)
 	})
 	defer func() { answer, err = v.withLeft(answer, err) }()
-	record := Record{Session: e.Session, Tree: v.tree, Outcome: "fixed", Reason: "the test that showed the defect passes", CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds(), Model: strings.TrimSpace(model + " " + effort)}
-	output, failed := lastFailure(v.ran, p.Command)
+	record := Record{Session: e.Session, Tree: v.tree, CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds(), Model: strings.TrimSpace(model + " " + effort)}
+	run := lastRun(v.ran, p.Command)
 	switch {
 	case err != nil:
 		record.Outcome, record.Reason = "error", err.Error()
-	case failed:
+	case run.command == "":
+		record.Outcome, record.Reason = "error", "the test command was not run on its own"
+	case v.Verdict == "pass" && run.confirmsPass():
+		record.Outcome, record.Reason = "fixed", "the test that showed the defect passes"
+	case run.result == runFailed:
 		record.Outcome, record.Reason = "not fixed", "the test that showed the defect still fails"
-	case !slices.ContainsFunc(v.ran, func(r toolRun) bool { return work.Ends(r.command, p.Command) }):
-		record.Outcome, record.Reason = "error", "the test was not run again"
+	default:
+		record.Outcome, record.Reason = "error", "no confirmed result for the proof test (it may have been skipped)"
 	}
 	if err := e.receipt(&record); err != nil {
 		return nil, err
@@ -1132,7 +1136,7 @@ func (e session) tryFix() (answer map[string]any, err error) {
 		return map[string]any{"decision": "block", "systemMessage": "StackRudder: the test that showed the defect still fails after the fix.",
 			"reason": fmt.Sprintf("The test that showed the defect, %s, still fails on your code.\n\nCommand: %s\nOutput:\n%s\n\n"+
 				"Fix the cause and run it, or, if you judged that it asks for more than the user's request, stop again and tell the user that in one sentence. This reminder comes once.",
-				p.File, p.Command, limit(output, 3_000))}, nil
+				p.File, p.Command, limit(run.output, 3_000))}, nil
 	}
 	return report(note("the test that showed the defect could not be run again: " + limit(record.Reason, 200))), nil
 }
