@@ -973,9 +973,16 @@ func (e session) tryFix() (answer map[string]any, err error) {
 		return nil, err
 	}
 	// The agent left the code as it was, for example because the test asks for more than the
-	// request, and has told the user so: running the test again would show the same failure.
-	if now, err := e.tree.Take(); err == nil && p.Tree != "" && now == p.Tree {
-		return nil, e.receipt(&Record{Session: e.Session, Outcome: "left as is", Reason: "the agent left the code the test failed on"})
+	// request, and has told the user so, perhaps in a note: running the test again would show
+	// the same failure.
+	if now, err := e.tree.Take(); err == nil && p.Tree != "" {
+		// A lockfile or a .txt file such as requirements.txt or CMakeLists.txt can be the fix.
+		fix := func(file string) bool {
+			return isCode(file) || slices.Contains([]string{".lock", ".txt"}, strings.ToLower(filepath.Ext(file)))
+		}
+		if _, files, err := e.tree.Diff(p.Tree, now); err == nil && !slices.ContainsFunc(counted(files), fix) {
+			return nil, e.receipt(&Record{Session: e.Session, Outcome: "left as is", Reason: "the agent left the code the test failed on"})
+		}
 	}
 	started := time.Now()
 	model, effort := e.reviewChoice(false) // it only runs the failing test again

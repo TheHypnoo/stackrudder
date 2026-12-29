@@ -1169,8 +1169,8 @@ fi`)
 	}
 }
 
-// An agent that judged the proof beyond the request and left the code is not sent back
-// again, and the record says so instead of "not fixed".
+// An agent that judged the proof beyond the request and left the code, perhaps noting the
+// defect in a document, is not sent back again, and the record says so instead of "not fixed".
 func TestUntouchedProofIsLeft(t *testing.T) {
 	p := setup(t, answer("defect", "true", "Exit code 1 want 2"))
 	p.hook("prompt", map[string]any{"prompt": "Review PR 12 and only report"})
@@ -1179,6 +1179,7 @@ func TestUntouchedProofIsLeft(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 	_ = os.Remove(p.seen)
+	p.write("CHANGELOG.md", "Known: the defect\n") // only a note about it, as perry's agents did
 	if got := p.hook("stop", map[string]any{"last_assistant_message": "The defect is real, but this task only reports it."}); len(got) != 0 {
 		t.Fatalf("sent back again: %v", got)
 	}
@@ -1188,6 +1189,20 @@ func TestUntouchedProofIsLeft(t *testing.T) {
 	records, _ := os.ReadFile(filepath.Join(p.state, "checks", "checks.jsonl"))
 	if !strings.Contains(string(records), `"outcome":"left as is"`) {
 		t.Errorf("records: %s", records)
+	}
+	// A dependency or build file can be the fix, so its test runs again.
+	for i, file := range []string{"go.lock", "requirements.txt", "CMakeLists.txt"} {
+		p.hook("prompt", map[string]any{"prompt": "Fix it"})
+		p.write("b.go", fmt.Sprintf("package a // %d\n", i))
+		if got := p.hook("stop", map[string]any{"last_assistant_message": "Changed. Risk: high (x)"}); got["decision"] != "block" {
+			t.Fatalf("no defect before %s: %v", file, got)
+		}
+		_ = os.Remove(p.seen)
+		p.write(file, "dependency==2.0\n")
+		p.hook("stop", map[string]any{"last_assistant_message": "Fixed the dependency."})
+		if _, err := os.Stat(p.seen); err != nil {
+			t.Errorf("the test did not run again after %s changed", file)
+		}
 	}
 }
 
