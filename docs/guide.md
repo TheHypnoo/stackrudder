@@ -224,6 +224,7 @@ checked for the other's. Use a worktree for each.
 | `STACKRUDDER_CHECK=auto` | Check risky changes without asking |
 | `STACKRUDDER_CHECK=always` | Check every code change |
 | `STACKRUDDER_CHECK=off` | No final check, reminders or restored work |
+| `STACKRUDDER_REVIEWER` | Who checks the change: `claude`, `codex` or `both` at once. By default it is chosen for each change: the session's own client for a usual one, and both for a risky or large one and at the end of tracked work, when the other client is installed, since each finds defects the other misses. With both, a defect either one proves sends the change back, and the review model applies only to the session's client |
 | `STACKRUDDER_REVIEW_MODEL` | Model for the reviewer; chosen for each change by default (see above) |
 | `STACKRUDDER_WORKER_MODEL` | Model of the worker: by default `sonnet` in Claude and the newest Sol in Codex; `off` stops delegation |
 | `STACKRUDDER_ADVISOR` | Model of Claude's advisor, such as `opus`; none by default |

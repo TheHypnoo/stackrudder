@@ -575,7 +575,7 @@ func (e session) settle() (map[string]any, error) {
 	if !review {
 		return e.hold(s.Base, "", s.Turns)
 	}
-	answer, _, err := e.check(s.Turns, change)
+	answer, _, err := e.check(s.Turns, change, false)
 	return answer, err
 }
 
@@ -730,7 +730,7 @@ func (e session) checkHeld(s state, now string) (map[string]any, error) {
 			return note("no code changed, so there was nothing to check."), nil
 		}
 	}
-	answer, _, err := e.check(h.Turns, change)
+	answer, _, err := e.check(h.Turns, change, false)
 	return answer, err
 }
 
@@ -794,7 +794,7 @@ func (e session) finishWork(s state, w *work.Work, approved bool) (map[string]an
 				closed += "; " + strings.TrimPrefix(answer["systemMessage"].(string), "StackRudder: ")
 				return e.end(tell(note(closed)), w, closed)
 			}
-			answer, blocked, err := e.check(turns, change)
+			answer, blocked, err := e.check(turns, change, true)
 			if err != nil || blocked {
 				return answer, err
 			}
@@ -893,13 +893,13 @@ func matches(variable, file string) bool {
 }
 
 // check runs the reviewer and turns its verdict into the hook's answer.
-func (e session) check(turns []turn, change string) (answer map[string]any, blocked bool, err error) {
+// whole is the change of tracked work at its end.
+func (e session) check(turns []turn, change string, whole bool) (answer map[string]any, blocked bool, err error) {
 	change = fit(change, maxChange)
 	started := time.Now()
-	model, effort := e.reviewChoice(deepReview(change))
-	v, cost, err := e.review(turns, change, model, effort)
+	v, cost, model, err := e.reviewAll(turns, change, whole)
 	defer func() { answer, err = v.withLeft(answer, err) }()
-	record := Record{Session: e.Session, Tree: v.tree, Outcome: v.Verdict, Reason: v.Reason, Notes: v.Notes, CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds(), Model: strings.TrimSpace(model + " " + effort)}
+	record := Record{Session: e.Session, Tree: v.tree, Outcome: v.Verdict, Reason: v.Reason, Notes: v.Notes, CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds(), Model: model}
 	if err != nil {
 		record.Outcome, record.Reason = "error", err.Error()
 	} else if v.Verdict == "pass" && !v.looked { // a sandbox that denied everything is not a review
@@ -953,12 +953,9 @@ func (e session) receipt(r *Record) error {
 	return appendRecord(filepath.Join(e.logs, "checks.jsonl"), *r)
 }
 
-// reviewModel is the user's choice, or else the session's model. Codex names that model
-// only when the session starts, so it is kept from then.
-func (e session) reviewModel() string {
-	if own := os.Getenv("STACKRUDDER_REVIEW_MODEL"); own != "" {
-		return own
-	}
+// sessionModel is the session's model. Codex names it only when the session starts, so it
+// is kept from then.
+func (e session) sessionModel() string {
 	if e.Model != "" {
 		return e.Model
 	}
@@ -1010,8 +1007,9 @@ func (e session) tryFix() (answer map[string]any, err error) {
 		}
 	}
 	started := time.Now()
-	model, effort := e.reviewChoice(false) // it only runs the failing test again
-	v, cost, err := e.reviewer(fmt.Sprintf(fixPrompt, p.File, p.Command), model, effort, func(project string) error {
+	client := reviewers(false)[0]
+	model, effort := e.reviewChoice(client, false) // it only runs the failing test again
+	v, cost, err := e.reviewer(client, fmt.Sprintf(fixPrompt, p.File, p.Command), model, effort, func(project string) error {
 		file := filepath.Join(project, p.File)
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 			return err
