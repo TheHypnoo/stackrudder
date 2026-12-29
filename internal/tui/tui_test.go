@@ -48,22 +48,6 @@ func records(t *testing.T) string {
 
 func TestRecordsAreRead(t *testing.T) {
 	home := records(t)
-	sessions, err := Sessions(home)
-	if err != nil || len(sessions) != 3 {
-		t.Fatalf("Sessions = %v, %v", sessions, err)
-	}
-	var open Session
-	for _, s := range sessions {
-		if s.ID == "s1" {
-			open = s
-		}
-		if s.ID == "s3" && s.Root != "" {
-			t.Error("a session idle for two hours is shown as open")
-		}
-	}
-	if open.Root != "/src/shop" || open.Turns != 2 || !open.Working || open.Request != "fix the\nlogin bug" {
-		t.Errorf("session s1 = %+v", open)
-	}
 	projects, err := Works(home)
 	if err != nil || len(projects) != 1 || projects[0].Name != "shop" || projects[0].Done() != 1 {
 		t.Errorf("Works = %+v, %v", projects, err)
@@ -76,7 +60,7 @@ func TestRecordsAreRead(t *testing.T) {
 
 func TestNoRecordsIsNotAnError(t *testing.T) {
 	m := New(t.TempDir(), Actions{})
-	if v := press(m, "1").View(); m.message != "" || !strings.Contains(v, "No sessions yet") {
+	if v := press(m, "1").View(); m.message != "" || !strings.Contains(v, "No tracked work") {
 		t.Errorf("message %q, view:\n%s", m.message, v)
 	}
 }
@@ -101,10 +85,6 @@ func press(m tea.Model, keys ...string) tea.Model {
 
 func TestTabsShowTheRecords(t *testing.T) {
 	m := press(New(records(t), Actions{}), "1")
-	if v := m.View(); !strings.Contains(v, "shop") || !strings.Contains(v, "fix the login bug") || !strings.Contains(v, "ended") {
-		t.Errorf("sessions view:\n%s", v)
-	}
-	m = press(m, "2")
 	if v := m.View(); !strings.Contains(v, "1/2") || !strings.Contains(v, "Refunds in cents") {
 		t.Errorf("work view:\n%s", v)
 	}
@@ -112,7 +92,7 @@ func TestTabsShowTheRecords(t *testing.T) {
 	if v := m.View(); !strings.Contains(v, "Round refunds") || !strings.Contains(v, "go test ./...") {
 		t.Errorf("tasks view:\n%s", v)
 	}
-	m = press(m, "3")
+	m = press(m, "2")
 	if v := m.View(); !strings.Contains(v, "3 checks") || !strings.Contains(v, "1 sent back") || !strings.Contains(v, "$0.75 + 42k tok") || !strings.Contains(v, "42k tok ") || !strings.Contains(v, "refund rounds down") {
 		t.Errorf("checks view:\n%s", v)
 	}
@@ -121,7 +101,7 @@ func TestTabsShowTheRecords(t *testing.T) {
 // to moves the cursor to a setting, inside its section of the settings screen.
 func to(name string) []string {
 	i := slices.IndexFunc(settings.Known, func(s settings.Setting) bool { return s.Name == name })
-	keys := []string{"4"}
+	keys := []string{"3"}
 	for range slices.Index(settings.Groups, settings.Known[i].Group) {
 		keys = append(keys, "down")
 	}
@@ -199,7 +179,7 @@ func TestServersAreTicked(t *testing.T) {
 func TestUninstallAsks(t *testing.T) {
 	calls := 0
 	a := Actions{Install: func(bool, io.Writer) error { return nil }, Uninstall: func(io.Writer) error { calls++; return nil }}
-	m := press(New(t.TempDir(), a), "5", "down", "down", "enter")
+	m := press(New(t.TempDir(), a), "4", "down", "down", "enter")
 	if !strings.Contains(m.View(), "Remove the links") {
 		t.Fatalf("view:\n%s", m.View())
 	}
@@ -236,7 +216,7 @@ func TestChecksTellWhenTheCodeChanged(t *testing.T) {
 		t.Fatalf("a later change went unseen: %+v", checks)
 	}
 	// The interface shows the checks at once and marks them when the trees are read.
-	m := press(New(home, Actions{}), "3").(Model)
+	m := press(New(home, Actions{}), "2").(Model)
 	if v := m.View(); strings.Contains(v, "[code changed since]") || !strings.Contains(v, "1 checks") {
 		t.Errorf("checks view before the trees are read:\n%s", v)
 	}
@@ -277,7 +257,7 @@ func TestAComponentIsSwitched(t *testing.T) {
 		},
 	}
 	m, _ := New(t.TempDir(), a).Update(componentsMsg(a.Components()))
-	m = press(m, "5", "down", "down", "down")
+	m = press(m, "4", "down", "down", "down")
 	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if v := m.View(); !strings.Contains(v, "✓ server engram") || !strings.Contains(v, "Removing server engram") || cmd == nil {
 		t.Fatalf("view:\n%s", v)
@@ -306,25 +286,6 @@ func TestDefaultsSayWhatTheyDo(t *testing.T) {
 	for _, want := range []string{"Default: ask you before a risky change is checked", "auto: check a risky change without asking"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("no %q in the picker:\n%s", want, v)
-		}
-	}
-}
-
-// Orca's mail and worker instructions say who sent them, not what was asked.
-func TestARequestFromOrcaShowsWhatItAsks(t *testing.T) {
-	mail := "──── From: ORCA_SESSION_ID:D58C (orca_session_id:d58c) (handoff) ────\nSubject: New heads for #18621\nTake these heads."
-	worker := "You are working inside Orca, a multi-agent IDE. You are a dispatched worker.\nYour task ID is: task_ac58\n\n=== CLI COMMANDS ==="
-	for _, c := range []struct {
-		turns []string
-		want  string
-	}{
-		{[]string{mail}, "Mail: New heads for #18621"},
-		{[]string{"Fix the login bug", worker}, "Fix the login bug"},
-		{[]string{worker}, "Orca worker, task_ac58"},
-		{[]string{"plain"}, "plain"},
-	} {
-		if got := request(c.turns); got != c.want {
-			t.Errorf("%q: got %q, want %q", c.turns, got, c.want)
 		}
 	}
 }
