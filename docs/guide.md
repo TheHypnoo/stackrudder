@@ -172,8 +172,9 @@ So that work can start from your own words, the latest messages of every session
 kept in `~/.stackrudder/checks` and removed after a week without use.
 
 **Final check.** A fresh reviewer gets your request and the change in a
-disposable copy of the project. It can send the change back once, and only with
-a test that was seen failing. It is offered when tracked work is complete, when the
+disposable copy of the project. It reads first, and builds or runs tests only to
+prove a suspicion. It can send the change back once, and only with a test that was
+seen failing. It is offered when tracked work is complete, when the
 agent declares `Risk: high`, and when sensitive paths change, such as
 migrations, authentication or CI workflows. It costs about as much as a small
 change, so by default it waits for you: the agent asks, and when you agree it runs
