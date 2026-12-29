@@ -83,7 +83,7 @@ type Model struct {
 	checks   []finish.Record
 	values   map[string]string
 	own      map[string]string // the values of Actions.Project
-	// components come first in the Setup tab, then the settings.
+	// components are what the install screen adds or removes.
 	components []Component
 	project    bool // settings are edited for that project only
 	status     []string

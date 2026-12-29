@@ -35,7 +35,7 @@ func Delegate(dir, task string) (string, error) {
 	report := filepath.Join(temp, "report.txt")
 	model := os.Getenv(OtherModel)
 	if model == "" && client == "codex" {
-		model = codexModel(newestCodex(Best(nil)))
+		model = codexModel(WorkerSuffix(Best(nil)))
 	}
 	if model == "" && client == "claude" {
 		model = map[bool]string{true: "opus", false: "sonnet"}[Best(nil)]

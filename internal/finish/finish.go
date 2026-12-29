@@ -60,8 +60,8 @@ func fastCodex(args []string) []string {
 	return args
 }
 
-// newestCodex is the suffix of the Codex model to look for: Astra, the best, or Sol.
-func newestCodex(best bool) string {
+// WorkerSuffix is the end of the name of the Codex model that works: Astra, the best, or Sol.
+func WorkerSuffix(best bool) string {
 	if best {
 		return "-astra"
 	}
@@ -1119,13 +1119,16 @@ func (e session) forAgent(answer map[string]any) (map[string]any, error) {
 		return nil, nil
 	}
 	reason, ok := answer["reason"].(string)
+	text, _ := answer["systemMessage"].(string)
+	// A defect's reason is the failing test; its notes are only in the message, which the agent does not see.
+	if _, notes, found := strings.Cut(text, notesHeader); ok && found && !strings.Contains(reason, notesHeader) {
+		reason += "\n\n" + strings.TrimPrefix(notesHeader, "\n") + notes + "\n\n" + fixNotes
+		answer["reason"] = reason
+	}
 	if !ok || len(reason) <= 400 {
 		return answer, nil
 	}
-	headline := ""
-	if text, ok := answer["systemMessage"].(string); ok {
-		headline = headlines(text)
-	}
+	headline := headlines(text)
 	file := filepath.Join(e.dir, agentFile)
 	if err := os.WriteFile(file, []byte(reason+"\n"), 0o600); err != nil {
 		return nil, err

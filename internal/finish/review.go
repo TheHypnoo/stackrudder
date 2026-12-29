@@ -421,11 +421,14 @@ func (e session) reviewChoice(client string, deep bool) (model, effort string) {
 // codexModel is the newest model Codex lists whose name ends in suffix: any for a Codex
 // reviewer of a Claude session, "-sol" for a worker. Empty, and so Codex's own default,
 // before Codex has fetched its list.
-func codexModel(suffix string) string {
+func codexModel(suffix string) string { return CodexModelIn(CodexHome(), suffix) }
+
+// CodexModelIn is the newest model that the Codex in home lists whose name ends in suffix.
+func CodexModelIn(home, suffix string) string {
 	var catalog struct {
 		Models []struct{ Slug, Visibility string }
 	}
-	body, _ := os.ReadFile(filepath.Join(CodexHome(), "models_cache.json"))
+	body, _ := os.ReadFile(filepath.Join(home, "models_cache.json"))
 	_ = json.Unmarshal(body, &catalog) // a list that cannot be read leaves Codex's default
 	for _, m := range catalog.Models {
 		if m.Visibility == "list" && strings.HasSuffix(m.Slug, suffix) {

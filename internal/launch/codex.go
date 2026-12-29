@@ -161,20 +161,8 @@ func linkHome(user, own string) error {
 const askFeature = "default_mode_request_user_input"
 
 func codexWorker(userHome, cache, model, effort string, best bool) ([]string, error) {
-	if model == "" {
-		var catalog struct {
-			Models []struct{ Slug, Visibility string }
-		}
-		// Codex keeps the newest first. Without the catalog, as before the first session, there is no worker.
-		if body, err := os.ReadFile(filepath.Join(userHome, "models_cache.json")); err == nil {
-			_ = json.Unmarshal(body, &catalog)
-		}
-		for _, m := range catalog.Models {
-			if strings.HasSuffix(m.Slug, map[bool]string{true: "-astra", false: "-sol"}[best]) && m.Visibility == "list" {
-				model = m.Slug
-				break
-			}
-		}
+	if model == "" { // without the catalog, as before the first session, there is no worker
+		model = finish.CodexModelIn(userHome, finish.WorkerSuffix(best))
 	}
 	if model == "" || model == "off" {
 		return nil, nil

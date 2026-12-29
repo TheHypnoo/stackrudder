@@ -1201,7 +1201,8 @@ fi`)
 	p.hook("prompt", map[string]any{"prompt": "Add B"})
 	p.write("b.go", "package a // new\n")
 	got := p.hook("stop", map[string]any{"last_assistant_message": "Added B"})
-	if got["decision"] != "block" || !strings.Contains(got["systemMessage"], "the name B says nothing") || !strings.Contains(got["reason"], "runs this test again") {
+	if got["decision"] != "block" || !strings.Contains(got["systemMessage"], "the name B says nothing") || !strings.Contains(got["reason"], "runs this test again") ||
+		!strings.Contains(got["reason"], "the name B says nothing") {
 		t.Fatalf("got %v", got)
 	}
 	p.write("b.go", "package a // fixed\n")
