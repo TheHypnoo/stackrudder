@@ -34,14 +34,16 @@ The session adds deny rules for common secret files and for git commands that
 discard work, such as `git reset --hard` and `git clean`, and leaves out commit
 attribution. Type `/context` to inspect what was loaded.
 
-`stackrudder` with no arguments, in a terminal, opens an interface with four tabs:
-the sessions and what each was last asked, the tracked work of each checkout with its
-tasks, the final checks with their outcome and cost, and Setup. There each link and
-each server is a component that enter adds or removes on its own; removing one leaves
-what you added yourself. Setup also runs install, install with servers and uninstall,
-and edits the settings, for all projects or only the current one: enter offers the
-values of a setting to choose from, the MCP servers you have to tick, and Other for a
-value of your own, such as a Codex model; only paths are typed.
+`stackrudder` with no arguments, in a terminal, opens an interface with a menu of five
+screens: the sessions and what each was last asked, the tracked work of each checkout
+with its tasks, the final checks with their outcome and cost, the settings and the
+installation. Enter opens and esc goes back. The settings come in sections, such as
+Final check and MCP servers, each named in plain words with what its default does;
+enter offers the values to choose from, the MCP servers you have to tick, and Other for
+a value of your own, such as a Codex model; only paths are typed. `p` switches between
+the values for all projects and those of the current one. The installation screen
+installs, installs with the MCP servers and uninstalls after asking, and adds or removes
+each link and server on its own; removing one leaves what you added yourself.
 `stackrudder doctor` prints the same checks, plus whether Codex runs the hooks and whether
 the settings files can be read, and fails when something is wrong.
 `stackrudder usage [DAYS]` tells how the sessions of the last days went, 7 by default:
@@ -238,7 +240,7 @@ checked for the other's. Use a worktree for each.
 | `STACKRUDDER_HOME` | Directory for the records instead of `~/.stackrudder` |
 
 All but `STACKRUDDER_HOME` can also live in `~/.stackrudder/settings.json`, which the
-Setup tab of `stackrudder` edits; there `p` switches to the values of the current project,
+settings screen of `stackrudder` edits; there `p` switches to the values of the current project,
 which win over the ones for all projects, and a value the session could not use is refused. A session uses the file for each variable that is not
 set, so programs started outside a shell, such as Orca from the Dock, get them too.
 `stackrudder set --project NAME VALUE` keeps a value for the current checkout only, in
