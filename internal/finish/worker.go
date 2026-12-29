@@ -1,0 +1,87 @@
+package finish
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/TheHypnoo/stackrudder/profiles"
+)
+
+var delegateLimit = 30 * time.Minute
+
+// Delegate hands a decided change to a worker of the other client, Codex in a Claude
+// session and Claude in a Codex one, in dir, and returns its report. Its edits stay in dir
+// and are checked with the session's own change when the session stops.
+func Delegate(dir, task string) (string, error) {
+	_, client := ownClient()
+	if _, err := exec.LookPath(client); err != nil {
+		return "", fmt.Errorf("%s is not installed", client)
+	}
+	temp, err := os.MkdirTemp("", "stackrudder-worker-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(temp)
+	report := filepath.Join(temp, "report.txt")
+	args, err := workerArgs(client, dir, report)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), delegateLimit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, client, args...)
+	var stdout, stderr strings.Builder
+	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.WaitDelay = dir, strings.NewReader(task), &stdout, &stderr, 5*time.Second
+	cmd.Env = append(os.Environ(), "STACKRUDDER_CHECK=off") // its change is the session's, checked with it
+	runErr := cmd.Run()
+	answer := stdout.String()
+	if client == "codex" {
+		body, _ := os.ReadFile(report)
+		answer = string(body)
+	}
+	if ctx.Err() != nil {
+		return answer, fmt.Errorf("the %s worker stopped after %s", client, delegateLimit)
+	}
+	if runErr != nil {
+		return answer, errors.Join(runErr, errors.New(lastLines(stderr.String(), 5)))
+	}
+	return strings.TrimSpace(answer), nil
+}
+
+// workerArgs starts the client on its cheaper writing model, without the user's MCP servers,
+// able to edit dir and run commands there.
+func workerArgs(client, dir, report string) ([]string, error) {
+	if client == "codex" {
+		args := []string{"exec", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--disable", "hooks",
+			"--sandbox", "workspace-write", "-c", "developer_instructions=" + strconv.Quote(profiles.Worker), "-o", report}
+		if model := codexModel("-sol"); model != "" {
+			args = append(args, "--model", model)
+		}
+		if cache := goCache(); cache != "" {
+			args = append(args, "--add-dir", cache)
+		}
+		if store := authStore(); store != "" {
+			args = append(args, "-c", "cli_auth_credentials_store="+strconv.Quote(store))
+		}
+		return args, nil
+	}
+	settings, err := reviewSettings(dir)
+	if err != nil {
+		return nil, err
+	}
+	return []string{"--print", "--model", "sonnet", "--append-system-prompt", profiles.Worker, "--no-session-persistence",
+		"--setting-sources", "project,local", "--settings", string(settings), "--strict-mcp-config",
+		"--disallowedTools", "Agent", "--permission-mode", "acceptEdits", "--permission-prompts", "none"}, nil
+}
+
+func lastLines(text string, n int) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	return strings.Join(lines[max(len(lines)-n, 0):], "\n")
+}

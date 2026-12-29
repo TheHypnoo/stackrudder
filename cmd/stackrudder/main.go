@@ -31,6 +31,7 @@ const usage = `Usage: stackrudder                (in a terminal: sessions, work,
        stackrudder install [--servers] | stackrudder uninstall
        stackrudder claude --with SERVER[,SERVER...] [CLIENT ARGUMENTS...]
        stackrudder mcp [--write] SERVER REQUEST
+       stackrudder worker INSTRUCTIONS   (inside a session: hand a decided change to the other client)
        stackrudder work (start|show|add|done|drop|note|abandon)
        stackrudder review                (inside a session: check the risky change when the agent stops)
        stackrudder review --session      (the same, and check later risky changes of the session without asking)
@@ -116,6 +117,9 @@ func run(args []string, in io.Reader, out, stderr io.Writer) int {
 	}
 	if len(args) == 4 && args[0] == "mcp" && args[1] == "--write" {
 		return askServer(args[2], args[3], true, out, stderr)
+	}
+	if len(args) == 2 && args[0] == "worker" {
+		return runWorker(args[1], out, stderr)
 	}
 	if len(args) > 0 && args[0] == "bench" {
 		return runBench(args[1:], in, out, stderr)
