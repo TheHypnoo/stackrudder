@@ -2015,3 +2015,18 @@ func TestPytestFailureRequiresAnExecutedTest(t *testing.T) {
 		})
 	}
 }
+
+func TestAdditionalClientDoesNotSelectAnImplicitProvider(t *testing.T) {
+	t.Setenv("STACKRUDDER_CLIENT", "sample-agent")
+	t.Setenv("STACKRUDDER_REVIEWER", "")
+	if got := reviewers(true); slices.Contains(got, "claude") || slices.Contains(got, "codex") {
+		t.Fatal("unexpected provider", got)
+	}
+	if _, other := ownClient(); other != "" {
+		t.Fatal("implicit worker", other)
+	}
+	t.Setenv("STACKRUDDER_REVIEWER", "codex")
+	if got := reviewers(false); !slices.Equal(got, []string{"codex"}) {
+		t.Fatal(got)
+	}
+}

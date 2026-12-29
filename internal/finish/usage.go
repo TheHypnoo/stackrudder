@@ -43,10 +43,7 @@ func (e session) account() error {
 	if err := e.save(s); err != nil {
 		return err
 	}
-	client := "claude"
-	if codex() {
-		client = "codex"
-	}
+	client, _ := ownClient()
 	u := Usage{Session: e.Session, Client: client, Root: e.tree.Root, Transcript: e.Transcript, Requests: s.Requests, Interrupted: s.Interrupted, Seconds: s.Working, At: now}
 	f, err := os.OpenFile(filepath.Join(e.logs, "usage.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {

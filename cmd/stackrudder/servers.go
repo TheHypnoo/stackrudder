@@ -6,20 +6,17 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+
+	"github.com/TheHypnoo/stackrudder/internal/clients"
 )
 
 // A failed lookup must not authorize an installation or forget a pending removal.
 func serverPresent(path string, a added) (bool, error) {
-	var present bool
-	var err error
-	switch a.Client {
-	case "codex":
-		present, err = codexServer(path, a.Server)
-	case "claude":
-		present, err = claudeServer(path, a.Server)
-	default:
-		return false, fmt.Errorf("unknown client %q", a.Client)
+	adapter, ok := adapters.Lookup(a.Client)
+	if !ok || adapter.MCP == nil {
+		return false, fmt.Errorf("MCP is not supported for %q", a.Client)
 	}
+	present, err := adapter.MCP.Present(path, a.Server)
 	if err != nil {
 		return false, fmt.Errorf("cannot check %s in %s: %w", a.Server, a.Client, err)
 	}
@@ -72,26 +69,26 @@ func lookupError(err error) error {
 	return err
 }
 
-func addServerArgs(client string, s server) []string {
-	args := []string{"mcp", "add"}
-	if client == "claude" {
-		args = append(args, "-s", "user")
-		if s.url != "" {
-			args = append(args, "-t", "http", s.name, s.url)
+var claudeMCP = clients.MCP{
+	Present: claudeServer,
+	Add: func(s clients.Server) []string {
+		args := []string{"mcp", "add", "-s", "user"}
+		if s.URL != "" {
+			return append(args, "-t", "http", s.Name, s.URL)
 		}
-	} else if s.url != "" {
-		args = append(args, s.name, "--url", s.url)
-	}
-	if s.command != nil {
-		args = append(append(args, s.name, "--"), s.command...)
-	}
-	return args
+		return append(append(args, s.Name, "--"), s.Command...)
+	},
+	Remove: func(name string) []string { return []string{"mcp", "remove", "-s", "user", name} },
 }
 
-func removeServerArgs(a added) []string {
-	args := []string{"mcp", "remove", a.Server}
-	if a.Client == "claude" {
-		args = []string{"mcp", "remove", "-s", "user", a.Server}
-	}
-	return args
+var codexMCP = clients.MCP{
+	Present: codexServer,
+	Add: func(s clients.Server) []string {
+		args := []string{"mcp", "add", s.Name}
+		if s.URL != "" {
+			return append(args, "--url", s.URL)
+		}
+		return append(append(args, "--"), s.Command...)
+	},
+	Remove: func(name string) []string { return []string{"mcp", "remove", name} },
 }

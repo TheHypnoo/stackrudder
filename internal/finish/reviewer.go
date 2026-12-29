@@ -38,6 +38,9 @@ func (a *active) Write(p []byte) (int, error) {
 // reviewer starts the session's client on input in a disposable copy of the project,
 // after setup, when given, prepared that copy.
 func (e session) reviewer(client, input, model, effort string, deep bool, setup func(project string) error) (v verdict, cost float64, err error) {
+	if client != "claude" && client != "codex" {
+		return verdict{}, 0, fmt.Errorf("no reviewer for %s: set STACKRUDDER_REVIEWER explicitly", client)
+	}
 	// A signal ends the reviewer like the time limit does, so the copy is still removed. One
 	// that this process was started to ignore, as with nohup, stays ignored.
 	signals := append(slices.DeleteFunc([]os.Signal{syscall.SIGINT, syscall.SIGHUP}, signal.Ignored), syscall.SIGTERM)

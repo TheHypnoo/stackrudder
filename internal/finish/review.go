@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/TheHypnoo/stackrudder/internal/work"
 )
 
 const reviewPrompt = `Another engineer worked on the request below and reports it as finished. You are the independent check before the user relies on it. You are in a disposable copy of the project.
@@ -73,10 +75,14 @@ func (e session) review(client string, turns []turn, change, model, effort strin
 
 // ownClient is the client the session runs in.
 func ownClient() (own, other string) {
-	if codex() {
-		return "codex", "claude"
+	switch name := os.Getenv(work.Client); name {
+	case "codex":
+		return name, "claude"
+	case "", "claude":
+		return "claude", "codex"
+	default:
+		return name, ""
 	}
-	return "claude", "codex"
 }
 
 // reviewers are the clients that check a change: the user's choice, or else the session's
@@ -88,7 +94,13 @@ func reviewers(deep bool) []string {
 	case "claude", "codex":
 		return []string{chosen}
 	case "both":
+		if other == "" {
+			return []string{"claude", "codex"}
+		}
 		return []string{own, other}
+	}
+	if other == "" {
+		return []string{own}
 	}
 	if _, err := exec.LookPath(other); deep && err == nil {
 		return []string{own, other}
@@ -237,7 +249,8 @@ func deepReview(change string) bool {
 // third of the cost; a deep review gets the session's model at medium. A Haiku session keeps
 // Haiku. Codex keeps the session's model at medium, the only setting measured there.
 func (e session) reviewChoice(client string, deep bool) (model, effort string) {
-	own, best := (client == "codex") == codex(), Best(nil)
+	current, _ := ownClient()
+	own, best := client == current, Best(nil)
 	chosen := os.Getenv("STACKRUDDER_REVIEW_MODEL")
 	if !own { // that setting names a model of the session's client, unless the user chose the other alone
 		other := os.Getenv(OtherModel)

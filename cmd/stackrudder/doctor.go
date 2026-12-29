@@ -7,9 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/TheHypnoo/stackrudder/internal/finish"
-	"github.com/TheHypnoo/stackrudder/internal/launch"
 	"github.com/TheHypnoo/stackrudder/internal/settings"
 )
 
@@ -47,7 +47,7 @@ func inspectSetup(full bool) diagnostics {
 		}
 	}
 	available := false
-	for _, name := range links {
+	for _, name := range adapters.Links() {
 		link := filepath.Join(home, "bin", name)
 		target, err := os.Readlink(link)
 		switch {
@@ -73,29 +73,18 @@ func inspectSetup(full bool) diagnostics {
 				d.lines = append(d.lines, "· "+link+" is not first in PATH")
 			}
 		}
-		if full && name == "codex" {
-			d.codex(home, self)
+		if a, ok := adapters.Lookup(name); full && ok && a.Diagnose != nil {
+			lines, err := a.Diagnose(home, self)
+			d.lines = append(d.lines, lines...)
+			if err != nil {
+				d.fail(err.Error())
+			}
 		}
 	}
 	if !available {
-		d.fail("no client found in PATH: install Claude Code or Codex")
+		d.fail("no client found in PATH: install " + strings.Join(adapters.Names(), " or "))
 	}
 	return d
-}
-
-func (d *diagnostics) codex(home, self string) {
-	hooks, err := finish.CodexHooks(self)
-	switch {
-	case err != nil:
-		d.fail("cannot tell whether Codex runs the hooks")
-	case finish.CodexTrusts(home, hooks):
-		d.lines = append(d.lines, "✓ Codex runs StackRudder's hooks")
-	default:
-		d.fail("Codex has not run StackRudder's hooks: run stackrudder codex in a terminal once and accept them")
-	}
-	if file := launch.ReplacedPrompt(finish.CodexHome()); file != "" {
-		d.lines = append(d.lines, "· Codex's config.toml replaces its built-in instructions with "+file+"; remove model_instructions_file unless you want that")
-	}
 }
 
 func runDoctor(out io.Writer) int {

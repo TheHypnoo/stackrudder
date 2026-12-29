@@ -10,8 +10,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/TheHypnoo/stackrudder/internal/clients"
 	"github.com/TheHypnoo/stackrudder/internal/finish"
-	"github.com/TheHypnoo/stackrudder/internal/launch"
 	"github.com/TheHypnoo/stackrudder/internal/settings"
 	"github.com/TheHypnoo/stackrudder/internal/snapshot"
 	"github.com/TheHypnoo/stackrudder/internal/work"
@@ -47,10 +47,6 @@ func start(client string, args []string) error {
 	if err != nil {
 		return err
 	}
-	binary, err := finish.Self()
-	if err != nil {
-		return err
-	}
 	records, err := stackrudderHome()
 	if err != nil {
 		return err
@@ -68,29 +64,15 @@ func start(client string, args []string) error {
 	if err := work.Prune(records); err != nil {
 		fmt.Fprintln(os.Stderr, "stackrudder:", err) // a wrong setting does not keep the client from starting
 	}
-	env := os.Environ()
-	switch client {
-	case "claude":
-		args, env, err = launch.Claude(envOr("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")), filepath.Join(cache, "stackrudder", "claude"), binary, args, env)
-		if err != nil {
-			return err
-		}
-	case "codex":
-		own := filepath.Join(home, ".stackrudder", "codex")
-		user := finish.CodexHome()
-		args, env, err = launch.Codex(user, own, filepath.Join(records, "work"), filepath.Join(cache, "stackrudder", "codex"), binary, args, env)
-		if err != nil {
-			return err
-		}
-		if file := launch.ReplacedPrompt(user); file != "" {
-			fmt.Fprintln(os.Stderr, "Your Codex config.toml replaces Codex's built-in instructions with", file+". Unless you want that, remove its model_instructions_file line.")
-		}
-		if hooks, err := finish.CodexHooks(binary); err != nil {
-			return err
-		} else if !finish.CodexTrusts(records, hooks) {
-			fmt.Fprintln(os.Stderr, "Codex runs StackRudder's three hooks only once you trust them, and asks only in an interactive session: run `stackrudder codex` in a terminal once and accept them. Until then, there and in programs that use codex app-server, there are no kept messages, reminders or final check.")
-		}
+	adapter, ok := adapters.Lookup(client)
+	if !ok {
+		return fmt.Errorf("unknown client %q", client)
 	}
+	args, env, err := adapter.Prepare(clients.Session{Home: home, Cache: filepath.Join(cache, "stackrudder", client), Records: records, Binary: self, Args: args, Env: os.Environ(), Stderr: os.Stderr})
+	if err != nil {
+		return err
+	}
+	env = append(env, work.Client+"="+client)
 	return syscall.Exec(path, append([]string{path}, args...), lastWins(env))
 }
 

@@ -5,12 +5,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 func main() {
 	// Under the name of a client, through a link, this program is that client for programs
 	// that run it by name.
-	if name := filepath.Base(os.Args[0]); name == "claude" || name == "codex" {
+	if name := filepath.Base(os.Args[0]); adapters.Has(name) {
 		os.Exit(run(append([]string{name}, os.Args[1:]...), os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) == 1 && interactive() {
@@ -25,10 +26,11 @@ func run(args []string, in io.Reader, out, stderr io.Writer) int {
 		return 2
 	}
 	name, rest := args[0], args[1:]
-	switch name {
-	case "claude", "codex":
+	if adapters.Has(name) {
 		fmt.Fprintf(stderr, "%s: %v\n", name, start(name, rest)) // returns only on failure
 		return 1
+	}
+	switch name {
 	case "install", "uninstall":
 		return runInstall(args, out, stderr)
 	case "work":
@@ -69,6 +71,7 @@ func run(args []string, in io.Reader, out, stderr io.Writer) int {
 	case "help", "--help", "-h":
 		if len(rest) == 0 {
 			fmt.Fprintln(out, usage)
+			fmt.Fprintln(out, "Clients:", strings.Join(adapters.Names(), ", "))
 			return 0
 		}
 		if name == "help" && len(rest) == 1 {

@@ -24,6 +24,9 @@ const OtherEffort = "STACKRUDDER_OTHER_EFFORT"
 // and are checked with the session's own change when the session stops.
 func Delegate(dir, task string) (string, error) {
 	_, client := ownClient()
+	if client == "" {
+		return "", errors.New("no cross-client worker configured for this client")
+	}
 	if _, err := exec.LookPath(client); err != nil {
 		return "", fmt.Errorf("%s is not installed", client)
 	}

@@ -260,7 +260,7 @@ func TestPartialInstallLookupError(t *testing.T) {
 func TestPartialUninstallAlreadyRemoved(t *testing.T) {
 	dir, home, _, cmd := fakeClients(t)
 	cmd("install", "--servers")
-	for _, name := range clients {
+	for _, name := range adapters.Managed() {
 		if err := os.Remove(filepath.Join(dir, name+".servers")); err != nil {
 			t.Fatal(err)
 		}
