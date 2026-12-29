@@ -1,7 +1,16 @@
 # Research tools
 
-Offline commands used to measure agents while StackRudder was designed. None of them starts
-an agent unless its explicit live flags are given. Run them from the repository root.
+These experiments are separate from [everyday sessions](../guide.md).
+Run the examples from the repository root. They don't start an agent.
+Live runs require explicit flags and consume quota.
+
+- **Design a comparison:** [evaluation](evaluation.md), [terminal contract](terminal.md), [workflows](workflows.md).
+- **Read the results:** [direct](direct-pilot.md), [trace](trace-pilot.md), [adaptive](adaptive-pilot.md) and [batch](batch-v3.md) pilots.
+- **Understand the limits:** [routing audit](routing-audit.md) and [reviewer calibration](review-calibration.md). These historical experiments aren't a current defect rate.
+
+Run `stackrudder help research` for command syntax. For `bench run --live`,
+multiply tasks by selected arms and repeats. The default is five arms.
+The budget applies per run, not to the whole experiment.
 
 ## Prepare the nine-run pilot offline
 
