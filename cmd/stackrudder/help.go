@@ -1,10 +1,11 @@
 package main
 
-const usage = `StackRudder adds tracked work and independent checks to Claude Code and Codex.
+const usage = `StackRudder adds tracked work and independent checks to your coding client.
 
 Start
   stackrudder claude [--with SERVER,...] [ARGS...]
   stackrudder codex [ARGS...]
+  stackrudder opencode [ARGS...]      Experimental; choose a reviewer explicitly
   stackrudder                         Open the terminal interface
 
 Inspect

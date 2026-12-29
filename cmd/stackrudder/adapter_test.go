@@ -76,3 +76,14 @@ func TestCommandNamesCannotBeShadowed(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenCodeAdapter(t *testing.T) {
+	a, ok := adapters.Lookup("opencode")
+	if !ok || a.SessionID != "OPENCODE_SESSION_ID" || a.MCP != nil {
+		t.Fatalf("missing OpenCode or unexpected capabilities: %+v", a)
+	}
+	args, env, err := a.Prepare(clients.Session{Home: t.TempDir(), Cache: t.TempDir(), Binary: "/bin/stackrudder", Env: []string{"PATH=/usr/bin"}, Args: []string{"run", "test"}})
+	if err != nil || strings.Join(args, " ") != "run test" || !strings.Contains(strings.Join(env, "\n"), "OPENCODE_CONFIG_CONTENT=") {
+		t.Fatal(args, env, err)
+	}
+}
