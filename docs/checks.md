@@ -1,0 +1,75 @@
+# How checks work
+
+A task check answers **“Did this command pass?”** An independent review asks
+**“What could the tests have missed?”** Neither replaces your CI suite.
+
+## Tracked work
+
+The agent records tasks and a check for the whole request. For each task
+with a command, StackRudder requires a pass on the current Git snapshot
+before closing it. If no command can prove the result, the agent must
+explain the manual check.
+
+Claude Code reports successful foreground commands through a hook. In
+Codex, `work done` and `work check` run the commands in the client's
+sandbox. The full check must pass on the final snapshot.
+
+Use separate worktrees for simultaneous edits. Two sessions in one checkout
+can see each other's changes. A recent edit by another session triggers a
+warning at startup.
+
+## Independent review
+
+In a Git checkout, finishing tracked code changes, reporting `Risk: high`
+or changing sensitive paths such as migrations, authentication or CI can
+trigger a review. Documentation-only changes normally don't. Without a review,
+the agent may get one reminder about a missing test or a UI it hasn't inspected.
+
+By default the agent asks before spending quota. `stackrudder review` records
+approval for the next stop; `--session` extends it to later risky changes.
+Orca workers started by a coordinator can run checks without asking.
+
+The reviewer reads your request and diff in a separate project copy. It can
+run a test to demonstrate a defect. The agent decides whether that test
+matches your request. Up to three maintenance notes can accompany the result;
+they don't reject a change.
+
+| Outcome | Meaning |
+| --- | --- |
+| `pass` | No demonstrated defect. The reviewer may have inspected code without running a test. |
+| `defect` | StackRudder found the new proof file and observed its standalone command fail. |
+| `fixed` | The rerun succeeded and showed positive test evidence. |
+| `not fixed` / `left as is` | The test failed again, or no relevant fix was attempted. |
+| `unproven` / `unverified` / `error` | Evidence was insufficient or the check couldn't finish. |
+
+For pytest, a defect requires exit 1 and a reported test failure. A
+[selection with no tests](https://docs.pytest.org/en/stable/reference/exit-codes.html)
+is inconclusive, not a defect.
+
+A zero exit status alone cannot confirm a fix. Recognized evidence includes
+a positive pytest-style count, Node TAP or spec counters, and individual Go
+passes with `go test -v`. Skips or unfamiliar summaries can leave a fix
+unconfirmed. **Confirming one fix is not another full review.**
+
+Use `stackrudder checked HEAD` to query the latest local result matching the
+commit's Git tree. Exit 0 means `pass` or `fixed`; 1 means no match, another
+outcome or a read error; 2 means invalid arguments or revision. Uncommitted
+edits aren't part of HEAD.
+
+## What stays on disk
+
+StackRudder keeps requests, task records and snapshots under
+`~/.stackrudder/work` and session state and review logs under
+`~/.stackrudder/checks`. Treat these as sensitive. The checkout can show an
+ignored `.stackrudder/work.md` preview when safe. If unavailable, use
+`stackrudder work show`. Edited or pre-existing previews are left alone.
+After upgrading, an old preview may remain because older versions didn't
+record its fingerprint. Compare it with `stackrudder work show` and move
+it outside the checkout if you want StackRudder to create a fresh preview
+on the next update. Keep any personal notes.
+
+A snapshot is not the review copy: the copy can include ignored files and
+dependencies. Ignore patterns are not access controls. Reviews still use
+your configured clients and their providers.
+
+See [reviewers, timeouts and retention](settings.md).
