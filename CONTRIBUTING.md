@@ -76,9 +76,6 @@ For **research-only** integration, start with the smaller
 [`Terminal` interface](internal/orchestration/trial.go). Implementing it
 alone doesn't enable interactive sessions.
 
-[MIT License](LICENSE)
-
-
 ## Package a release
 
 From a clean source checkout, run `sh scripts/test-install.sh` and then
@@ -89,3 +86,5 @@ Maintainers can run [Prepare draft release](.github/workflows/release.yml)
 manually against an existing `v*` tag once the workflow is on the default
 branch. It verifies the tag, tests the Linux package and uploads an
 unpublished draft. Review the assets and test on macOS before publishing.
+
+[MIT License](LICENSE)

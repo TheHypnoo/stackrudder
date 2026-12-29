@@ -12,42 +12,55 @@ import (
 	"github.com/TheHypnoo/stackrudder/internal/replay"
 )
 
-func runResearch(args []string, in io.Reader, out, stderr io.Writer) int {
-	name := args[0]
-	live := len(args) == 4 && (args[1] == "--live" || args[1] == "--live-write")
-	var err error
-	switch {
-	case name == "bench":
-		return runBench(args[1:], in, out, stderr)
-	case name == "pilot" && len(args) > 1:
-		var result any
-		result, err = pilotCommand(args[1:], in)
-		if err == nil {
-			if result == nil {
-				fmt.Fprintln(stderr, researchHelp)
-				return 2
-			}
-			err = json.NewEncoder(out).Encode(result)
-		}
-	case name == "session":
-		err = sessionCommand(args, out)
-	case name == "check" && len(args) == 2, (name == "route" || name == "observe") && len(args) == 1, name == "workflow" && live:
-		err = workflow(args, in, out)
-	case name == "plan" && len(args) == 1, name == "collect" && len(args) == 2, name == "run" && live:
-		err = terminal(args, in, out)
-	case name == "compare" && len(args) == 1:
-		err = compare(in, out)
-	case name == "replay" && (len(args) == 1 || len(args) == 2 && args[1] == "--summary"):
-		err = report(in, out, len(args) == 2)
-	default:
-		fmt.Fprintln(stderr, usage)
-		return 2
-	}
+func (c invocation) result(err error) int {
 	if err != nil {
-		fmt.Fprintf(stderr, "%s: %v\n", name, err)
+		fmt.Fprintf(c.stderr, "%s: %v\n", c.args[0], err)
 		return 1
 	}
 	return 0
+}
+
+type researchCommand func([]string, io.Reader, io.Writer) error
+
+func offline(operands int, run researchCommand) func(invocation) int {
+	return func(c invocation) int {
+		if len(c.args) != operands+1 {
+			return c.invalid()
+		}
+		return c.result(run(c.args, c.in, c.out))
+	}
+}
+
+// A live command must explicitly opt in before any client can start.
+func live(run researchCommand) func(invocation) int {
+	return func(c invocation) int {
+		if len(c.args) != 4 || (c.args[1] != "--live" && c.args[1] != "--live-write") {
+			return c.invalid()
+		}
+		return c.result(run(c.args, c.in, c.out))
+	}
+}
+
+func (c invocation) replay() int {
+	if len(c.args) != 1 && !(len(c.args) == 2 && c.args[1] == "--summary") {
+		return c.invalid()
+	}
+	return c.result(report(c.in, c.out, len(c.args) == 2))
+}
+
+func (c invocation) pilot() int {
+	if len(c.args) == 1 {
+		return c.invalid()
+	}
+	result, err := pilotCommand(c.args[1:], c.in)
+	if err != nil {
+		return c.result(err)
+	}
+	if result == nil {
+		fmt.Fprintln(c.stderr, researchHelp)
+		return 2
+	}
+	return c.result(json.NewEncoder(c.out).Encode(result))
 }
 
 // pilotCommand returns the JSON payload, or nil without an error for invalid syntax.

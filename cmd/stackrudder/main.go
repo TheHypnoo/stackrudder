@@ -32,8 +32,7 @@ func (c invocation) invalid() int {
 	return 2
 }
 
-func (c invocation) install() int  { return runInstall(c.args, c.out, c.stderr) }
-func (c invocation) research() int { return runResearch(c.args, c.in, c.out, c.stderr) }
+func (c invocation) install() int { return runInstall(c.args, c.out, c.stderr) }
 
 var commands = map[string]func(invocation) int{
 	"install": invocation.install, "uninstall": invocation.install,
@@ -81,10 +80,18 @@ var commands = map[string]func(invocation) int{
 		return c.invalid()
 	},
 	"help": invocation.help, "--help": invocation.help, "-h": invocation.help,
-	"bench": invocation.research, "pilot": invocation.research, "session": invocation.research,
-	"check": invocation.research, "route": invocation.research, "observe": invocation.research,
-	"workflow": invocation.research, "plan": invocation.research, "collect": invocation.research,
-	"run": invocation.research, "compare": invocation.research, "replay": invocation.research,
+	"bench":    func(c invocation) int { return runBench(c.args[1:], c.in, c.out, c.stderr) },
+	"pilot":    invocation.pilot,
+	"session":  func(c invocation) int { return c.result(sessionCommand(c.args, c.out)) },
+	"check":    offline(1, workflow),
+	"route":    offline(0, workflow),
+	"observe":  offline(0, workflow),
+	"workflow": live(workflow),
+	"plan":     offline(0, terminal),
+	"collect":  offline(1, terminal),
+	"run":      live(terminal),
+	"compare":  offline(0, func(_ []string, in io.Reader, out io.Writer) error { return compare(in, out) }),
+	"replay":   invocation.replay,
 }
 
 func (c invocation) help() int {

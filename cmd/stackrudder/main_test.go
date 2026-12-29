@@ -105,3 +105,16 @@ func TestHelpSeparatesResearch(t *testing.T) {
 		t.Errorf("research help: exit %d %s", code, out.String())
 	}
 }
+
+func TestResearchRoutes(t *testing.T) {
+	for _, args := range [][]string{
+		{"check"}, {"route", "extra"}, {"observe", "extra"}, {"plan", "extra"}, {"collect"},
+		{"run", "--invalid", "session", "workspace"}, {"workflow", "--invalid", "session", "workspace"},
+		{"compare", "extra"}, {"replay", "--invalid"}, {"pilot"},
+	} {
+		var out, stderr bytes.Buffer
+		if code := run(args, nil, &out, &stderr); code != 2 || out.Len() != 0 || stderr.Len() == 0 {
+			t.Errorf("%v: exit %d, out %q, err %q", args, code, out.String(), stderr.String())
+		}
+	}
+}
