@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/TheHypnoo/stackrudder/internal/finish"
-	"github.com/TheHypnoo/stackrudder/internal/work"
 	"github.com/TheHypnoo/stackrudder/profiles"
 )
 
@@ -54,7 +53,7 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	if err := write(filepath.Join(bin, "stackrudder"), []byte(Command(binary)), 0o700); err != nil {
 		return nil, nil, err
 	}
-	env = append(env, "PATH="+bin+string(os.PathListSeparator)+lookup(env, "PATH"), work.Client+"=claude")
+	env = append(env, "PATH="+bin+string(os.PathListSeparator)+lookup(env, "PATH"))
 	// Claude spends 1% of the window on skill descriptions, 10k tokens of a million. With less
 	// it keeps every name and drops the descriptions of the skills used least. In 18 trials
 	// each, 12,000 characters found the right skill as often as the default, 13 times.

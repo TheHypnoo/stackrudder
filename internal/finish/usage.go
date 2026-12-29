@@ -43,10 +43,7 @@ func (e session) account() error {
 	if err := e.save(s); err != nil {
 		return err
 	}
-	client := "claude"
-	if codex() {
-		client = "codex"
-	}
+	client, _ := ownClient()
 	u := Usage{Session: e.Session, Client: client, Root: e.tree.Root, Transcript: e.Transcript, Requests: s.Requests, Interrupted: s.Interrupted, Seconds: s.Working, At: now}
 	f, err := os.OpenFile(filepath.Join(e.logs, "usage.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -55,8 +52,8 @@ func (e session) account() error {
 	return errors.Join(json.NewEncoder(f).Encode(u), f.Close())
 }
 
-// Usages reads the totals of the sessions active since a time, with what their transcripts
-// say they spent.
+// Usages sums counter changes recorded since the cutoff. Transcript totals cover
+// the entire session, since older records have no per-stop cost or token count.
 func Usages(home string, since time.Time) ([]Usage, error) {
 	f, err := os.Open(filepath.Join(home, "checks", "usage.jsonl"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -66,33 +63,39 @@ func Usages(home string, since time.Time) ([]Usage, error) {
 		return nil, err
 	}
 	defer f.Close()
-	latest := map[string]int{}
-	var all, before []Usage // before holds the totals of earlier stretches of each session
+	last := map[string]Usage{}
+	index := map[string]int{}
+	var all []Usage
 	lines := bufio.NewScanner(f)
 	lines.Buffer(nil, 1<<20)
 	for lines.Scan() {
 		var u Usage
-		if json.Unmarshal(lines.Bytes(), &u) != nil || u.At.Before(since) {
+		if json.Unmarshal(lines.Bytes(), &u) != nil {
 			continue
 		}
-		i, ok := latest[u.Session]
+		prev := last[u.Session]
+		last[u.Session] = u
+		if u.At.Before(since) {
+			continue
+		}
+		// Pruning resets the counters. The first sample after a reset counts in full.
+		if u.Requests >= prev.Requests && u.Seconds >= prev.Seconds && u.Interrupted >= prev.Interrupted {
+			u.Requests -= prev.Requests
+			u.Seconds -= prev.Seconds
+			u.Interrupted -= prev.Interrupted
+		}
+		i, ok := index[u.Session]
 		if !ok {
-			latest[u.Session] = len(all)
-			all, before = append(all, u), append(before, Usage{})
+			index[u.Session] = len(all)
+			all = append(all, u)
 			continue
 		}
-		// Totals that went down mean the session's state was pruned and its counters began again.
-		if last := all[i]; u.Requests < last.Requests || u.Requests == last.Requests && u.Seconds < last.Seconds {
-			before[i].Requests += last.Requests
-			before[i].Interrupted += last.Interrupted
-			before[i].Seconds += last.Seconds
-		}
+		u.Requests += all[i].Requests
+		u.Interrupted += all[i].Interrupted
+		u.Seconds += all[i].Seconds
 		all[i] = u
 	}
 	for i := range all {
-		all[i].Requests += before[i].Requests
-		all[i].Interrupted += before[i].Interrupted
-		all[i].Seconds += before[i].Seconds
 		all[i].CostUSD, all[i].Tokens = spent(all[i].Transcript)
 	}
 	return all, lines.Err()

@@ -7,120 +7,74 @@
 
 # StackRudder
 
-**An independent reviewer for Claude Code and Codex that proves every defect with a
-failing test, and work that survives compaction.**
+StackRudder launches **Claude Code or Codex** with two additions: a second
+opinion on risky changes and a record of unfinished work.
 
-Coding agents finish with confidence, and some of what they finish is wrong. StackRudder
-sits between you and the agent you already use. When a change is risky, a fresh reviewer
-that did not write it checks it in a disposable copy of your project, and it can send the
-change back only with a test that fails. Your own configuration stays exactly as it is.
+## Why a second opinion?
 
-```sh
-stackrudder claude     # or: stackrudder codex
-```
+You ask an agent to limit a queue to ten jobs. Its tests pass with nine jobs
+and with eleven. **Can it start another job when there are exactly ten?**
 
-## Why
+A fresh reviewer can try that case in a disposable copy of your project.
+To send the change back, it must show a failing test. The agent gets the
+test, command and output, then StackRudder checks the fix against that test.
 
-- **Agents miss their own mistakes.** In 425 real reviews of agent changes, 192 (45%)
-  found a defect in work the agent had declared done, each one shown by a failing test.
-  When the agent fixed one, the reviewer ran its test again: 87 fixes were confirmed
-  that way.
-- **Long work gets lost.** Compaction and new sessions forget what you asked. StackRudder
-  keeps your literal messages, the tasks and the proof of each one outside the
-  conversation, and hands them back.
-- **Context costs money.** With about 20 MCP servers, a session started at 51k tokens.
-  StackRudder loads servers on request, and the same session starts at 31k.
+Reviews use your client quota. In an interactive session, StackRudder asks
+before reviewing risky changes by default.
 
-## What you get
+<details>
+<summary>Watch the queue example · 13 seconds</summary>
 
-**A final check you can trust.** A fresh reviewer gets your request and the change, in a
-throwaway copy of the project. It may send the change back once, and only with a test it
-saw failing, so you get proof, not opinions. It is offered when the agent declares
-`Risk: high`, when tracked work is complete, and when sensitive paths change, such as
-migrations, authentication or CI. By default it asks you first. The median review took two
-minutes and cost $0.87.
+![A reviewer catches job 11, the agent replaces <= with <, and the same test passes.](docs/assets/demo.gif)
 
-**Work that survives.** For a request with several results the agent records the tasks and
-the command that proves each one. A task closes only when its check passed on the current
-code. A compacted or new session picks up from your own words, not from a summary.
+Illustrated walkthrough using a simulated client and a real Go test.
+</details>
 
-**The right model for each piece.** The session keeps the work by default, and hands a piece
-to a cheaper worker only when it does not fit in the conversation or splits into several
-independent parts. The reviewer is chosen per change: Sonnet at low effort, which found
-every one of ten known defects that Opus found, for a third of the cost; or a stronger
-model for risky paths and large changes.
+## Try it
 
-**One reminder, never a loop.** A code change with no test, or a UI change nobody looked at
-in a browser, gets a single reminder.
+You need Git and a working Claude Code or Codex installation on macOS or Linux.
 
-**Works with what you have.** Claude Code and Codex, with your plugins, skills, MCP servers,
-hooks and permissions. Programs that start the client themselves, such as Orca, t3code or an
-Agent SDK app, use StackRudder through a link named after the client. Other systems in your
-clients, such as Gentle AI, stay installed and are switched off only inside StackRudder's
-sessions.
+**Without Go:** download your platform's archive from
+[Releases](https://github.com/TheHypnoo/stackrudder/releases) when available.
+Extract it and run `sh install.sh` inside the extracted folder.
+[Choose a build and verify it](docs/setup.md#install-a-binary).
 
-**Safe by default.** Sessions deny common secret files and the git commands that discard
-work. Settings are never read from the repository, so a cloned project cannot turn the check
-off. StackRudder's records stay on your machine.
-
-## Install
-
-Requires Go 1.27.5 or later, macOS or Linux, and Claude Code or Codex.
+<details>
+<summary>Build from source if there is no release yet (Go 1.27.5+)</summary>
 
 ```sh
 git clone https://github.com/TheHypnoo/stackrudder.git
 cd stackrudder
-go install ./cmd/stackrudder      # into $(go env GOPATH)/bin, which must be on your PATH
-stackrudder install               # links for programs such as Orca; optional
-stackrudder doctor                # checks that everything is in place
+go install ./cmd/stackrudder
 ```
 
-Then start your client through it, in any Git project:
+Put your Go binary directory on `PATH`.
+</details>
+
+From **your own Git project**, choose one:
 
 ```sh
 stackrudder claude
 stackrudder codex
 ```
 
-Arguments go to the client unchanged. Start `claude` or `codex` as usual to work without
-StackRudder. In Codex, accept StackRudder's three hooks once in a terminal: Codex asks only
-there.
+For Codex, accept the three hooks in a terminal on first use. You don't need
+`stackrudder install` unless you want [optional integrations](docs/setup.md).
 
-## See what happened
+## Pick up where you left off
 
-```sh
-stackrudder                # sessions, tracked work, checks with outcome and cost, setup
-stackrudder usage 14       # requests, interruptions, working time, cost and checks
-stackrudder checked HEAD   # exit 0 only if a check passed on exactly these files
-```
+For longer requests, the agent records your words, tasks and checks locally.
+Reopen the same checkout to resume. Run `stackrudder work show` to see the
+plan or `stackrudder` to browse work, reviews and settings.
 
-`stackrudder checked` lets a merge script or a coordinating agent refuse a change that no
-check covered.
+[First session](docs/guide.md) · [How checks work](docs/checks.md) ·
+[Settings](docs/settings.md)
 
-## Configure
+## Contribute
 
-Every setting has a default, and the check asks before it spends anything. The most used:
+StackRudder is a working prototype. Claude Code and Codex are the two
+supported clients. Want to connect another one? Start with the
+[adapter guide](CONTRIBUTING.md#add-a-client) and [code map](docs/architecture.md).
+[Research tools and results](docs/research/README.md) are separate from everyday use.
 
-| Variable | Effect |
-| --- | --- |
-| `STACKRUDDER_CHECK` | `auto` checks risky changes without asking, `always` every code change, `off` turns it off |
-| `STACKRUDDER_RISK_PATHS` | More paths whose change is risky, such as `src/billing/**` |
-| `STACKRUDDER_IGNORE_PATHS` | Paths that never count, such as `docs/**,*.snap` |
-| `STACKRUDDER_MCP` | MCP servers that Claude always loads |
-
-Settings can also live in `~/.stackrudder/settings.json`, so programs started outside a shell
-get them, and `stackrudder set --project NAME VALUE` keeps a value for one checkout. The
-[guide](docs/guide.md) lists every variable and explains each behavior in detail.
-
-## Status
-
-A working prototype in daily use, mostly through Orca with Claude Code and Codex. Tested on
-macOS; the test suite also runs on Linux. Windows is not supported. On the newest models the
-check does not make the agent solve more tasks: what it adds is catching the defects the
-agent would otherwise ship.
-
-## Learn more
-
-- [Guide](docs/guide.md): every behavior and setting
-- [Architecture and decisions](docs/architecture.md)
-- [Research tools](docs/research/README.md): the offline commands used to measure agents
+[MIT License](LICENSE) · Copyright (c) 2026 TheHypnoo

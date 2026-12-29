@@ -94,3 +94,27 @@ func TestOriginExample(t *testing.T) {
 		}
 	}
 }
+
+func TestHelpSeparatesResearch(t *testing.T) {
+	var out, stderr bytes.Buffer
+	if code := run([]string{"--help"}, nil, &out, &stderr); code != 0 || !bytes.Contains(out.Bytes(), []byte("help research")) || bytes.Contains(out.Bytes(), []byte("pilot prepare")) || bytes.Count(out.Bytes(), []byte("\n")) > 24 {
+		t.Errorf("expected short everyday help, got %d lines", bytes.Count(out.Bytes(), []byte("\n")))
+	}
+	out.Reset()
+	if code := run([]string{"help", "research"}, nil, &out, &stderr); code != 0 || !bytes.Contains(out.Bytes(), []byte("bench run --live")) || !bytes.Contains(out.Bytes(), []byte("quota")) || bytes.Contains(out.Bytes(), []byte("three times")) {
+		t.Errorf("research help: exit %d %s", code, out.String())
+	}
+}
+
+func TestResearchRoutes(t *testing.T) {
+	for _, args := range [][]string{
+		{"check"}, {"route", "extra"}, {"observe", "extra"}, {"plan", "extra"}, {"collect"},
+		{"run", "--invalid", "session", "workspace"}, {"workflow", "--invalid", "session", "workspace"},
+		{"compare", "extra"}, {"replay", "--invalid"}, {"pilot"},
+	} {
+		var out, stderr bytes.Buffer
+		if code := run(args, nil, &out, &stderr); code != 2 || out.Len() != 0 || stderr.Len() == 0 {
+			t.Errorf("%v: exit %d, out %q, err %q", args, code, out.String(), stderr.String())
+		}
+	}
+}

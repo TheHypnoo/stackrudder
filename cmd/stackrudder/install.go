@@ -12,27 +12,16 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/TheHypnoo/stackrudder/internal/clients"
 	"github.com/TheHypnoo/stackrudder/internal/finish"
 	"github.com/TheHypnoo/stackrudder/internal/tui"
 )
 
-var clients = []string{"claude", "codex"}
-
-// links are the names install puts in StackRudder's bin: the clients, and this program
-// so that its own commands work wherever it was built.
-var links = []string{"claude", "codex", "stackrudder"}
-
-// server is one MCP server that install can add: a command, or else a URL.
-type server struct {
-	name, url string
-	command   []string
-}
-
 // The memory and code servers that the core instructions use, and Context7 for library docs.
-var servers = []server{
-	{name: "engram", command: []string{"engram", "mcp", "--tools=agent"}},
-	{name: "codegraph", command: []string{"codegraph", "serve", "--mcp"}},
-	{name: "context7", url: "https://mcp.context7.com/mcp"},
+var servers = []clients.Server{
+	{Name: "engram", Command: []string{"engram", "mcp", "--tools=agent"}},
+	{Name: "codegraph", Command: []string{"codegraph", "serve", "--mcp"}},
+	{Name: "context7", URL: "https://mcp.context7.com/mcp"},
 }
 
 // added is what install added, so that uninstall removes that and nothing else.
@@ -69,7 +58,7 @@ func install(withServers bool, out io.Writer) error {
 		return err
 	}
 	bin := filepath.Join(home, "bin")
-	for _, name := range links {
+	for _, name := range adapters.Links() {
 		if err := link(bin, self, name); err != nil {
 			return err
 		}
@@ -81,7 +70,7 @@ func install(withServers bool, out io.Writer) error {
 			}
 		}
 	}
-	fmt.Fprintf(out, "Installed %s/claude, %s/codex and %s/stackrudder.\nPut them first in PATH, for example with this line in ~/.zshrc or ~/.bashrc:\n  export PATH=\"%s:$PATH\"\nPrograms that start claude or codex by name then run them through StackRudder. Undo it all with: stackrudder uninstall\n", bin, bin, bin, bin)
+	fmt.Fprintf(out, "Installed links in %s: %s.\nTo route clients through StackRudder, put this directory first in PATH:\n  export PATH=\"%s:$PATH\"\nUndo with: stackrudder uninstall\n", bin, strings.Join(adapters.Links(), ", "), bin)
 	return nil
 }
 
@@ -119,51 +108,68 @@ func installedRecord(home string) (string, []added, error) {
 	return record, done, nil
 }
 
+// Save each confirmed change before asking another client. A failed operation
+// must leave a usable record for the next install or uninstall.
+func saveInstalled(record string, done []added) error {
+	if len(done) == 0 {
+		if err := os.Remove(record); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	f, err := os.CreateTemp(filepath.Dir(record), ".installed-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if err := errors.Join(json.NewEncoder(f).Encode(done), f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), record)
+}
+
 // addServer adds the server to each installed client that lacks it.
-func addServer(home string, s server, out io.Writer) error {
+func addServer(home string, s clients.Server, out io.Writer) error {
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return err
+	}
 	record, done, err := installedRecord(home)
 	if err != nil {
 		return err
 	}
-	for _, client := range clients {
+	for _, client := range adapters.Managed() {
 		path, err := realClient(client)
 		if err != nil {
 			continue // not installed
 		}
-		if s.command != nil {
-			if _, err := exec.LookPath(s.command[0]); err != nil {
-				fmt.Fprintf(out, "%s is not installed, so %s does not get it.\n", s.command[0], client)
+		if s.Command != nil {
+			if _, err := exec.LookPath(s.Command[0]); err != nil {
+				fmt.Fprintf(out, "%s is not installed, so %s does not get it.\n", s.Command[0], client)
 				continue
 			}
 		}
-		if exec.Command(path, "mcp", "get", s.name).Run() == nil {
+		a := added{client, s.Name}
+		present, err := serverPresent(path, a)
+		if err != nil {
+			return err
+		}
+		if present {
 			continue // the user has it already
 		}
-		args := []string{"mcp", "add"}
-		if client == "claude" {
-			args = append(args, "-s", "user")
-			if s.url != "" {
-				args = append(args, "-t", "http", s.name, s.url)
-			}
-		} else if s.url != "" {
-			args = append(args, s.name, "--url", s.url)
-		}
-		if s.command != nil {
-			args = append(append(args, s.name, "--"), s.command...)
-		}
+		adapter, _ := adapters.Lookup(client)
+		args := adapter.MCP.Add(s)
 		if body, err := exec.Command(path, args...).CombinedOutput(); err != nil {
 			return fmt.Errorf("%s %v: %w: %s", client, args, err, body)
 		}
-		fmt.Fprintf(out, "Added %s to %s.\n", s.name, client)
-		if !slices.Contains(done, added{client, s.name}) {
-			done = append(done, added{client, s.name})
+		if !slices.Contains(done, a) {
+			done = append(done, a)
+			if err := saveInstalled(record, done); err != nil {
+				return fmt.Errorf("added %s to %s but could not save %s: %w", s.Name, client, record, err)
+			}
 		}
+		fmt.Fprintf(out, "Added %s to %s.\n", s.Name, client)
 	}
-	body, err := json.Marshal(done)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(record, body, 0o600)
+	return nil
 }
 
 func uninstall(out io.Writer) error {
@@ -175,7 +181,7 @@ func uninstall(out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	for _, name := range links {
+	for _, name := range adapters.Links() {
 		link := filepath.Join(home, "bin", name)
 		if target, err := os.Readlink(link); err == nil && target == self {
 			if err := os.Remove(link); err != nil {
@@ -184,35 +190,55 @@ func uninstall(out io.Writer) error {
 			fmt.Fprintf(out, "Removed %s.\n", link)
 		}
 	}
-	record, done, err := installedRecord(home)
-	if err != nil {
-		return err
-	}
-	for _, a := range done {
-		if err := remove(a, out); err != nil {
-			return err
-		}
-	}
-	if err := os.Remove(record); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := removeServers(home, "", out); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "%s still holds tracked work and check records; delete it if you no longer want them.\n", home)
 	return nil
 }
 
+// removeServers retries outstanding removals for one server, or all on uninstall.
+func removeServers(home, name string, out io.Writer) error {
+	record, done, err := installedRecord(home)
+	if err != nil {
+		return err
+	}
+	if name != "" && !slices.ContainsFunc(done, func(a added) bool { return a.Server == name }) {
+		return fmt.Errorf("%s was added by you, not by StackRudder, so it stays: remove it with the client's mcp remove", name)
+	}
+	var pending []error
+	for i := len(done) - 1; i >= 0; i-- {
+		a := done[i]
+		if name != "" && a.Server != name {
+			continue
+		}
+		if err := remove(a, out); err != nil {
+			pending = append(pending, err)
+			continue
+		}
+		done = slices.Delete(done, i, i+1)
+		if err := saveInstalled(record, done); err != nil {
+			return errors.Join(err, errors.Join(pending...))
+		}
+	}
+	return errors.Join(pending...)
+}
+
 // remove takes a server that StackRudder added out of its client.
 func remove(a added, out io.Writer) error {
+	if !adapters.Has(a.Client) {
+		return fmt.Errorf("unknown client %q", a.Client)
+	}
 	path, err := realClient(a.Client)
 	if err != nil {
-		return nil
+		return fmt.Errorf("removal of %s pending: %w", a.Server, err)
 	}
-	if exec.Command(path, "mcp", "get", a.Server).Run() != nil {
-		return nil // already removed by hand
+	present, err := serverPresent(path, a)
+	if err != nil || !present {
+		return err
 	}
-	args := []string{"mcp", "remove", a.Server}
-	if a.Client == "claude" {
-		args = []string{"mcp", "remove", "-s", "user", a.Server}
-	}
+	adapter, _ := adapters.Lookup(a.Client)
+	args := adapter.MCP.Remove(a.Server)
 	if body, err := exec.Command(path, args...).CombinedOutput(); err != nil {
 		return fmt.Errorf("%s %v: %w: %s", a.Client, args, err, body)
 	}
@@ -229,26 +255,33 @@ func components() []tui.Component {
 	}
 	self, _ := finish.Self()
 	var all []tui.Component
-	for _, client := range clients {
+	for _, client := range adapters.Names() {
 		target, err := os.Readlink(filepath.Join(home, "bin", client))
 		all = append(all, tui.Component{Name: "link " + client, On: err == nil && target == self,
 			Help: client + " started by name, in a shell or by another program, runs through StackRudder"})
 	}
 	for _, s := range servers {
-		c := tui.Component{Name: "server " + s.name, On: true}
+		c := tui.Component{Name: "server " + s.Name, On: true}
 		var have []string
-		for _, client := range clients {
+		for _, client := range adapters.Managed() {
 			path, err := realClient(client)
 			if err != nil {
 				continue
 			}
 			mark := "✓ "
-			if exec.Command(path, "mcp", "get", s.name).Run() != nil {
+			present, err := serverPresent(path, added{client, s.Name})
+			switch {
+			case err != nil:
+				mark, c.Unknown, c.On = "? ", true, false
+			case !present:
 				mark, c.On = "✗ ", false
 			}
 			have = append(have, mark+client)
 		}
 		c.Help = "MCP server for the installed clients: " + strings.Join(have, ", ")
+		if len(have) == 0 {
+			c.Unknown, c.On, c.Help = true, false, "No installed client"
+		}
 		all = append(all, c)
 	}
 	return all
@@ -266,44 +299,27 @@ func toggle(name string, on bool, out io.Writer) error {
 	}
 	kind, what, _ := strings.Cut(name, " ")
 	switch {
-	case kind == "link" && slices.Contains(clients, what) && on:
+	case kind == "link" && adapters.Has(what) && on:
 		bin := filepath.Join(home, "bin")
 		if err := link(bin, self, "stackrudder"); err != nil {
 			return err
 		}
 		return link(bin, self, what)
-	case kind == "link" && slices.Contains(clients, what):
+	case kind == "link" && adapters.Has(what):
 		path := filepath.Join(home, "bin", what)
 		if target, err := os.Readlink(path); err != nil || target != self {
 			return nil // not StackRudder's
 		}
 		return os.Remove(path)
 	case kind == "server":
-		i := slices.IndexFunc(servers, func(s server) bool { return s.name == what })
+		i := slices.IndexFunc(servers, func(s clients.Server) bool { return s.Name == what })
 		if i < 0 {
 			break
 		}
 		if on {
 			return addServer(home, servers[i], out)
 		}
-		record, done, err := installedRecord(home)
-		if err != nil {
-			return err
-		}
-		ours := slices.DeleteFunc(slices.Clone(done), func(a added) bool { return a.Server != what })
-		if len(ours) == 0 {
-			return fmt.Errorf("%s was added by you, not by StackRudder, so it stays: remove it with the client's mcp remove", what)
-		}
-		for _, a := range ours {
-			if err := remove(a, out); err != nil {
-				return err
-			}
-		}
-		body, err := json.Marshal(slices.DeleteFunc(done, func(a added) bool { return a.Server == what }))
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(record, body, 0o600)
+		return removeServers(home, what, out)
 	}
 	return fmt.Errorf("unknown component %q", name)
 }

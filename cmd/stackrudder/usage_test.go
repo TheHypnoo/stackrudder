@@ -39,3 +39,36 @@ func TestUsageCommand(t *testing.T) {
 		t.Error("a period that is not a number of days is accepted")
 	}
 }
+
+func TestUsageAcrossWindow(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "checks")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	old := "2020-12-01T10:00:00Z"
+	usage := []string{
+		`{"session":"a","requests":9,"interrupted":2,"seconds":900,"at":"` + old + `"}`,
+		`{"session":"a","requests":10,"interrupted":2,"seconds":960,"at":"` + now + `"}`,
+		`{"session":"a","requests":11,"interrupted":3,"seconds":1020,"at":"` + now + `"}`,
+	}
+	checks := []string{
+		`{"session":"a","outcome":"pass","at":"` + old + `"}`,
+		`{"session":"a","outcome":"defect","at":"` + now + `"}`,
+	}
+	for name, lines := range map[string][]string{"usage": usage, "checks": checks} {
+		if err := os.WriteFile(filepath.Join(dir, name+".jsonl"), []byte(strings.Join(lines, "\n")), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	if err := usageReport(home, 1, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"1 session, 2 requests", "Interrupted: 1 request", "2 min per session", "Checks: 1 (1 defect)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q: %s", want, out.String())
+		}
+	}
+}

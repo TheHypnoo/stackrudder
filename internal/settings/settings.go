@@ -66,7 +66,7 @@ var Groups = []string{"Final check", "Models", "MCP servers", "Instructions", "R
 // efforts are the reasoning levels offered; each client takes its own, so others can be typed.
 var efforts = []string{"low", "medium", "high", "xhigh", "max"}
 
-// Known lists the options a session reads, as the table in docs/guide.md describes them.
+// Known lists the options a session reads, documented in docs/settings.md.
 var Known = []Setting{
 	{Name: "STACKRUDDER_MCP", Label: "Servers always loaded", Group: "MCP servers", Help: "MCP servers that Claude always loads, separated by commas", Default: "only the servers your instructions name; the others answer through stackrudder mcp", Examples: []string{"engram,codegraph", "all"}, List: true, Means: map[string]string{"all": "every server, as without StackRudder"}},
 	{Name: "STACKRUDDER_HELPER_MODEL", Label: "Model for MCP questions", Group: "MCP servers", Help: "Model of the helper that answers and makes changes through stackrudder mcp", Default: "Haiku to read and Sonnet to change, or Opus with the best models", Examples: []string{"sonnet", "opus"}},

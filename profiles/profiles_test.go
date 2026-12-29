@@ -127,3 +127,9 @@ func TestBestLeadKeepsTheWorkerOnTheSessionModel(t *testing.T) {
 		t.Errorf("%s", lead)
 	}
 }
+
+func TestLeadTemplate(t *testing.T) {
+	if strings.Count(leadTemplate, "{{worker-model}}\n") != 1 {
+		t.Fatal("expected one worker model slot")
+	}
+}

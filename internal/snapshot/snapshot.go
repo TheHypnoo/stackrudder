@@ -79,7 +79,6 @@ func (r Repository) git(args ...string) (string, error) {
 	return strings.TrimRight(string(out), "\n"), nil
 }
 
-// Take stores the working tree, new files included, and returns its tree.
 // Current returns the tree of the checkout at dir now, comparable with any taken before.
 func Current(dir string) (string, error) {
 	store, err := os.MkdirTemp("", "stackrudder-tree-")
@@ -131,6 +130,7 @@ func (r Repository) builds() ([]string, error) {
 	return out, nil
 }
 
+// Take stores the working tree, new files included, and returns its tree.
 func (r Repository) Take() (string, error) {
 	index, err := Repository{Root: r.Root}.git("rev-parse", "--path-format=absolute", "--git-path", "index")
 	if err != nil {
@@ -170,6 +170,15 @@ func (r Repository) Take() (string, error) {
 	builds, err := r.builds()
 	if err != nil {
 		return "", err
+	}
+	// A cache marker can sit beside tracked files. Update those in the private
+	// index before excluding build output, keeping the same secret exclusions.
+	if len(builds) != 0 {
+		tracked := slices.Clone(add)
+		tracked[1] = "-u"
+		if _, err := r.git(tracked...); err != nil {
+			return "", err
+		}
 	}
 	for _, path := range slices.Concat(others, builds) {
 		add = append(add, ":(exclude,literal)"+path)

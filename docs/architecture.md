@@ -1,58 +1,48 @@
-# Architecture and decisions
+# How StackRudder works
 
-StackRudder is intended for daily personal use and eventual open-source distribution. Go is the primary language. Start with one module and a modular monolith, not separately deployed services.
+StackRudder is a Go CLI. It starts the client you already use with extra
+instructions and hooks. The client owns the conversation; StackRudder handles
+events as short-lived processes. An ordinary session needs neither a daemon
+nor the research workflow database.
 
-## What owns each decision?
-
-The current terminal slice follows this dependency structure:
+## Follow one request
 
 ```text
-cmd/stackrudder/          CLI wiring, JSON input and exit status
-internal/
-  policy/                 task intent, explicit model and effort, work instructions
-  orchestration/          prepare a session and collect a trial through Terminal
-  adapters/codex/         prepare invocations, execute on opt-in and parse JSONL
-  budget/                 reserve local attempt slots across CLI processes
-  history/                SQLite reservations and workflow step records
-  replay/                 evidence, comparison controls and measurement accounting
-examples/
-  terminal/               synthetic request and single-turn transcript
-  comparison/             equivalent trials and counterexamples
-docs/                     architecture, terminal contract and evaluation protocol
+stackrudder claude | codex
+    └─ launch client with session settings and hooks
+         ├─ start   → restore any active plan for this checkout
+         ├─ prompt  → record the request and a Git snapshot
+         ├─ stop    → compare files, check tasks and decide whether to review
+         └─ review  → separate client process in a disposable copy
+                         └─ result → local record or failing test for the agent
 ```
 
-The CLI selects the adapter. Orchestration owns the terminal interface and
-imports policy and replay, never the concrete adapter. Policy reuses the
-comparison controls from replay. Neither imports host or transport code.
-The [workflow CLI](research/workflows.md) uses SQLite for new sessions. Its ledger
-implements the orchestration interface. The daemon and additional host
-integrations remain design targets.
+The session profile **asks** the agent to track multi-step work. The
+program **checks** recorded results against snapshots. A reviewer can
+suggest an improvement, but a suggestion alone can't reject the change.
 
-For single-turn sessions the local filesystem owns reservations. Exclusive directory
-creation claims a hashed launch ID, then a numbered slot before starting
-Codex. Claims are never recycled. A crash between claims leaves the ID
-unavailable but cannot launch a process. This protects a shared session
-across local CLI restarts, not against tampering, disk failure or separate
-sessions. No daemon or provider quota enforcement is implied.
+## Code map
 
-- **Core:** resolve policies, model preferences, budgets and evidence from explicit inputs. It must not import host, agent, storage or transport implementations.
-- **CLI:** provide local diagnostics, reports and configuration. Offline analysis must not require a running IDE or a paid inference call.
-- **Local daemon:** design for concurrent sessions from the first running version. Give shared reservations one owner, make retries idempotent and recover state after a restart. Do not duplicate a host's scheduler or message bus.
-- **Adapters:** distinguish hosts (Orca, terminal), agents (Codex, Claude Code), models and external tools. A host replacement must not require a change to policy logic. Prove this with a terminal-only scenario.
+| Responsibility | Entry points |
+| --- | --- |
+| Commands and optional client links | [CLI](../cmd/stackrudder/main.go), [install](../cmd/stackrudder/install.go), [MCP clients](../cmd/stackrudder/servers.go) |
+| Interactive client contract | [Catalog](../internal/clients/catalog.go) and [built-in registrations](../cmd/stackrudder/adapters.go). Launch, diagnostics and optional MCP operations are separate from research adapters. |
+| Per-session settings and instructions | [Settings](../internal/settings/), [launch](../internal/launch/), [embedded profiles](../profiles/) |
+| Tasks, proof commands and storage | [Work](../internal/work/work.go), [checks](../internal/work/checks.go), [store](../internal/work/store.go), [checkout preview](../internal/work/preview.go) |
+| Git trees, diffs and review copies | [Snapshot](../internal/snapshot/snapshot.go). A private index keeps snapshots separate from staged changes. |
+| Events and review decisions | [Hooks](../internal/finish/hooks.go), [session](../internal/finish/finish.go), [risk paths](../internal/finish/changes.go), [consent](../internal/finish/consent.go) |
+| Reviewer execution and results | [Selection](../internal/finish/review.go), [process](../internal/finish/reviewer.go), [evidence](../internal/finish/evidence.go), [test summaries](../internal/finish/summary.go), [outcomes](../internal/finish/check.go) |
+| Terminal interface | [Navigation](../internal/tui/tui.go), [views](../internal/tui/view.go), [settings](../internal/tui/settings.go), [installation](../internal/tui/install.go) |
 
-For each operation, distinguish enforcement, recommendation, observation and lack of support. A launch request is not proof of the model actually used. Do not silently upgrade to a premium model.
+## Research is a separate path
 
-## Operating constraints
+[Research commands](research/README.md) model and compare trials. The CLI
+selects a terminal adapter; `orchestration` works with an interface, not
+a concrete client. `policy` chooses steps from explicit inputs, and `replay`
+compares requested models with observed evidence.
 
-Use the providers' native subscription flows. The primary workflow must not need an API key, an extra inference service or access to stored credentials. Keep raw session data local and out of shared fixtures. Preserve user control over external actions.
+Single-turn launches reserve filesystem slots in `budget`. Multi-step
+workflows use a SQLite ledger in `history`. These count launch attempts,
+not provider spend. Neither routes an ordinary interactive request.
 
-Use a proportional, ODD-inspired workflow: understand the goal, inspect evidence, resolve material ambiguity, implement and verify. No mandatory TDD sequence. Ask the model for judgment, not for mechanical checks that software can perform. Load specialized instructions only when needed.
-
-## Still open
-
-See the [routing audit](research/routing-audit.md) for what the engine decides,
-what the benchmark fixes and what remains unverified.
-
-Validate daemon recovery, transport and host-specific hook coverage before promising hard limits. Orca is an integration, never a prerequisite.
-
-Design references: [Shopify Roast](https://shopify.engineering/introducing-roast), [Stripe blueprints](https://stripe.dev/blog/minions-stripes-one-shot-end-to-end-coding-agents-part-2), [Orca orchestration](https://github.com/stablyai/orca/blob/v1.4.310/docs/site/content/docs/cli/orchestration.mdx).
+[Add a client](../CONTRIBUTING.md#add-a-client) · [Review behavior](checks.md)

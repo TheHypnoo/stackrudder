@@ -60,10 +60,11 @@ func runWork(args []string, out, stderr io.Writer) int {
 // sessionOf names the client's session that runs this command. It is empty outside of one,
 // and when the hooks of the session do not run.
 func sessionOf(home string) string {
-	id := os.Getenv("CLAUDE_CODE_SESSION_ID")
-	if os.Getenv(work.Client) == "codex" {
-		id = os.Getenv("CODEX_THREAD_ID")
+	client, ok := adapters.Lookup(envOr(work.Client, "claude"))
+	if !ok {
+		return ""
 	}
+	id := os.Getenv(client.SessionID)
 	dir, err := work.SessionDir(home, id)
 	if err != nil {
 		return ""

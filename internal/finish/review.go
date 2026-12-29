@@ -1,35 +1,25 @@
 package finish
 
 import (
-	"bufio"
-	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
-	"syscall"
-	"time"
 
 	"github.com/TheHypnoo/stackrudder/internal/work"
-	"github.com/TheHypnoo/stackrudder/profiles"
 )
 
 const reviewPrompt = `Another engineer worked on the request below and reports it as finished. You are the independent check before the user relies on it. You are in a disposable copy of the project.
 
 Look for behavior that the request asks for, or that existing users of this code rely on, and that the change gets wrong or leaves out. Read first: the change, the code around it, and the inputs and callers the request reaches. Build or run tests only to prove a concrete suspicion that reading gave you, since a build of a large project takes minutes; when reading leaves no suspicion, accept without building.
 
-You may reject only with proof: a test that fails on the delivered code. Put it in a new file with "stackrudder_proof" in its name, where the project's test tool finds it, and run only that test with one plain command from the project root, without pipes or redirections. See it fail for the reason you claim, not because it does not build. Use only names that existed before the change or that the request gives, so that any correct solution could pass. Assert what the request states or what follows from it and from the project's documented behavior. Where the request leaves a choice open, such as wording, names or design, every reasonable choice is correct. Change no other file and install nothing. The copy has no network, so a command that downloads something fails or waits: run the tools already installed in the project instead.
+You may reject only with proof: a test that fails on the delivered code. Put it in a new file with "stackrudder_proof" in its name, where the project's test tool finds it, and run only that test with one plain command from the project root, without pipes or redirections. Choose output that explicitly shows which test ran or how many passed, including on a later rerun (use go test -v -count=1 for Go). See it fail for the reason you claim, not because it does not build. Use only names that existed before the change or that the request gives, so that any correct solution could pass. Assert what the request states or what follows from it and from the project's documented behavior. Where the request leaves a choice open, such as wording, names or design, every reasonable choice is correct. Change no other file and install nothing. The copy has no network, so a command that downloads something fails or waits: run the tools already installed in the project instead.
 
 Accepting is a normal result. Answer "pass" when the request only asked for part of the work, when your tests pass, or when the project has no way to run a test. Give one sentence with what you read or ran, and say so when no test could run. If a serious doubt remains that you could not prove, add it in a second sentence: the user sees it and the change is still accepted.
 
@@ -85,10 +75,14 @@ func (e session) review(client string, turns []turn, change, model, effort strin
 
 // ownClient is the client the session runs in.
 func ownClient() (own, other string) {
-	if codex() {
-		return "codex", "claude"
+	switch name := os.Getenv(work.Client); name {
+	case "codex":
+		return name, "claude"
+	case "", "claude":
+		return "claude", "codex"
+	default:
+		return name, ""
 	}
-	return "claude", "codex"
 }
 
 // reviewers are the clients that check a change: the user's choice, or else the session's
@@ -100,7 +94,13 @@ func reviewers(deep bool) []string {
 	case "claude", "codex":
 		return []string{chosen}
 	case "both":
+		if other == "" {
+			return []string{"claude", "codex"}
+		}
 		return []string{own, other}
+	}
+	if other == "" {
+		return []string{own}
 	}
 	if _, err := exec.LookPath(other); deep && err == nil {
 		return []string{own, other}
@@ -216,141 +216,6 @@ func editedTests(change string) []string {
 	return edited
 }
 
-var errSignal, errSilent = errors.New("stopped by a signal"), errors.New("the reviewer went silent")
-
-// active passes the reviewer's output on and keeps when it last wrote.
-type active struct {
-	w  io.Writer
-	at atomic.Int64
-}
-
-func (a *active) Write(p []byte) (int, error) {
-	a.at.Store(time.Now().UnixNano())
-	return a.w.Write(p)
-}
-
-// reviewer starts the session's client on input in a disposable copy of the project,
-// after setup, when given, prepared that copy.
-func (e session) reviewer(client, input, model, effort string, deep bool, setup func(project string) error) (v verdict, cost float64, err error) {
-	// A signal ends the reviewer like the time limit does, so the copy is still removed. One
-	// that this process was started to ignore, as with nohup, stays ignored.
-	signals := append(slices.DeleteFunc([]os.Signal{syscall.SIGINT, syscall.SIGHUP}, signal.Ignored), syscall.SIGTERM)
-	ended, stop := signal.NotifyContext(context.Background(), signals...)
-	defer stop()
-	limit := reviewLimit(client, deep)
-	ceiling, cancel := context.WithTimeout(ended, limit)
-	defer cancel()
-	ctx, quiet := context.WithCancelCause(ceiling)
-	defer quiet(nil)
-	scratch, remove, err := newCopy(ctx)
-	if err != nil {
-		return verdict{}, 0, err
-	}
-	defer func() {
-		v.left = remove()
-		if ended.Err() != nil {
-			err = fmt.Errorf("%w: %w", errSignal, context.Cause(ended))
-		}
-	}()
-	project := filepath.Join(scratch, "project")
-	tree, _ := e.tree.Take() // shortcut: without it the record takes the tree after the review
-	if err := e.tree.CopyTo(ctx, project); err != nil {
-		return verdict{}, 0, err
-	}
-	if setup != nil {
-		if err := setup(project); err != nil {
-			return verdict{}, 0, err
-		}
-	}
-	reviewer, read := claudeReviewer, readReview
-	if client == "codex" {
-		reviewer, read = codexReviewer, readCodexReview
-	}
-	args, err := reviewer(scratch, effort)
-	if err != nil {
-		return verdict{}, 0, err
-	}
-	if model != "" {
-		args = append(args, "--model", model)
-	}
-	cmd := exec.CommandContext(ctx, client, args...)
-	cmd.Dir, cmd.Stdin = project, strings.NewReader(input)
-	// Claude Code's sandbox would give it the temporary folder that the user's other sessions share.
-	temp := filepath.Join(scratch, "tmp")
-	if err := os.Mkdir(temp, 0o700); err != nil {
-		return verdict{}, 0, err
-	}
-	// The reviewer's own session is not reviewed.
-	cmd.Env = append(os.Environ(), "STACKRUDDER_CHECK=off", "TMPDIR="+temp, "CLAUDE_CODE_TMPDIR="+temp)
-	ownGroup(cmd)
-	cmd.WaitDelay = 5 * time.Second // a child that keeps the output open does not hold the hook
-	var stdout, stderr bytes.Buffer
-	out := &active{w: &stdout}
-	out.at.Store(time.Now().UnixNano())
-	cmd.Stdout, cmd.Stderr = out, &stderr
-	idle := idleLimit
-	go func() { // every event, such as a command that finished, shows the reviewer still works
-		tick := time.NewTicker(idle / 10)
-		defer tick.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-tick.C:
-				if time.Since(time.Unix(0, out.at.Load())) > idle {
-					quiet(errSilent)
-					return
-				}
-			}
-		}
-	}()
-	runErr := cmd.Run()
-	stream := stdout.Bytes()
-	if exit, ok := runErr.(*exec.ExitError); ok {
-		exit.Stderr = stderr.Bytes()
-	}
-	// Kept with the session, so a rejected proof can be explained later.
-	log := "review.jsonl"
-	if own, _ := ownClient(); client != own { // its own log, beside the session client's
-		log = "review-" + client + ".jsonl"
-	}
-	if err := os.WriteFile(filepath.Join(e.dir, log), stream, 0o600); err != nil {
-		return verdict{}, 0, err
-	}
-	if errors.Is(context.Cause(ctx), errSilent) {
-		return verdict{}, 0, fmt.Errorf("stopped: the reviewer was silent for %s", idle)
-	}
-	if ctx.Err() != nil {
-		return verdict{}, 0, fmt.Errorf("stopped after %s", limit)
-	}
-	v, cost, err = read(stream, project, e.tree.Root)
-	v.tree = tree
-	if err != nil {
-		if why := cause(stream, runErr); why != "" {
-			err = fmt.Errorf("%s (%w)", why, errors.Join(err, runErr))
-		} else {
-			err = errors.Join(err, runErr)
-		}
-	}
-	return v, cost, err
-}
-
-// cause is the client's own first words when it failed, such as a missing login or an
-// unknown option, which it writes to its error output or as plain text among its events.
-func cause(stream []byte, runErr error) string {
-	var text []byte
-	if exit, ok := runErr.(*exec.ExitError); ok {
-		text = exit.Stderr
-	}
-	for _, line := range bytes.Split(append(text, append([]byte("\n"), stream...)...), []byte("\n")) {
-		line = bytes.TrimSpace(line)
-		if len(line) > 0 && line[0] != '{' {
-			return limit(string(line), 200)
-		}
-	}
-	return ""
-}
-
 // reviewEffort is the user's choice, or else fallback.
 func reviewEffort(fallback string) string {
 	if own := os.Getenv("STACKRUDDER_REVIEW_EFFORT"); own != "" {
@@ -384,7 +249,8 @@ func deepReview(change string) bool {
 // third of the cost; a deep review gets the session's model at medium. A Haiku session keeps
 // Haiku. Codex keeps the session's model at medium, the only setting measured there.
 func (e session) reviewChoice(client string, deep bool) (model, effort string) {
-	own, best := (client == "codex") == codex(), Best(nil)
+	current, _ := ownClient()
+	own, best := client == current, Best(nil)
 	chosen := os.Getenv("STACKRUDDER_REVIEW_MODEL")
 	if !own { // that setting names a model of the session's client, unless the user chose the other alone
 		other := os.Getenv(OtherModel)
@@ -436,293 +302,4 @@ func CodexModelIn(home, suffix string) string {
 		}
 	}
 	return ""
-}
-
-func claudeReviewer(scratch, effort string) ([]string, error) {
-	settings, err := reviewSettings(scratch)
-	if err != nil {
-		return nil, err
-	}
-	file := filepath.Join(scratch, "settings.json")
-	return []string{"--print", "--verbose", "--output-format", "stream-json", "--no-session-persistence", "--effort", effort,
-		"--max-budget-usd", "2", "--setting-sources", "project,local", "--settings", file, "--strict-mcp-config",
-		"--disallowedTools", "Agent", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--json-schema", reviewSchema}, os.WriteFile(file, settings, 0o600)
-}
-
-// codexReviewer leaves out the user's configuration, because of its MCP servers.
-// shortcut: that also drops a custom model provider, and the check then reports that it did not finish; pass the provider on when someone needs it.
-func codexReviewer(scratch, effort string) ([]string, error) {
-	file := filepath.Join(scratch, "schema.json")
-	args := []string{"exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--disable", "hooks",
-		"--sandbox", "workspace-write", "-c", "model_reasoning_effort=" + strconv.Quote(effort), "--output-schema", file}
-	if dir := goCache(); dir != "" {
-		args = append(args, "--add-dir", dir)
-	}
-	// Without the user's configuration a login kept in the system keyring is not found.
-	if store := authStore(); store != "" {
-		args = append(args, "-c", "cli_auth_credentials_store="+strconv.Quote(store))
-	}
-	return fastCodex(args), os.WriteFile(file, []byte(reviewSchema), 0o600)
-}
-
-var authStoreLine = regexp.MustCompile(`(?m)^\s*cli_auth_credentials_store\s*=\s*"([a-z]+)"`)
-
-// CodexHome is the directory of the user's Codex, or empty when no home directory is known.
-func CodexHome() string {
-	if home := os.Getenv("CODEX_HOME"); home != "" {
-		return home
-	}
-	user, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(user, ".codex")
-}
-
-// authStore reads where the user's Codex keeps its login, from the top of its config.toml.
-func authStore() string {
-	home := CodexHome()
-	if home == "" {
-		return ""
-	}
-	config, err := os.ReadFile(filepath.Join(home, "config.toml"))
-	if err != nil {
-		return ""
-	}
-	if table := bytes.Index(config, []byte("\n[")); table >= 0 { // keys after a table header belong to it
-		config = config[:table]
-	}
-	if m := authStoreLine.FindSubmatch(config); m != nil {
-		return string(m[1])
-	}
-	return ""
-}
-
-type toolRun struct {
-	command, output string
-	failed          bool
-}
-
-// lastFailure returns the output of the command's last run, if that run failed.
-func lastFailure(runs []toolRun, command string) (string, bool) {
-	for i := len(runs) - 1; i >= 0; i-- {
-		if work.Ends(runs[i].command, command) {
-			return runs[i].output, runs[i].failed
-		}
-	}
-	return "", false
-}
-
-// readReview accepts a defect only when the stream shows the named command failing.
-func readReview(stream []byte, project, original string) (verdict, float64, error) {
-	var (
-		v        *verdict
-		cost     float64
-		commands = map[string]string{} // tool call to command
-		tools    = map[string]bool{}
-		runs     []toolRun
-		looked   bool
-	)
-	scanner := bufio.NewScanner(bytes.NewReader(stream))
-	scanner.Buffer(nil, 64<<20)
-	for scanner.Scan() {
-		var e struct {
-			Type    string
-			Cost    float64  `json:"total_cost_usd"`
-			Verdict *verdict `json:"structured_output"`
-			Message json.RawMessage
-		}
-		if err := json.Unmarshal(scanner.Bytes(), &e); err != nil {
-			return verdict{}, cost, fmt.Errorf("invalid stream: %w", err)
-		}
-		if e.Type == "result" {
-			v, cost = e.Verdict, e.Cost
-			continue
-		}
-		var message struct {
-			Content []struct {
-				Type, Name, ID string
-				Input          struct{ Command string }
-				Call           string `json:"tool_use_id"`
-				Error          bool   `json:"is_error"`
-				Content        json.RawMessage
-			}
-		}
-		if json.Unmarshal(e.Message, &message) != nil {
-			continue // some events carry plain text
-		}
-		for _, item := range message.Content {
-			switch item.Type {
-			case "tool_use":
-				tools[item.ID] = true
-				if item.Name == "Bash" {
-					commands[item.ID] = strings.TrimSpace(item.Input.Command)
-				}
-			case "tool_result":
-				looked = looked || tools[item.Call] && !item.Error
-				command, ok := commands[item.Call]
-				if !ok {
-					continue
-				}
-				text := plain(item.Content)
-				runs = append(runs, toolRun{command, text, item.Error && testFailed(text)})
-			}
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return verdict{}, cost, err
-	}
-	if v == nil {
-		return verdict{}, cost, errors.New("the reviewer gave no verdict")
-	}
-	v.ran, v.looked = runs, looked
-	return v.proven(runs, project, original), cost, nil
-}
-
-var exitCode = regexp.MustCompile(`Exit code (\d+)`)
-
-func testFailed(output string) bool {
-	m := exitCode.FindStringSubmatch(output)
-	return m != nil && isFailure(m[1])
-}
-
-// isFailure leaves out the codes for a command that could not start.
-func isFailure(code string) bool { return code != "0" && code != "126" && code != "127" }
-
-// readCodexReview is readReview for the events of codex exec, which report no cost.
-func readCodexReview(stream []byte, project, original string) (verdict, float64, error) {
-	var (
-		runs   []toolRun
-		answer string
-		tokens int
-		looked bool
-	)
-	scanner := bufio.NewScanner(bytes.NewReader(stream))
-	scanner.Buffer(nil, 64<<20)
-	for scanner.Scan() {
-		var e struct {
-			Type  string
-			Usage struct {
-				Input  int `json:"input_tokens"`
-				Output int `json:"output_tokens"`
-			}
-			Item struct {
-				Type, Text, Command string
-				Output              string `json:"aggregated_output"`
-				Code                *int   `json:"exit_code"`
-			}
-		}
-		if err := json.Unmarshal(scanner.Bytes(), &e); err != nil {
-			return verdict{}, 0, fmt.Errorf("invalid stream: %w", err)
-		}
-		tokens += e.Usage.Input + e.Usage.Output // only turn.completed carries it
-		if e.Type != "item.completed" {
-			continue
-		}
-		switch e.Item.Type {
-		case "agent_message":
-			answer = e.Item.Text
-		case "command_execution":
-			runs = append(runs, toolRun{shellScript(e.Item.Command), e.Item.Output, e.Item.Code != nil && isFailure(strconv.Itoa(*e.Item.Code))})
-			looked = looked || e.Item.Code != nil && *e.Item.Code == 0
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return verdict{}, 0, err
-	}
-	var v verdict
-	if err := json.Unmarshal([]byte(answer), &v); err != nil || v.Verdict == "" {
-		return verdict{tokens: tokens}, 0, errors.New("the reviewer gave no verdict")
-	}
-	v.ran, v.tokens, v.looked = runs, tokens, looked
-	return v.proven(runs, project, original), 0, nil
-}
-
-// shellScript returns the script in a command such as: /bin/zsh -lc 'go test .'
-func shellScript(command string) string {
-	_, word, ok := strings.Cut(command, " -lc ")
-	if !ok {
-		return command
-	}
-	var script strings.Builder
-	var quote byte
-	for i := 0; i < len(word); i++ {
-		c := word[i]
-		switch {
-		case quote == 0 && (c == '\'' || c == '"'):
-			quote = c
-		case quote != 0 && c == quote:
-			quote = 0
-		case c == '\\' && i+1 < len(word) && (quote == 0 || quote == '"' && strings.IndexByte("\"\\$`", word[i+1]) >= 0):
-			i++
-			script.WriteByte(word[i])
-		default:
-			script.WriteByte(c)
-		}
-	}
-	return strings.TrimSpace(script.String())
-}
-
-// proven keeps a defect only when its command was seen failing and its test is there.
-func (v verdict) proven(runs []toolRun, project, original string) verdict {
-	if v.Verdict != "defect" {
-		return v
-	}
-	output, ok := lastFailure(runs, strings.TrimSpace(v.Command))
-	if !ok || !filepath.IsLocal(v.File) || !strings.Contains(filepath.Base(v.File), "stackrudder_proof") {
-		v.Verdict = "unproven"
-		return v
-	}
-	body, err := os.ReadFile(filepath.Join(project, v.File))
-	if _, exists := os.Lstat(filepath.Join(original, v.File)); err != nil || exists == nil || len(body) > 20_000 {
-		v.Verdict = "unproven"
-		return v
-	}
-	v.test, v.output = string(body), output
-	return v
-}
-
-// plain reads a tool result, which is a string or a list of text blocks.
-func plain(raw json.RawMessage) string {
-	var text string
-	if json.Unmarshal(raw, &text) == nil {
-		return text
-	}
-	var blocks []struct{ Text string }
-	_ = json.Unmarshal(raw, &blocks) // any other shape counts as no text
-	for _, b := range blocks {
-		text += b.Text
-	}
-	return text
-}
-
-// goCache is empty without Go, which cannot build when its cache is out of reach.
-func goCache() string {
-	out, err := exec.Command("go", "env", "GOCACHE").Output()
-	if dir := strings.TrimSpace(string(out)); err == nil && filepath.IsAbs(dir) {
-		return dir
-	}
-	return ""
-}
-
-// reviewSettings confines the reviewer to its copy, with no network beyond this machine.
-func reviewSettings(scratch string) ([]byte, error) {
-	var s map[string]any
-	if err := json.Unmarshal(profiles.ClaudeSettings, &s); err != nil {
-		return nil, err
-	}
-	writable := []string{scratch}
-	if dir := goCache(); dir != "" {
-		writable = append(writable, dir)
-	}
-	s["permissions"].(map[string]any)["allow"] = []string{"Bash"}
-	if Quick(nil) {
-		s["fastMode"] = true
-	}
-	s["sandbox"] = map[string]any{
-		"enabled": true, "autoAllowBashIfSandboxed": true, "allowUnsandboxedCommands": false,
-		"filesystem": map[string]any{"allowWrite": writable},
-		"network":    map[string]any{"allowLocalBinding": true},
-	}
-	return json.Marshal(s)
 }

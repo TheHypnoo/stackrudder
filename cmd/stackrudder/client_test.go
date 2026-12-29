@@ -10,6 +10,15 @@ import (
 	"time"
 )
 
+func buildStackRudder(t *testing.T, dir string) string {
+	t.Helper()
+	binary := filepath.Join(dir, "stackrudder")
+	if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v: %s", err, out)
+	}
+	return binary
+}
+
 // A program that runs "claude" gets StackRudder through a link with that name, and the
 // clients that a session starts itself, such as the reviewer, get the real one.
 func TestLinkNamedAfterTheClient(t *testing.T) {
@@ -20,14 +29,11 @@ func TestLinkNamedAfterTheClient(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	binary := filepath.Join(dir, "stackrudder")
-	if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
-		t.Fatalf("%s", out)
-	}
+	binary := buildStackRudder(t, dir)
 	if err := os.Symlink(binary, filepath.Join(ours, "claude")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(real, "claude"), []byte("#!/bin/sh\necho \"$@\"\n"), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(real, "claude"), []byte("#!/bin/sh\n[ \"$STACKRUDDER_CLIENT\" = claude ] || exit 1\necho \"$@\"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	run := func(env ...string) string {
@@ -69,10 +75,7 @@ func TestTwoBuildsInPathReachTheRealClient(t *testing.T) {
 		}
 	}
 	for _, d := range []string{ours, other} {
-		binary := filepath.Join(d, "stackrudder")
-		if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
-			t.Fatalf("%s", out)
-		}
+		binary := buildStackRudder(t, d)
 		if err := os.Symlink(binary, filepath.Join(d, "claude")); err != nil {
 			t.Fatal(err)
 		}
@@ -88,5 +91,24 @@ func TestTwoBuildsInPathReachTheRealClient(t *testing.T) {
 	got, err := cmd.CombinedOutput()
 	if err != nil || !strings.HasPrefix(string(got), "real --settings") {
 		t.Fatalf("%v: %q", err, got)
+	}
+}
+
+// Exercise the final environment passed through exec, not just the adapter output.
+func TestCodexLaunchMarker(t *testing.T) {
+	dir := t.TempDir()
+	binary := buildStackRudder(t, dir)
+	if err := os.Mkdir(filepath.Join(dir, ".codex"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	client := filepath.Join(dir, "codex")
+	if err := os.WriteFile(client, []byte("#!/bin/sh\nprintf '%s' \"$STACKRUDDER_CLIENT\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(binary, "codex", "--version")
+	cmd.Dir = dir
+	cmd.Env = []string{"HOME=" + dir, "PATH=" + dir + ":/usr/bin:/bin"}
+	if got, err := cmd.Output(); err != nil || string(got) != "codex" {
+		t.Fatalf("marker: %q, err=%v", got, err)
 	}
 }

@@ -145,6 +145,9 @@ func TestFinishedChangesAreChecked(t *testing.T) {
 func TestSessionFindsTheseCommands(t *testing.T) {
 	user, cache := t.TempDir(), t.TempDir()
 	_, env, err := Claude(user, cache, "/bin/echo", nil, []string{"PATH=/usr/bin:/bin"})
+	if lookup(env, "STACKRUDDER_CLIENT") != "" {
+		t.Error("the launcher owns the client marker")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
