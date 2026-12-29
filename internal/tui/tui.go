@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +23,16 @@ type Actions struct {
 	Install   func(servers bool, out io.Writer) error
 	Uninstall func(out io.Writer) error
 	Status    func() []string // links and servers; slow, so it runs in the background
+	Project   string          // the checkout the interface started in, empty outside one
+	// Components lists what install can add; Toggle adds or removes one of them.
+	Components func() []Component
+	Toggle     func(name string, on bool, out io.Writer) error
+}
+
+// Component is one part that install adds, such as a link or an MCP server.
+type Component struct {
+	Name, Help string
+	On         bool
 }
 
 // Run shows the interface until the user quits.
@@ -49,17 +61,23 @@ type Model struct {
 	projects []Project
 	checks   []finish.Record
 	values   map[string]string
-	status   []string
-	busy     string // the setup command that runs
-	message  string
-	confirm  bool // u was pressed once
-	editing  bool
-	input    string
-	width    int
-	height   int
+	own      map[string]string // the values of Actions.Project
+	// components come first in the Setup tab, then the settings.
+	components []Component
+	project    bool // settings are edited for that project only
+	status     []string
+	busy       string // the setup command that runs
+	message    string
+	confirm    bool // u was pressed once
+	editing    bool
+	input      string
+	width      int
+	height     int
 }
 
 type statusMsg []string
+
+type componentsMsg []Component
 
 type doneMsg struct {
 	output string
@@ -89,6 +107,10 @@ func (m *Model) reload() {
 		errs = append(errs, err.Error())
 		m.values = map[string]string{}
 	}
+	if m.own, err = settings.Project(m.home, m.actions.Project); err != nil {
+		errs = append(errs, err.Error())
+		m.own = map[string]string{}
+	}
 	if len(errs) > 0 {
 		m.message = strings.Join(errs, "; ")
 	}
@@ -98,7 +120,11 @@ func (m Model) loadStatus() tea.Cmd {
 	if m.actions.Status == nil {
 		return nil
 	}
-	return func() tea.Msg { return statusMsg(m.actions.Status()) }
+	status := func() tea.Msg { return statusMsg(m.actions.Status()) }
+	if m.actions.Components == nil {
+		return status
+	}
+	return tea.Batch(status, func() tea.Msg { return componentsMsg(m.actions.Components()) })
 }
 
 func (m Model) Init() tea.Cmd { return m.loadStatus() }
@@ -112,7 +138,16 @@ func (m Model) rows() int {
 	case checksTab:
 		return len(m.checks)
 	}
-	return len(settings.Known)
+	return len(m.components) + len(settings.Known)
+}
+
+// setting is the one under the cursor of the Setup tab, if a setting is there.
+func (m Model) setting() (settings.Setting, bool) {
+	i := m.cursor[setupTab] - len(m.components)
+	if i < 0 || i >= len(settings.Known) {
+		return settings.Setting{}, false
+	}
+	return settings.Known[i], true
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -121,6 +156,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 	case statusMsg:
 		m.status = msg
+	case componentsMsg:
+		m.components = msg
 	case doneMsg:
 		m.busy, m.message = "", strings.TrimSpace(msg.output)
 		if msg.err != nil {
@@ -169,7 +206,27 @@ func (m Model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case workTab:
 			m.open = !m.open && len(m.projects) > 0
 		case setupTab:
-			m.editing, m.input = true, m.values[settings.Known[m.cursor[setupTab]].Name]
+			s, ok := m.setting()
+			if !ok {
+				if m.busy == "" && m.actions.Toggle != nil && m.cursor[setupTab] < len(m.components) {
+					return m.switchComponent(m.components[m.cursor[setupTab]])
+				}
+				break
+			}
+			if len(s.Choices) == 0 {
+				m.editing, m.input = true, m.shown()[s.Name]
+				break
+			}
+			// The default, then each allowed value in turn.
+			next := ""
+			if i := slices.Index(s.Choices, m.shown()[s.Name]); i+1 < len(s.Choices) {
+				next = s.Choices[i+1]
+			}
+			m = m.store(s.Name, next)
+		}
+	case "p":
+		if m.tab == setupTab && m.actions.Project != "" {
+			m.project = !m.project
 		}
 	case "i", "s", "u":
 		if m.tab != setupTab || m.busy != "" || m.actions.Install == nil {
@@ -200,22 +257,61 @@ func (m Model) run(k string) (tea.Model, tea.Cmd) {
 	}
 }
 
+// switchComponent turns one component on or off in the background, then reads them again.
+func (m Model) switchComponent(c Component) (tea.Model, tea.Cmd) {
+	verb := "Adding "
+	if c.On {
+		verb = "Removing "
+	}
+	m.busy = verb + c.Name
+	toggle := m.actions.Toggle
+	return m, func() tea.Msg {
+		var out bytes.Buffer
+		err := toggle(c.Name, !c.On, &out)
+		return doneMsg{out.String(), err}
+	}
+}
+
+// shown holds the values of the scope being edited.
+func (m Model) shown() map[string]string {
+	if m.project {
+		return m.own
+	}
+	return m.values
+}
+
+// store saves one value for the scope being edited; empty means the default.
+func (m Model) store(name, value string) Model {
+	values := maps.Clone(m.shown())
+	values[name] = value
+	var err error
+	if m.project {
+		err = settings.SaveProject(m.home, m.actions.Project, name, value)
+	} else {
+		err = settings.Save(m.home, values)
+	}
+	if err != nil {
+		m.message = "Error: " + err.Error()
+		return m
+	}
+	if m.project {
+		m.own = values
+	} else {
+		m.values = values
+	}
+	m.message = "Saved. New sessions use it."
+	return m
+}
+
 func (m Model) edit(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.Type {
 	case tea.KeyEsc:
 		m.editing = false
 	case tea.KeyEnter:
 		m.editing = false
-		values := map[string]string{}
-		for name, value := range m.values {
-			values[name] = value
+		if s, ok := m.setting(); ok {
+			m = m.store(s.Name, strings.TrimSpace(m.input))
 		}
-		values[settings.Known[m.cursor[setupTab]].Name] = strings.TrimSpace(m.input)
-		if err := settings.Save(m.home, values); err != nil {
-			m.message = "Error: " + err.Error()
-			break
-		}
-		m.values, m.message = values, "Saved. New sessions use it."
 	case tea.KeyBackspace:
 		if r := []rune(m.input); len(r) > 0 {
 			m.input = string(r[:len(r)-1])
@@ -278,8 +374,10 @@ func (m Model) View() string {
 		help = "enter save · esc cancel · ctrl+u clear · an empty value means the default"
 	case m.tab == workTab:
 		help = "enter tasks · " + help
+	case m.tab == setupTab && m.actions.Project != "":
+		help = "enter change · p this project or all · i install · s install with servers · u uninstall · " + help
 	case m.tab == setupTab:
-		help = "enter edit · i install · s install with servers · u uninstall · " + help
+		help = "enter change · i install · s install with servers · u uninstall · " + help
 	}
 	b.WriteString("\n\n" + dim.Render(help))
 	return b.String()
@@ -380,17 +478,44 @@ func (m Model) setupView() []string {
 	default:
 		lines = append(lines, m.status...)
 	}
-	lines = append(lines, "", chosen.Render("Settings")+dim.Render("  a variable set in the shell wins over these"))
-	for i, s := range settings.Known {
-		value := m.values[s.Name]
-		if m.editing && i == m.cursor[setupTab] {
-			value = m.input + "▏"
-		} else if value == "" {
-			value = dim.Render("default")
+	if len(m.components) > 0 {
+		lines = append(lines, "", chosen.Render("Components")+dim.Render("  enter adds or removes one; removing leaves what you added yourself"))
+	}
+	for i, c := range m.components {
+		mark := red.Render("✗")
+		if c.On {
+			mark = green.Render("✓")
 		}
-		lines = append(lines, m.row(i, fmt.Sprintf("%-25s %s", s.Name, value)))
+		lines = append(lines, m.row(i, mark+" "+c.Name))
 		if i == m.cursor[setupTab] {
-			lines = append(lines, dim.Render("    "+s.Help+"; for example "+strings.Join(s.Examples, ", ")))
+			lines = append(lines, dim.Render("    "+c.Help))
+		}
+	}
+	scope := "for all projects"
+	if m.project {
+		scope = "for " + base(m.actions.Project) + " only, over the ones for all projects"
+	}
+	lines = append(lines, "", chosen.Render("Settings "+scope)+dim.Render("  a variable set in the shell wins over these"))
+	for j, s := range settings.Known {
+		i := len(m.components) + j
+		value := m.shown()[s.Name]
+		switch {
+		case m.editing && i == m.cursor[setupTab]:
+			value = m.input + "▏"
+		case value == "" && m.project && m.values[s.Name] != "":
+			value = dim.Render("all projects: " + m.values[s.Name])
+		case value == "":
+			value = dim.Render("default")
+		case m.project && m.values[s.Name] != "":
+			value += dim.Render("  all projects: " + m.values[s.Name])
+		}
+		lines = append(lines, m.row(i, fmt.Sprintf("%-27s %s", s.Name, value)))
+		if i == m.cursor[setupTab] {
+			allowed := "for example " + strings.Join(s.Examples, ", ")
+			if len(s.Choices) > 0 {
+				allowed = "enter steps through " + strings.Join(s.Choices, ", ") + " and the default"
+			}
+			lines = append(lines, dim.Render("    "+s.Help+"; "+allowed))
 		}
 	}
 	return lines

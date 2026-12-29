@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/TheHypnoo/stackrudder/internal/finish"
+	"github.com/TheHypnoo/stackrudder/internal/snapshot"
 	"github.com/TheHypnoo/stackrudder/internal/tui"
 )
 
@@ -25,7 +26,11 @@ func interactive() bool {
 func runUI() int {
 	home, err := stackrudderHome()
 	if err == nil {
-		err = tui.Run(home, tui.Actions{Install: install, Uninstall: uninstall, Status: setupStatus})
+		root := ""
+		if here, err := os.Getwd(); err == nil {
+			root, _ = snapshot.Root(here) // outside a checkout only the values for all projects show
+		}
+		err = tui.Run(home, tui.Actions{Install: install, Uninstall: uninstall, Status: setupStatus, Project: root, Components: components, Toggle: toggle})
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "stackrudder:", err)
@@ -64,20 +69,9 @@ func setupStatus() []string {
 		lines = append(lines, "✗ "+bin+" is not first in this shell's PATH")
 	}
 	for _, client := range clients {
-		path, err := realClient(client)
-		if err != nil {
+		if _, err := realClient(client); err != nil {
 			lines = append(lines, "· "+client+" is not installed")
-			continue
 		}
-		var have []string
-		for _, s := range servers {
-			mark := "✗ "
-			if exec.Command(path, "mcp", "get", s.name).Run() == nil {
-				mark = "✓ "
-			}
-			have = append(have, mark+s.name)
-		}
-		lines = append(lines, fmt.Sprintf("%-7s %s", client+":", strings.Join(have, "  ")))
 	}
 	return lines
 }

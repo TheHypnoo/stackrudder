@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -175,5 +177,60 @@ func TestChecksTellWhenTheCodeChanged(t *testing.T) {
 	m := New(home, Actions{})
 	if v := press(m, "3").View(); !strings.Contains(v, "[code changed since]") {
 		t.Errorf("checks view:\n%s", v)
+	}
+}
+
+// A setting with a few allowed values steps through them, and p saves it for this project only.
+func TestAChoiceStepsAndAProjectKeepsItsOwn(t *testing.T) {
+	home, root := t.TempDir(), "/src/shop"
+	row := slices.IndexFunc(settings.Known, func(s settings.Setting) bool { return s.Name == "STACKRUDDER_CHECK" })
+	keys := []string{"4"}
+	for range row {
+		keys = append(keys, "down")
+	}
+	m := press(New(home, Actions{Project: root}), append(keys, "enter")...)
+	if values, _ := settings.Load(home); values["STACKRUDDER_CHECK"] != "auto" {
+		t.Fatalf("saved %v", values)
+	}
+	m = press(m, "p", "enter", "enter")
+	own, _ := settings.Project(home, root)
+	if values, _ := settings.Load(home); own["STACKRUDDER_CHECK"] != "always" || values["STACKRUDDER_CHECK"] != "auto" {
+		t.Errorf("project %v, all %v", own, values)
+	}
+	if v := m.View(); !strings.Contains(v, "shop") || !strings.Contains(v, "all projects: auto") {
+		t.Errorf("view:\n%s", v)
+	}
+}
+
+// A component goes on or off with enter, in the background, and the list is read again after.
+func TestAComponentIsSwitched(t *testing.T) {
+	var switched []string
+	a := Actions{
+		Status: func() []string { return nil },
+		Components: func() []Component {
+			return []Component{{Name: "server engram", Help: "memory", On: len(switched) == 0}}
+		},
+		Toggle: func(name string, on bool, out io.Writer) error {
+			switched = append(switched, name+" "+strconv.FormatBool(on))
+			return nil
+		},
+	}
+	m, _ := New(t.TempDir(), a).Update(componentsMsg(a.Components()))
+	m = press(m, "4")
+	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if v := m.View(); !strings.Contains(v, "✓ server engram") || !strings.Contains(v, "Removing server engram") || cmd == nil {
+		t.Fatalf("view:\n%s", v)
+	}
+	m, reload := m.Update(cmd())
+	if !slices.Equal(switched, []string{"server engram false"}) || reload == nil {
+		t.Fatalf("switched %v", switched)
+	}
+	for _, msg := range reload().(tea.BatchMsg) {
+		if got, ok := msg().(componentsMsg); ok {
+			m, _ = m.Update(got)
+		}
+	}
+	if v := m.View(); !strings.Contains(v, "✗ server engram") {
+		t.Errorf("not read again:\n%s", v)
 	}
 }
