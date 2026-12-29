@@ -66,3 +66,13 @@ func TestAdditionalClient(t *testing.T) {
 		t.Fatal("unknown client accepted")
 	}
 }
+
+func TestCommandNamesCannotBeShadowed(t *testing.T) {
+	a, _ := adapters.Lookup("claude")
+	for _, name := range []string{"work", "replay", "doctor", "session", "help"} {
+		a.Name = name
+		if validateAdapters(clients.New(a)) == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}

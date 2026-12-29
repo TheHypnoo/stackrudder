@@ -7,7 +7,6 @@ import (
 	"io"
 	"regexp"
 	"slices"
-	"strings"
 )
 
 type Session struct {
@@ -38,13 +37,11 @@ type Catalog struct{ entries []Adapter }
 
 var executable = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
-const reserved = "stackrudder help install uninstall hook work set usage checked doctor review status worker mcp bench pilot session check route observe workflow plan collect run compare replay"
-
 // New checks programmer errors at startup, before a name becomes a symlink.
 func New(entries ...Adapter) Catalog {
 	c := Catalog{}
 	for _, a := range entries {
-		if !executable.MatchString(a.Name) || slices.Contains(strings.Fields(reserved), a.Name) || a.SessionID == "" || a.Prepare == nil || c.Has(a.Name) {
+		if !executable.MatchString(a.Name) || a.Name == "stackrudder" || a.SessionID == "" || a.Prepare == nil || c.Has(a.Name) {
 			panic(fmt.Sprintf("invalid or duplicate client %q", a.Name))
 		}
 		if m := a.MCP; m != nil && (m.Present == nil || m.Add == nil || m.Remove == nil) {

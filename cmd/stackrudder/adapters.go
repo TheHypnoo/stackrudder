@@ -15,6 +15,21 @@ var adapters = clients.New(
 	clients.Adapter{Name: "codex", SessionID: "CODEX_THREAD_ID", Prepare: prepareCodex, Diagnose: diagnoseCodex, MCP: &codexMCP},
 )
 
+func init() {
+	if err := validateAdapters(adapters); err != nil {
+		panic(err)
+	}
+}
+
+func validateAdapters(c clients.Catalog) error {
+	for _, name := range c.Names() {
+		if commands[name] != nil {
+			return fmt.Errorf("client %q conflicts with a CLI command", name)
+		}
+	}
+	return nil
+}
+
 func prepareClaude(s clients.Session) ([]string, []string, error) {
 	return launch.Claude(envOr("CLAUDE_CONFIG_DIR", filepath.Join(s.Home, ".claude")), s.Cache, s.Binary, s.Args, s.Env)
 }

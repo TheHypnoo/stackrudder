@@ -27,7 +27,7 @@ func TestLinkNamedAfterTheClient(t *testing.T) {
 	if err := os.Symlink(binary, filepath.Join(ours, "claude")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(real, "claude"), []byte("#!/bin/sh\necho \"$@\"\n"), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(real, "claude"), []byte("#!/bin/sh\n[ \"$STACKRUDDER_CLIENT\" = claude ] || exit 1\necho \"$@\"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	run := func(env ...string) string {

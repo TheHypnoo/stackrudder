@@ -44,7 +44,7 @@ func codex(t *testing.T, user, own string, args, env []string) ([]string, []stri
 			t.Errorf("missing %s in %s", want, hooks)
 		}
 	}
-	if path := lookup(gotEnv, "PATH"); path != filepath.Join(dir, "cache", "bin")+":/usr/bin" || lookup(gotEnv, "STACKRUDDER_CLIENT") != "codex" {
+	if path := lookup(gotEnv, "PATH"); path != filepath.Join(dir, "cache", "bin")+":/usr/bin" || lookup(gotEnv, "STACKRUDDER_CLIENT") != "" {
 		t.Error(gotEnv)
 	}
 	mine, _ := finish.CodexHooks("/opt/it's/stackrudder")

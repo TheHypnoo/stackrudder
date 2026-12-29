@@ -11,7 +11,7 @@ func TestCatalog(t *testing.T) {
 	if !c.Has("example") || c.Has("unknown") || len(c.Managed()) != 0 || !slices.Equal(c.Links(), []string{"example", "stackrudder"}) {
 		t.Fatal(c)
 	}
-	for _, name := range []string{"", "../unsafe", "stackrudder", "work", "example", "--unsafe"} {
+	for _, name := range []string{"", "../unsafe", "stackrudder", "example", "--unsafe"} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {
 				if recover() == nil {
