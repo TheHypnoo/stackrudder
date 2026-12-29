@@ -857,11 +857,8 @@ func (e session) finishWork(s state, w *work.Work, approved bool) (map[string]an
 				return answer, err
 			}
 			closed += "; " + strings.TrimPrefix(answer["systemMessage"].(string), "StackRudder: ")
-			result := note(closed)
-			if answer[reportKey] != nil { // notes or a doubt the agent acts on now
-				result = report(result)
-			}
-			return e.end(result, w, closed)
+			answer["systemMessage"] = note(closed)["systemMessage"] // keeps whether the agent acts on it now
+			return e.end(answer, w, closed)
 		}
 		return e.end(tell(note(closed)), w, closed)
 	}
