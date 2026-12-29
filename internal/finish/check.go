@@ -16,6 +16,9 @@ import (
 // whole is the change of tracked work at its end.
 func (e session) check(turns []turn, change string, whole bool) (answer map[string]any, blocked bool, err error) {
 	change = fit(change, maxChange)
+	if err := e.progress("preparing", true); err != nil {
+		return nil, false, err
+	}
 	started := time.Now()
 	v, cost, model, err := e.reviewAll(turns, change, whole)
 	defer func() { answer, err = v.withLeft(answer, err) }()
@@ -41,12 +44,12 @@ func (e session) check(turns []turn, change string, whole bool) (answer map[stri
 	switch record.Outcome {
 	case "pass":
 		passed := note(fmt.Sprintf("an independent check found no defect (%.0f s, %s): %s", record.Seconds, record.Model, limit(v.Reason, 600)) + notes)
-		if notes == "" { // the usual result needs no extra turn; the record keeps what it read
+		if notes == "" && whole { // finishWork reports the verdict after archiving
 			return passed, false, nil
 		}
 		return report(passed), false, nil
 	case "defect":
-		body, err := json.Marshal(proof{File: v.File, Test: v.test, Command: v.Command, Tree: record.Tree})
+		body, err := json.Marshal(proof{Partial: e.partial != "", File: v.File, Test: v.test, Command: v.Command, Tree: record.Tree})
 		if err == nil {
 			err = os.WriteFile(filepath.Join(e.dir, proofFile), body, 0o600)
 		}
@@ -77,7 +80,18 @@ func (e session) receipt(r *Record) error {
 	if r.Tree == "" {
 		r.Tree, _ = e.tree.Take() // shortcut: the record is kept without its tree if taking it fails
 	}
-	return appendRecord(filepath.Join(e.logs, "checks.jsonl"), *r)
+	r.Partial = e.partial != ""
+	if err := appendRecord(filepath.Join(e.logs, "checks.jsonl"), *r); err != nil {
+		return err
+	}
+	status := "completed: " + r.Outcome
+	if r.Outcome == "error" {
+		status = "failed"
+	}
+	if r.Partial {
+		status += " (partial)"
+	}
+	return e.progress(status+" — "+limit(r.Reason, 300), false)
 }
 
 // sessionModel is the session's model. Codex names it only when the session starts, so it
@@ -92,7 +106,10 @@ func (e session) sessionModel() string {
 
 // proof is the test that showed a defect, kept until the agent's fix is tried against it.
 // Tree is the code it failed on.
-type proof struct{ File, Test, Command, Tree string }
+type proof struct {
+	File, Test, Command, Tree string
+	Partial                   bool
+}
 
 const proofFile = "proof.json"
 
@@ -120,6 +137,9 @@ func (e session) tryFix() (answer map[string]any, err error) {
 	var p proof
 	if err := json.Unmarshal(body, &p); err != nil {
 		return nil, err
+	}
+	if p.Partial {
+		e.partial = "partial"
 	}
 	// The agent left the code as it was, for example because the test asks for more than the
 	// request, and has told the user so, perhaps in a note: running the test again would show
@@ -166,7 +186,7 @@ func (e session) tryFix() (answer map[string]any, err error) {
 	}
 	switch record.Outcome {
 	case "fixed":
-		return note("the test that showed the defect passes on the fixed code."), nil
+		return report(note("the test that showed the defect passes on the fixed code.")), nil
 	case "not fixed":
 		return map[string]any{"decision": "block", "systemMessage": "StackRudder: the test that showed the defect still fails after the fix.",
 			"reason": fmt.Sprintf("The test that showed the defect, %s, still fails on your code.\n\nCommand: %s\nOutput:\n%s\n\n"+

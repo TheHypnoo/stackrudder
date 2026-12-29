@@ -47,8 +47,11 @@ var commands = map[string]func(invocation) int{
 		return runDoctor(c.out)
 	},
 	"review": func(c invocation) int {
-		if len(c.args) == 1 || len(c.args) == 2 && c.args[1] == "--session" {
-			return runReview(len(c.args) == 2, c.out, c.stderr)
+		if len(c.args) == 1 {
+			return runReview("", c.out, c.stderr)
+		}
+		if len(c.args) == 2 && (c.args[1] == "--session" || c.args[1] == "status") {
+			return runReview(c.args[1], c.out, c.stderr)
 		}
 		return c.invalid()
 	},

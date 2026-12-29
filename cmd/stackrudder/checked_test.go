@@ -42,4 +42,13 @@ func TestCheckedCommand(t *testing.T) {
 	if code := run([]string{"checked", "HEAD~1"}, nil, &bytes.Buffer{}, &bytes.Buffer{}); code != 1 {
 		t.Error("a later check that did not pass must win")
 	}
+	for _, outcome := range []string{"pass", "fixed"} {
+		line := `{"session":"s","outcome":"` + outcome + `","partial":true,"tree":"` + checked + `"}`
+		if err := os.WriteFile(filepath.Join(home, "checks", "checks.jsonl"), []byte(line+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if code := run([]string{"checked", "HEAD~1"}, nil, &bytes.Buffer{}, &bytes.Buffer{}); code != 1 {
+			t.Errorf("partial %s passed merge gate", outcome)
+		}
+	}
 }

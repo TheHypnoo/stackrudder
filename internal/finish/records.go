@@ -14,6 +14,7 @@ import (
 
 // Record is one line of checks.jsonl, next to the session states.
 type Record struct {
+	Partial bool      `json:"partial,omitempty"` // does not satisfy the final merge check
 	Session string    `json:"session"`
 	Outcome string    `json:"outcome"` // pass, unverified, defect, unproven or error; fixed or not fixed for a fix tried against the defect's test
 	Reason  string    `json:"reason,omitempty"`

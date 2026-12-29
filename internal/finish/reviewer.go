@@ -113,7 +113,12 @@ func (e session) reviewer(client, input, model, effort string, deep bool, setup 
 			}
 		}
 	}()
-	runErr := cmd.Run()
+	runErr := cmd.Start()
+	if runErr == nil {
+		// Do not announce a running reviewer until the executable has started.
+		_ = e.progress("running", true)
+		runErr = cmd.Wait()
+	}
 	stream := stdout.Bytes()
 	if exit, ok := runErr.(*exec.ExitError); ok {
 		exit.Stderr = stderr.Bytes()

@@ -36,6 +36,10 @@ func runChecked(args []string, out, stderr io.Writer) int {
 		if r.Tree != want {
 			continue
 		}
+		if r.Partial {
+			fmt.Fprintf(out, "partial %s: final review still required\n", r.Outcome)
+			return 1
+		}
 		fmt.Fprintf(out, "%s: %s (%s)\n", r.Outcome, r.Reason, r.Model)
 		if r.Outcome == "pass" || r.Outcome == "fixed" {
 			return 0

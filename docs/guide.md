@@ -27,7 +27,8 @@ normally don't need one. Run `stackrudder work` for the task commands.
 When offered a check, choose **Check it** for this change, **Check all this
 session** for this and later risky changes, or **Not now** to defer.
 The reviewer starts when the agent stops. You can also ask the agent to
-review the current change.
+review work in progress without closing it. Ask for the status with
+`stackrudder review status` rather than requesting a second review.
 
 A failing test goes back to the agent. A passing review means no defect
 was demonstrated, not that every test ran. [Read the outcomes](checks.md).

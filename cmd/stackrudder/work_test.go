@@ -99,3 +99,31 @@ func TestSetForOneCheckout(t *testing.T) {
 		t.Errorf("%d %s", code, stderr.String())
 	}
 }
+
+func TestReviewStatusCommand(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("STACKRUDDER_HOME", home)
+	t.Setenv("STACKRUDDER_CLIENT", "codex")
+	t.Setenv("CODEX_THREAD_ID", "local")
+	t.Setenv("STACKRUDDER_CHECK", "")
+	dir := filepath.Join(home, "checks", "local")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check := func(args []string, code int, want string) {
+		t.Helper()
+		var out, stderr bytes.Buffer
+		if got := run(args, nil, &out, &stderr); got != code || !strings.Contains(out.String()+stderr.String(), want) {
+			t.Fatalf("%v: %d %s%s", args, got, out.String(), stderr.String())
+		}
+	}
+	check([]string{"review", "status"}, 0, "none")
+	check([]string{"review"}, 0, "requested")
+	check([]string{"review", "status"}, 0, "requested")
+	check([]string{"review", "status"}, 0, "requested")
+	t.Setenv("STACKRUDDER_CHECK", "off")
+	check([]string{"review"}, 1, "disabled")
+}

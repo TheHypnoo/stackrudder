@@ -154,7 +154,7 @@ func TestReviewerHasItsOwnTemporaryFolder(t *testing.T) {
 
 func TestCheckVerdicts(t *testing.T) {
 	for name, c := range map[string]struct{ reviewer, decision, message string }{
-		"pass":                 {answer("pass", "false", "ok"), "", "found no defect"}, // the usual result does not interrupt
+		"pass":                 {answer("pass", "false", "ok"), "relay", "found no defect"},
 		"proven":               {answer("defect", "true", "Exit code 1 want 2"), "block", "failing test: why"},
 		"test passed":          {answer("defect", "false", "ok"), "relay", "could not prove"},
 		"no such command":      {answer("defect", "true", "Exit code 127 not found"), "relay", "could not prove"},
@@ -530,9 +530,9 @@ func TestEndedWorkGoesToMemory(t *testing.T) {
 	if _, err := s.Done(1, ""); err != nil {
 		t.Fatal(err)
 	}
-	// The session does not stop again for it: the record comes with the user's next message, once.
-	if got := p.hook("stop", map[string]any{"last_assistant_message": "Done"}); got["decision"] != "" || !strings.Contains(got["systemMessage"], "tracked work finished") {
-		t.Errorf("the end of the work stopped the session: %v", got)
+	// Announce the verdict now; the work record still arrives once on the next prompt.
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Done"}); decisionOf(got) != "relay" || !strings.Contains(got["systemMessage"], "tracked work finished") {
+		t.Errorf("the end of the work did not announce the verdict: %v", got)
 	}
 	context := p.hook("prompt", map[string]any{"prompt": "Next thing"})["hookSpecificOutput"]
 	for _, want := range []string{"memory", "Goal: Add B", "B lives in b.go, not in a.go"} {
@@ -727,7 +727,7 @@ END`
 
 func TestCodexVerdicts(t *testing.T) {
 	for name, c := range map[string]struct{ reviewer, decision, message string }{
-		"pass":            {codexAnswer("pass", "0"), "", "found no defect"},
+		"pass":            {codexAnswer("pass", "0"), "relay", "found no defect"},
 		"proven":          {codexAnswer("defect", "1"), "block", "failing test: why"},
 		"test passed":     {codexAnswer("defect", "0"), "relay", "could not prove"},
 		"no such command": {codexAnswer("defect", "127"), "relay", "could not prove"},
@@ -1217,7 +1217,7 @@ fi`)
 		t.Fatalf("got %v", got)
 	}
 	p.write("b.go", "package a // fixed\n")
-	if got := p.hook("stop", map[string]any{"last_assistant_message": "Fixed"}); got["decision"] != "" || !strings.Contains(got["systemMessage"], "passes on the fixed code") {
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Fixed"}); decisionOf(got) != "relay" || !strings.Contains(got["systemMessage"], "passes on the fixed code") {
 		t.Fatalf("got %v", got)
 	}
 	if seen, _ := os.ReadFile(p.seen); !strings.Contains(string(seen), "check it") {
@@ -1668,7 +1668,7 @@ func TestTheUserChoosesWhoReviews(t *testing.T) {
 		decision          string
 	}{
 		"codex in claude":   {"", "codex", []string{"codex"}, "block"},
-		"claude in codex":   {"codex", "claude", []string{"claude"}, ""},
+		"claude in codex":   {"codex", "claude", []string{"claude"}, "relay"},
 		"both":              {"", "both", []string{"claude", "codex"}, "block"},
 		"the session's own": {"codex", "", []string{"codex"}, "block"},
 	} {

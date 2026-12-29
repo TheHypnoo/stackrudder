@@ -15,7 +15,7 @@ import (
 	"github.com/TheHypnoo/stackrudder/internal/work"
 )
 
-const reviewPrompt = `Another engineer worked on the request below and reports it as finished. You are the independent check before the user relies on it. You are in a disposable copy of the project.
+const reviewPrompt = `%s You are the independent check before the user relies on it. You are in a disposable copy of the project.
 
 Look for behavior that the request asks for, or that existing users of this code rely on, and that the change gets wrong or leaves out. Read first: the change, the code around it, and the inputs and callers the request reaches. Build or run tests only to prove a concrete suspicion that reading gave you, since a build of a large project takes minutes; when reading leaves no suspicion, accept without building.
 
@@ -70,7 +70,11 @@ func (e session) review(client string, turns []turn, change, model, effort strin
 			fmt.Fprintf(&conversation, "<engineer>\n%s\n</engineer>\n", t.Agent)
 		}
 	}
-	return e.reviewer(client, fmt.Sprintf(reviewPrompt, conversation.String(), change)+focus(change), model, effort, deep, nil)
+	scope := e.partial
+	if scope == "" {
+		scope = "Another engineer worked on the request below and reports it as finished."
+	}
+	return e.reviewer(client, fmt.Sprintf(reviewPrompt, scope, conversation.String(), change)+focus(change), model, effort, deep, nil)
 }
 
 // ownClient is the client the session runs in.
