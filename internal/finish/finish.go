@@ -332,7 +332,9 @@ func Hook(event, home string, in io.Reader, out io.Writer) error {
 		// shortcut: a usage record that fails is lost without a word, because any error here
 		// would make the client drop the check's answer; report it if records go missing.
 		_ = e.account()
-		answer, err = e.stop()
+		if answer, err = e.stop(); err == nil {
+			answer, err = e.forAgent(answer)
+		}
 	default:
 		err = fmt.Errorf("unknown event %q", event)
 	}
@@ -928,7 +930,11 @@ func (e session) check(turns []turn, change string, whole bool) (answer map[stri
 	}
 	switch record.Outcome {
 	case "pass":
-		return report(note(fmt.Sprintf("an independent check found no defect (%.0f s, %s): %s", record.Seconds, record.Model, limit(v.Reason, 600)) + notes)), false, nil
+		passed := note(fmt.Sprintf("an independent check found no defect (%.0f s, %s): %s", record.Seconds, record.Model, limit(v.Reason, 600)) + notes)
+		if notes == "" { // the usual result needs no extra turn; the record keeps what it read
+			return passed, false, nil
+		}
+		return report(passed), false, nil
 	case "defect":
 		body, err := json.Marshal(proof{File: v.File, Test: v.test, Command: v.Command, Tree: record.Tree})
 		if err == nil {
@@ -1046,7 +1052,7 @@ func (e session) tryFix() (answer map[string]any, err error) {
 	}
 	switch record.Outcome {
 	case "fixed":
-		return report(note("the test that showed the defect passes on the fixed code.")), nil
+		return note("the test that showed the defect passes on the fixed code."), nil
 	case "not fixed":
 		return map[string]any{"decision": "block", "systemMessage": "StackRudder: the test that showed the defect still fails after the fix.",
 			"reason": fmt.Sprintf("The test that showed the defect, %s, still fails on your code.\n\nCommand: %s\nOutput:\n%s\n\n"+
@@ -1054,6 +1060,56 @@ func (e session) tryFix() (answer map[string]any, err error) {
 				p.File, p.Command, limit(output, 3_000))}, nil
 	}
 	return report(note("the test that showed the defect could not be run again: " + limit(record.Reason, 200))), nil
+}
+
+// agentFile holds a long message for the agent, so that the box the user sees stays short.
+const agentFile = "for-agent.md"
+
+// forAgent shortens what the user sees of a stop: Claude Code and Orca show the reason,
+// which is written for the agent, so a long one moves to agentFile in the session's folder
+// and the reason keeps one line per result and where to read the rest.
+func (e session) forAgent(answer map[string]any) (map[string]any, error) {
+	if answer == nil {
+		return nil, nil
+	}
+	reason, ok := answer["reason"].(string)
+	if !ok || len(reason) <= 400 {
+		return answer, nil
+	}
+	headline := ""
+	if text, ok := answer["systemMessage"].(string); ok {
+		headline = headlines(text)
+	}
+	file := filepath.Join(e.dir, agentFile)
+	if err := os.WriteFile(file, []byte(reason+"\n"), 0o600); err != nil {
+		return nil, err
+	}
+	if headline == "" {
+		first, _, _ := strings.Cut(reason, "\n")
+		headline = "StackRudder: " + sentences(first, 200)
+	}
+	answer["reason"] = headline + "\n(For the agent: StackRudder's full message is in " + file + ". Read all of it and do what it says.)"
+	return answer, nil
+}
+
+// headlines keeps of each result its first part, before the details, and counts the notes.
+func headlines(text string) string {
+	var lines []string
+	notes := 0
+	for _, line := range strings.Split(text, "\n") {
+		if rest, ok := strings.CutPrefix(line, "StackRudder: "); ok {
+			first, _, _ := strings.Cut(rest, ": ")
+			lines = append(lines, "StackRudder: "+strings.TrimSuffix(first, "."))
+		} else if strings.HasPrefix(line, "- ") {
+			notes++
+		} else if strings.HasPrefix(line, "StackRudder ") { // a line of its own, such as a copy left behind
+			lines = append(lines, sentences(line, 200))
+		}
+	}
+	if notes > 0 {
+		lines = append(lines, fmt.Sprintf("StackRudder: %d notes on maintainability, for the agent to look at", notes))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func note(text string) map[string]any {

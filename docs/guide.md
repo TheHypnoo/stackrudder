@@ -202,7 +202,11 @@ maintainability, such as unclear names or duplicated logic, which never send the
 back. The agent checks each note about its own change against the code, fixes those that
 hold, tells you which it dropped and why, leaves those marked "Pre-existing:"
 for you, and then tells you the result in a short extra turn,
-because some programs, such as Orca, do not show a hook's own message. A check runs while its reviewer keeps
+because some programs, such as Orca, do not show a hook's own message. That turn starts
+with one line per result, which Claude Code and Orca show as the hook's feedback; the
+rest, written for the agent, is in `for-agent.md` in the session's folder. A check that
+passes without notes, or a fix that makes its failing test pass, does not take that turn:
+it shows only as the hook's message and in the interface's Final checks. A check runs while its reviewer keeps
 working and stops once it has done nothing for eleven minutes, longer than Claude Code lets one
 command run; twenty minutes in all is the ceiling, or an hour in an Orca worker, which nobody
 waits for. A check that fails or stops never blocks you. In Claude Code StackRudder picks the reviewer for each change: Sonnet at
