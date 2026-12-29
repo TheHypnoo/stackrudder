@@ -1008,11 +1008,11 @@ func TestMachineMessagesAreNotRequests(t *testing.T) {
 }
 
 func TestOrcaWorkerCheckGetsLonger(t *testing.T) {
-	if got := reviewLimit(); got != checkLimit {
+	if got := reviewLimit("claude", false); got != checkLimit {
 		t.Errorf("an ordinary session gets %s", got)
 	}
 	t.Setenv("ORCA_TERMINAL_HANDLE", "structworker_61dd31a8")
-	if got := reviewLimit(); got != workerLimit || workerLimit <= checkLimit {
+	if got := reviewLimit("claude", false); got != workerLimit || workerLimit <= checkLimit {
 		t.Errorf("a worker gets %s", got)
 	}
 	for _, h := range hooks {
@@ -1580,12 +1580,20 @@ func TestAgentFixesTheNotes(t *testing.T) {
 func TestLimitsAreTheUsers(t *testing.T) {
 	t.Setenv("ORCA_TERMINAL_HANDLE", "")
 	t.Setenv("STACKRUDDER_REVIEW_MINUTES", "40")
-	if got := reviewLimit(); got != 40*time.Minute {
+	if got := reviewLimit("claude", false); got != 40*time.Minute {
 		t.Errorf("limit %s", got)
 	}
 	t.Setenv("STACKRUDDER_REVIEW_MINUTES", "500")
-	if got := reviewLimit(); got != workerLimit {
+	if got := reviewLimit("claude", false); got != workerLimit {
 		t.Errorf("past the hook's timeout: %s", got)
+	}
+	// Claude ran out of time on large perry changes that Codex checked in 11 minutes.
+	t.Setenv("STACKRUDDER_REVIEW_MINUTES", "")
+	if got := reviewLimit("claude", true); got != deepLimit || deepLimit <= checkLimit || deepLimit > workerLimit {
+		t.Errorf("a Claude check of a large change: %s", got)
+	}
+	if got := reviewLimit("codex", true); got != checkLimit {
+		t.Errorf("a Codex check of a large change: %s", got)
 	}
 	home := t.TempDir()
 	state := filepath.Join(home, "checks", "s1", "state.json")
@@ -1704,5 +1712,48 @@ esac`)
 				t.Errorf("reviewers %v, want %v", clients, c.calls)
 			}
 		})
+	}
+}
+
+// A session that never got a request kept its folder forever, and a killed snapshot left
+// its index folder behind.
+func TestPruneRemovesWhatSessionsLeft(t *testing.T) {
+	dir := t.TempDir()
+	old, now := time.Now().Add(-8*24*time.Hour), time.Now()
+	for path, at := range map[string]time.Time{
+		"checks/never/objects/ab/cd": old,
+		"checks/never":               old,
+		"checks/fresh/objects/ab/cd": now,
+		"checks/live/state.json":     now,
+		"checks/live/index-1/index":  now.Add(-2 * time.Hour),
+		"checks/live/index-1":        now.Add(-2 * time.Hour),
+		"checks/live/index-2/index":  now,
+		"work/shop-1/index-3/index":  now.Add(-2 * time.Hour),
+		"work/shop-1/index-3":        now.Add(-2 * time.Hour),
+	} {
+		full := filepath.Join(dir, path)
+		if filepath.Base(path) != "never" && !strings.HasPrefix(filepath.Base(path), "index-") {
+			if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(full, []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_ = at
+	}
+	for path, at := range map[string]time.Time{"checks/never": old, "checks/live/index-1": now.Add(-2 * time.Hour), "work/shop-1/index-3": now.Add(-2 * time.Hour)} {
+		if err := os.Chtimes(filepath.Join(dir, path), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Prune(dir); err != nil {
+		t.Fatal(err)
+	}
+	for path, kept := range map[string]bool{"checks/never": false, "checks/fresh": true, "checks/live/state.json": true,
+		"checks/live/index-1": false, "checks/live/index-2": true, "work/shop-1/index-3": false} {
+		if _, err := os.Stat(filepath.Join(dir, path)); (err == nil) != kept {
+			t.Errorf("%s: kept %v, want %v", path, err == nil, kept)
+		}
 	}
 }

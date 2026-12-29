@@ -38,10 +38,12 @@ const (
 // written nothing for idleLimit, longer than Claude Code lets one command run. checkLimit
 // and workerLimit are only a ceiling, which the hook's own timeout needs: an Orca worker's
 // reviewer gets more, since nobody waits for it and on a large project a fourth of its
-// checks were still building and testing after 6 minutes. Variables only for tests.
+// checks were still building and testing after 6 minutes. A Claude reviewer of a risky or
+// large change gets deepLimit: on large perry changes it ran out of 20 minutes where Codex
+// took at most 11. Variables only for tests.
 var (
-	idleLimit               = 11 * time.Minute
-	checkLimit, workerLimit = 20 * time.Minute, 60 * time.Minute
+	idleLimit                          = 11 * time.Minute
+	checkLimit, deepLimit, workerLimit = 20 * time.Minute, 40 * time.Minute, 60 * time.Minute
 )
 
 // orcaWorker reports whether an Orca coordinator started this session, which Orca names so.
@@ -51,12 +53,15 @@ func orcaWorker() bool {
 
 // reviewLimit is the longest this session's reviewer may run. The user's choice stays
 // within workerLimit, which the Stop hook's timeout allows for.
-func reviewLimit() time.Duration {
+func reviewLimit(client string, deep bool) time.Duration {
 	if n, err := strconv.Atoi(os.Getenv("STACKRUDDER_REVIEW_MINUTES")); err == nil && n > 0 {
 		return min(time.Duration(n)*time.Minute, workerLimit)
 	}
 	if orcaWorker() {
 		return workerLimit
+	}
+	if client == "claude" && deep {
+		return deepLimit
 	}
 	return checkLimit
 }
@@ -241,17 +246,20 @@ type session struct {
 
 // Record is one line of checks.jsonl, next to the session states.
 type Record struct {
-	Session string   `json:"session"`
-	Outcome string   `json:"outcome"` // pass, unverified, defect, unproven or error; fixed or not fixed for a fix tried against the defect's test
-	Reason  string   `json:"reason,omitempty"`
-	Notes   []string `json:"notes,omitempty"`
-	CostUSD float64  `json:"cost_usd"`
-	Tokens  int      `json:"tokens,omitempty"` // instead of a cost, from Codex, which bills by plan or by its own prices
-	Root    string   `json:"root,omitempty"`
-	Tree    string   `json:"tree,omitempty"` // the files that were checked, as a Git tree
-	Changed bool     `json:"-"`              // the checkout differs from Tree now, for readers that compare them
-	Seconds float64  `json:"seconds"`
-	Model   string   `json:"model,omitempty"` // the reviewer's model and effort
+	Session string    `json:"session"`
+	Outcome string    `json:"outcome"` // pass, unverified, defect, unproven or error; fixed or not fixed for a fix tried against the defect's test
+	Reason  string    `json:"reason,omitempty"`
+	Notes   []string  `json:"notes,omitempty"`
+	CostUSD float64   `json:"cost_usd"`
+	Tokens  int       `json:"tokens,omitempty"` // instead of a cost, from Codex, which bills by plan or by its own prices
+	Root    string    `json:"root,omitempty"`
+	Tree    string    `json:"tree,omitempty"` // the files that were checked, as a Git tree
+	Changed bool      `json:"-"`              // the checkout differs from Tree now, for readers that compare them
+	Seconds float64   `json:"seconds"`
+	Model   string    `json:"model,omitempty"` // the reviewer's model and effort
+	File    string    `json:"file,omitempty"`  // the proof test of a defect
+	Command string    `json:"command,omitempty"`
+	At      time.Time `json:"at,omitzero"` // missing in records written before it was added
 }
 
 // codex reports whether the session's client is Codex.
@@ -900,6 +908,9 @@ func (e session) check(turns []turn, change string, whole bool) (answer map[stri
 	v, cost, model, err := e.reviewAll(turns, change, whole)
 	defer func() { answer, err = v.withLeft(answer, err) }()
 	record := Record{Session: e.Session, Tree: v.tree, Outcome: v.Verdict, Reason: v.Reason, Notes: v.Notes, CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds(), Model: model}
+	if v.Verdict == "defect" {
+		record.File, record.Command = v.File, v.Command
+	}
 	if err != nil {
 		record.Outcome, record.Reason = "error", err.Error()
 	} else if v.Verdict == "pass" && !v.looked { // a sandbox that denied everything is not a review
@@ -946,7 +957,7 @@ func (v verdict) withLeft(answer map[string]any, err error) (map[string]any, err
 
 // receipt records which files were checked, so that a later change to them shows, and keeps the record.
 func (e session) receipt(r *Record) error {
-	r.Root = e.tree.Root
+	r.Root, r.At = e.tree.Root, time.Now()
 	if r.Tree == "" {
 		r.Tree, _ = e.tree.Take() // shortcut: the record is kept without its tree if taking it fails
 	}
@@ -1009,7 +1020,7 @@ func (e session) tryFix() (answer map[string]any, err error) {
 	started := time.Now()
 	client := reviewers(false)[0]
 	model, effort := e.reviewChoice(client, false) // it only runs the failing test again
-	v, cost, err := e.reviewer(client, fmt.Sprintf(fixPrompt, p.File, p.Command), model, effort, func(project string) error {
+	v, cost, err := e.reviewer(client, fmt.Sprintf(fixPrompt, p.File, p.Command), model, effort, false, func(project string) error {
 		file := filepath.Join(project, p.File)
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 			return err
@@ -1158,6 +1169,38 @@ func Prune(home string) error {
 		}
 		if time.Since(info.ModTime()) > time.Duration(days)*24*time.Hour {
 			if err := os.RemoveAll(filepath.Dir(path)); err != nil {
+				return err
+			}
+		}
+	}
+	return pruneLeft(home, time.Duration(days)*24*time.Hour)
+}
+
+// pruneLeft removes the folders of sessions that never got a request once they are as old
+// as a session's state may be, and the index folders that a killed snapshot left.
+func pruneLeft(home string, age time.Duration) error {
+	sessions, err := filepath.Glob(filepath.Join(home, "checks", "*"))
+	if err != nil {
+		return err
+	}
+	indexes, err := filepath.Glob(filepath.Join(home, "*", "*", "index-*"))
+	if err != nil {
+		return err
+	}
+	for _, path := range slices.Concat(sessions, indexes) {
+		info, err := os.Stat(path)
+		if err != nil || !info.IsDir() {
+			continue // checks.jsonl, or removed meanwhile
+		}
+		if _, err := os.Stat(filepath.Join(path, "state.json")); err == nil {
+			continue // Prune judges a session by its state
+		}
+		limit := age
+		if strings.HasPrefix(filepath.Base(path), "index-") {
+			limit = time.Hour // a snapshot takes seconds
+		}
+		if time.Since(info.ModTime()) > limit {
+			if err := os.RemoveAll(path); err != nil {
 				return err
 			}
 		}
