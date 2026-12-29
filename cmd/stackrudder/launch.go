@@ -65,6 +65,9 @@ func start(client string, args []string) error {
 	if err := settings.Apply(records, root); err != nil {
 		return err
 	}
+	if err := work.Prune(records); err != nil {
+		fmt.Fprintln(os.Stderr, "stackrudder:", err) // a wrong setting does not keep the client from starting
+	}
 	env := os.Environ()
 	switch client {
 	case "claude":

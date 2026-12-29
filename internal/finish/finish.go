@@ -787,18 +787,38 @@ func (e session) finishWork(s state, w *work.Work, approved bool) (map[string]an
 					return nil, err
 				}
 				closed += "; " + strings.TrimPrefix(answer["systemMessage"].(string), "StackRudder: ")
-				return tell(note(closed)), e.work.Archive(closed)
+				return e.end(tell(note(closed)), w, closed)
 			}
 			answer, blocked, err := e.check(turns, change)
 			if err != nil || blocked {
 				return answer, err
 			}
 			closed += "; " + strings.TrimPrefix(answer["systemMessage"].(string), "StackRudder: ")
-			return report(note(closed)), e.work.Archive(closed)
+			return e.end(report(note(closed)), w, closed)
 		}
-		return tell(note(closed)), e.work.Archive(closed)
+		return e.end(tell(note(closed)), w, closed)
 	}
-	return note(closed), e.work.Archive(closed)
+	return e.end(note(closed), w, closed)
+}
+
+// memoryAsk has the agent keep what tracked work learned, since its record here is only a backup.
+const memoryAsk = "(For the agent: this tracked work has ended, and StackRudder keeps its record below only as a backup. If you have a memory tool, save there once its goal, the decisions in its notes and the result.)"
+
+// end archives the tracked work and hands it to the agent's memory.
+func (e session) end(answer map[string]any, w *work.Work, outcome string) (map[string]any, error) {
+	if err := e.work.Archive(outcome); err != nil {
+		return nil, err
+	}
+	w.Notes = append(w.Notes, outcome)
+	answer = told(report(answer))
+	reason, relayed := strings.CutSuffix(answer["reason"].(string), relayAsk)
+	if relayed {
+		reason += "(For the agent: tell the user this result in one or two sentences in their language, and change nothing unless they ask.)\n\n"
+	} else {
+		reason += "\n\n"
+	}
+	answer["reason"] = reason + memoryAsk + "\n\n" + w.Text(true, e.work.Tree.Branch())
+	return answer, nil
 }
 
 func open(w *work.Work) int {

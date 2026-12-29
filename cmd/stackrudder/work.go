@@ -138,7 +138,7 @@ func workCommand(name string, args []string, out io.Writer) error {
 			return errors.New("a reason is required")
 		}
 		if err = store.Archive("abandoned: " + rest(0)); err == nil {
-			fmt.Fprintln(out, "Tracking ended. The record is kept.")
+			fmt.Fprintln(out, "Tracking ended. StackRudder keeps the record only as a backup: if you have a memory tool, save there once the goal, the decisions and why the work stopped.")
 		}
 		return err
 	default:
