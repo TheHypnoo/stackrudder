@@ -22,16 +22,23 @@ jobs:
           go-version-file: go.mod
       - run: go test ./...
       - run: sh scripts/test-install.sh
+      - run: sh scripts/test-download.sh
       - run: sh scripts/package.sh dist
+      - name: Verify the reviewed formula and release notes
+        run: |
+          sh scripts/formula.sh "$GITHUB_REF_NAME" dist > "$RUNNER_TEMP/stackrudder.rb"
+          diff -u Formula/stackrudder.rb "$RUNNER_TEMP/stackrudder.rb"
+          test -s "docs/releases/$GITHUB_REF_NAME.md"
       - name: Check the Linux archive in a fresh home
         run: |
           cd dist
           sha256sum -c SHA256SUMS
           tar -xzf stackrudder-linux-amd64.tar.gz
-          export HOME="$(mktemp -d)"
+          HOME=$(mktemp -d)
+          export HOME
           sh stackrudder-linux-amd64/install.sh
           "$HOME/.local/bin/stackrudder" --help
       - name: Upload to a draft for manual review
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes dist/*.tar.gz dist/SHA256SUMS
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --draft --notes-file "docs/releases/$GITHUB_REF_NAME.md" dist/*.tar.gz dist/SHA256SUMS
