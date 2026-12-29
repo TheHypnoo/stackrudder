@@ -198,7 +198,13 @@ func (e session) reviewer(input, model, effort string, setup func(project string
 	}
 	cmd := exec.CommandContext(ctx, client, args...)
 	cmd.Dir, cmd.Stdin = project, strings.NewReader(input)
-	cmd.Env = append(os.Environ(), "STACKRUDDER_CHECK=off") // the reviewer's own session is not reviewed
+	// Claude Code's sandbox would give it the temporary folder that the user's other sessions share.
+	temp := filepath.Join(scratch, "tmp")
+	if err := os.Mkdir(temp, 0o700); err != nil {
+		return verdict{}, 0, err
+	}
+	// The reviewer's own session is not reviewed.
+	cmd.Env = append(os.Environ(), "STACKRUDDER_CHECK=off", "TMPDIR="+temp, "CLAUDE_CODE_TMPDIR="+temp)
 	ownGroup(cmd)
 	cmd.WaitDelay = 5 * time.Second // a child that keeps the output open does not hold the hook
 	var stdout, stderr bytes.Buffer

@@ -111,6 +111,33 @@ cat <<'END'
 END`
 }
 
+// Claude Code's sandbox gives every session of a user the same temporary folder, where
+// reviewers overwrote other sessions' scratch files.
+func TestReviewerHasItsOwnTemporaryFolder(t *testing.T) {
+	for _, client := range []string{"claude", "codex"} {
+		dirs := filepath.Join(t.TempDir(), "dirs")
+		p := setup(t, `for d in "$TMPDIR" "$CLAUDE_CODE_TMPDIR"; do test -d "$d" && echo "$d"; done > '`+dirs+`'`+"\n"+answer("pass", "false", "ok"))
+		t.Setenv("STACKRUDDER_CLIENT", client)
+		p.hook("start", nil)
+		p.hook("prompt", map[string]any{"prompt": "Add B"})
+		p.write("b.go", "package a // new\n")
+		p.hook("stop", map[string]any{"last_assistant_message": "Added B. Risk: high (x)"})
+		body, err := os.ReadFile(dirs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Fields(string(body))
+		if len(got) != 2 {
+			t.Fatalf("%s: the reviewer's temporary folders are not set or do not exist: %q", client, got)
+		}
+		for _, dir := range got {
+			if !strings.Contains(dir, copyPrefix) {
+				t.Errorf("%s: a temporary folder outside the reviewer's copy: %s", client, dir)
+			}
+		}
+	}
+}
+
 func TestCheckVerdicts(t *testing.T) {
 	for name, c := range map[string]struct{ reviewer, decision, message string }{
 		"pass":                 {answer("pass", "false", "ok"), "relay", "found no defect"},
