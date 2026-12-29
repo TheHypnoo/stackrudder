@@ -63,10 +63,14 @@ func check(name, value string) error {
 // Groups are the sections of the settings, in the order the interface shows them.
 var Groups = []string{"Final check", "Models", "MCP servers", "Instructions", "Records"}
 
+// efforts are the reasoning levels offered; each client takes its own, so others can be typed.
+var efforts = []string{"low", "medium", "high", "xhigh", "max"}
+
 // Known lists the options a session reads, as the table in docs/guide.md describes them.
 var Known = []Setting{
 	{Name: "STACKRUDDER_MCP", Label: "Servers always loaded", Group: "MCP servers", Help: "MCP servers that Claude always loads, separated by commas", Default: "only the servers your instructions name; the others answer through stackrudder mcp", Examples: []string{"engram,codegraph", "all"}, List: true, Means: map[string]string{"all": "every server, as without StackRudder"}},
 	{Name: "STACKRUDDER_HELPER_MODEL", Label: "Model for MCP questions", Group: "MCP servers", Help: "Model of the helper that answers and makes changes through stackrudder mcp", Default: "Haiku to read and Sonnet to change, or Opus with the best models", Examples: []string{"sonnet", "opus"}},
+	{Name: "STACKRUDDER_HELPER_EFFORT", Label: "Effort for MCP questions", Group: "MCP servers", Help: "Reasoning effort of the helper behind stackrudder mcp", Default: "the model's own", Examples: efforts},
 	{Name: "STACKRUDDER_MCP_WRITE", Label: "Servers that change without asking", Group: "MCP servers", Help: "MCP servers whose changes run without asking each time, separated by commas", Default: "none: you approve each change through a server", Examples: []string{"pencil"}, List: true},
 	{Name: "STACKRUDDER_CHECK", Label: "When it runs", Group: "Final check", Help: "When the final check runs", Default: "ask you before a risky change is checked", Examples: []string{"auto", "always", "off"}, Choices: []string{"auto", "always", "off"}, Means: map[string]string{
 		"auto": "check a risky change without asking", "always": "check every change", "off": "never check"}},
@@ -78,8 +82,11 @@ var Known = []Setting{
 		"best": "only the best: Opus in Claude and the newest Astra in Codex for every reviewer, worker and helper"}},
 	{Name: "STACKRUDDER_OTHER_MODEL", Label: "Model of the other client", Group: "Models", Help: "Model of Codex in a Claude session, or of Claude in a Codex one, when it reviews or works for the session", Default: "Opus or the newest Codex model to review; Sonnet or the newest Sol to work", Examples: []string{"opus", "sonnet", "gpt-6.3-astra"}},
 	{Name: "STACKRUDDER_ADVISOR", Label: "Claude advisor", Group: "Models", Help: "Claude's advisor model", Default: "no advisor", Examples: []string{"opus", "fable"}},
-	{Name: "STACKRUDDER_REVIEW_EFFORT", Label: "Reviewer effort", Group: "Final check", Help: "Reasoning effort of the reviewer", Default: "low for a usual change; medium for a risky or large one, and always in Codex", Examples: []string{"low", "medium", "high"}},
-	{Name: "STACKRUDDER_WORKER_EFFORT", Label: "Codex worker effort", Group: "Models", Help: "Reasoning effort of Codex's worker", Default: "the model's own", Examples: []string{"low", "high"}},
+	{Name: "STACKRUDDER_REVIEW_EFFORT", Label: "Reviewer effort", Group: "Final check", Help: "Reasoning effort of the reviewer", Default: "low for a usual change; medium for a risky or large one, and always in Codex", Examples: efforts},
+	{Name: "STACKRUDDER_WORKER_EFFORT", Label: "Worker effort", Group: "Models", Help: "Reasoning effort of the worker, in Claude and in Codex", Default: "the model's own", Examples: efforts},
+	{Name: "STACKRUDDER_OTHER_EFFORT", Label: "Effort of the other client", Group: "Models", Help: "Reasoning effort of the other client when it works for the session through stackrudder worker", Default: "the model's own", Examples: efforts},
+	{Name: "STACKRUDDER_FAST", Label: "Fast mode", Group: "Models", Help: "Fast mode for the reviewers, stackrudder worker and the MCP helper; the session runs as you set it in Claude Code or Codex", Default: "off for them", Choices: []string{"on"}, Means: map[string]string{
+		"on": "faster answers at a higher price; in Claude Code only on models that offer it"}},
 	{Name: "STACKRUDDER_RISK_PATHS", Label: "More risky paths", Group: "Final check", Help: "More paths whose change is risky, separated by commas", Default: "only StackRudder's own list, such as migrations, auth and CI", Examples: []string{"src/billing/**", "*.proto"}, Text: true},
 	{Name: "STACKRUDDER_IGNORE_PATHS", Label: "Paths that never count", Group: "Final check", Help: "Paths whose change never counts for the check, separated by commas", Default: "none", Examples: []string{"docs/**", "*.snap"}, Text: true},
 	{Name: "STACKRUDDER_SECTIONS_OFF", Label: "Sections left out", Group: "Instructions", Help: "Sections of StackRudder's base instructions that sessions leave out", Default: "none: every section loads", List: true,

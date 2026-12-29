@@ -35,12 +35,29 @@ const Models = "STACKRUDDER_MODELS"
 // OtherModel is the model of the other client when it reviews or works for the session.
 const OtherModel = "STACKRUDDER_OTHER_MODEL"
 
+// Fast set to "on" runs the reviewers, stackrudder worker and the MCP helper in fast mode.
+// The session itself runs as the user set it in Claude Code or Codex.
+const Fast = "STACKRUDDER_FAST"
+
 // Best reports whether the user wants only the best models, in env or, when nil, here.
-func Best(env []string) bool {
+func Best(env []string) bool { return set(env, Models, "best") }
+
+// Quick reports whether the user wants fast mode, in env or, when nil, here.
+func Quick(env []string) bool { return set(env, Fast, "on") }
+
+func set(env []string, name, value string) bool {
 	if env == nil {
-		return os.Getenv(Models) == "best"
+		return os.Getenv(name) == value
 	}
-	return slices.Contains(env, Models+"=best")
+	return slices.Contains(env, name+"="+value)
+}
+
+// fastCodex adds fast mode to the arguments of a Codex run that leaves out the user's configuration.
+func fastCodex(args []string) []string {
+	if Quick(nil) {
+		return append(args, "-c", `service_tier="fast"`)
+	}
+	return args
 }
 
 // newestCodex is the suffix of the Codex model to look for: Astra, the best, or Sol.

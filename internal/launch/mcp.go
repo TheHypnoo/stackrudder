@@ -169,12 +169,16 @@ func Helper(userDir, server string, write bool, env []string) ([]string, []strin
 	if len(found) == 0 {
 		return nil, nil, unknown(server, names)
 	}
-	settings, err := json.Marshal(map[string]any{
+	own := map[string]any{
 		"deniedMcpServers":  denied(slices.DeleteFunc(names, func(n string) bool { return n == found[0] })),
 		"disableAllHooks":   true,
 		"autoMemoryEnabled": false,
 		"claudeMdExcludes":  []string{"**/CLAUDE.md", "**/CLAUDE.local.md", "**/.claude/rules/**"},
-	})
+	}
+	if finish.Quick(env) { // otherwise the user's own choice stays
+		own["fastMode"] = true
+	}
+	settings, err := json.Marshal(own)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -185,6 +189,9 @@ func Helper(userDir, server string, write bool, env []string) ([]string, []strin
 	}
 	args := []string{"--print", "--output-format", "json", "--no-session-persistence", "--max-budget-usd", "0.5",
 		"--tools", "ToolSearch", "--settings", string(settings)}
+	if effort := lookup(env, "STACKRUDDER_HELPER_EFFORT"); effort != "" {
+		args = append(args, "--effort", effort)
+	}
 	model := lookup(env, "STACKRUDDER_HELPER_MODEL")
 	if model == "" && finish.Best(env) {
 		model = "opus"

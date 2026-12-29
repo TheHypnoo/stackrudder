@@ -459,7 +459,7 @@ func codexReviewer(scratch, effort string) ([]string, error) {
 	if store := authStore(); store != "" {
 		args = append(args, "-c", "cli_auth_credentials_store="+strconv.Quote(store))
 	}
-	return args, os.WriteFile(file, []byte(reviewSchema), 0o600)
+	return fastCodex(args), os.WriteFile(file, []byte(reviewSchema), 0o600)
 }
 
 var authStoreLine = regexp.MustCompile(`(?m)^\s*cli_auth_credentials_store\s*=\s*"([a-z]+)"`)
@@ -713,6 +713,9 @@ func reviewSettings(scratch string) ([]byte, error) {
 		writable = append(writable, dir)
 	}
 	s["permissions"].(map[string]any)["allow"] = []string{"Bash"}
+	if Quick(nil) {
+		s["fastMode"] = true
+	}
 	s["sandbox"] = map[string]any{
 		"enabled": true, "autoAllowBashIfSandboxed": true, "allowUnsandboxedCommands": false,
 		"filesystem": map[string]any{"allowWrite": writable},
