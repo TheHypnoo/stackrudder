@@ -94,6 +94,43 @@ func Current(dir string) (string, error) {
 	return r.Take()
 }
 
+// largeFile is the size from which a file Git does not track is taken for a build output,
+// not source. shortcut: a large new fixture is left out until it is added to Git.
+const largeFile = 10 << 20
+
+// builds returns the files and folders that Git neither tracks nor ignores but that hold
+// build output: folders marked as caches, as cargo marks its target, and large files.
+func (r Repository) builds() ([]string, error) {
+	folders, err := r.git("ls-files", "-z", "-o", "--exclude-standard", "--directory")
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, path := range names(folders) {
+		if strings.HasSuffix(path, "/") {
+			if _, err := os.Stat(filepath.Join(r.Root, path, "CACHEDIR.TAG")); err == nil {
+				out = append(out, strings.TrimSuffix(path, "/"))
+			}
+		}
+	}
+	files := []string{"ls-files", "-z", "-o", "--exclude-standard", "--"}
+	for _, path := range out {
+		files = append(files, ":(exclude,literal)"+path)
+	}
+	list, err := r.git(files...)
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range names(list) {
+		if base := filepath.Base(path); base == "CACHEDIR.TAG" { // a cache deeper inside
+			out = append(out, filepath.Dir(path))
+		} else if info, err := os.Lstat(filepath.Join(r.Root, path)); err == nil && info.Size() >= largeFile {
+			out = append(out, path)
+		}
+	}
+	return out, nil
+}
+
 func (r Repository) Take() (string, error) {
 	index, err := Repository{Root: r.Root}.git("rev-parse", "--path-format=absolute", "--git-path", "index")
 	if err != nil {
@@ -122,7 +159,11 @@ func (r Repository) Take() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, path := range others {
+	builds, err := r.builds()
+	if err != nil {
+		return "", err
+	}
+	for _, path := range slices.Concat(others, builds) {
 		add = append(add, ":(exclude,literal)"+path)
 	}
 	if _, err := r.git(add...); err != nil {
