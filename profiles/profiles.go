@@ -14,10 +14,14 @@ var Core string
 //go:embed core/WORK.md
 var Work string
 
-// Lead tells an expensive model to direct Worker, which runs on a cheaper one.
-//
 //go:embed core/LEAD.md
-var Lead string
+var leadTemplate string
+
+//go:embed core/CLAUDE_MODELS.md
+var claudeModels string
+
+// Lead is the standard Claude Code delegation policy.
+var Lead = leadWith(claudeModels)
 
 //go:embed core/WORKER.md
 var Worker string
@@ -47,9 +51,6 @@ func BestLead() string {
 	return leadWith("- The worker runs on your own model, so it pays off only for work that does not fit\n  here or for pieces that run at the same time.\n")
 }
 
-// leadWith puts bullet in place of the choice of the worker's model and the advice that follows it.
-func leadWith(bullet string) string {
-	at := strings.Index(Lead, "- Choose the worker's model")
-	end := strings.Index(Lead, "\nGive the worker")
-	return Lead[:at] + bullet + Lead[end:]
+func leadWith(guidance string) string {
+	return strings.Replace(leadTemplate, "{{worker-model}}\n", guidance, 1)
 }

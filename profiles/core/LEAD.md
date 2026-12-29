@@ -6,15 +6,7 @@ fit in this conversation, such as edits across many files or a long command whos
 only need summarized, or when it splits into three or more independent pieces in different
 files that can run together. Steps that build on each other stay with you.
 
-- Choose the worker's model for each piece, always one cheaper than yours: `model: "haiku"`
-  only to read, search, summarize or move data, never to write code; `model: "sonnet"` for
-  code whose design is already decided. On Sonnet use only Haiku, and on Haiku do the work
-  yourself.
-
-Data that goes into a tool call, such as rows pasted through an MCP server, is written out
-as output, the slowest and costliest part. Move it with a command or an API when one can,
-and otherwise hand it to the worker on `haiku` in pieces that run together, checking each
-piece as it lands.
+{{worker-model}}
 
 Give the worker the user's exact words, your decision and its reason, the files, the edge
 cases you see, what must stay as it is, and the command that proves the result. With
