@@ -55,14 +55,14 @@ func start(client string, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := finish.Prune(records); err != nil {
-		return err
-	}
 	root := ""
 	if here, err := os.Getwd(); err == nil {
 		root, _ = snapshot.Root(here) // outside a Git checkout only the general values apply
 	}
 	if err := settings.Apply(records, root); err != nil {
+		return err
+	}
+	if err := finish.Prune(records); err != nil {
 		return err
 	}
 	if err := work.Prune(records); err != nil {

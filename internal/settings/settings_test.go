@@ -75,3 +75,18 @@ func TestProjectValuesComeBetweenTheEnvironmentAndTheGeneralOnes(t *testing.T) {
 		t.Errorf("after removing one value: %v %v", own, err)
 	}
 }
+
+// A wrong value is refused when it is saved, not found out when a session starts.
+func TestValuesAreChecked(t *testing.T) {
+	home := t.TempDir()
+	for value, ok := range map[string]bool{"auto": true, "sometimes": false, "": true} {
+		if err := Save(home, map[string]string{"STACKRUDDER_CHECK": value}); (err == nil) != ok {
+			t.Errorf("STACKRUDDER_CHECK=%q: %v", value, err)
+		}
+	}
+	for value, ok := range map[string]bool{"90": true, "0": false, "ten": false, "99999": false} {
+		if err := SaveProject(home, "/src/shop", "STACKRUDDER_WORK_DAYS", value); (err == nil) != ok {
+			t.Errorf("STACKRUDDER_WORK_DAYS=%q: %v", value, err)
+		}
+	}
+}

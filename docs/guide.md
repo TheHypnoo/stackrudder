@@ -228,10 +228,14 @@ checked for the other's. Use a worktree for each.
 | `STACKRUDDER_WORKER_EFFORT` | Reasoning effort of Codex's worker; the model's default unless set |
 | `STACKRUDDER_RISK_PATHS` | More paths whose change is risky, such as `src/billing/**,*.proto` |
 | `STACKRUDDER_IGNORE_PATHS` | Paths whose change never counts for the check, such as `docs/**,**/fixtures/*.json,*.snap` |
+| `STACKRUDDER_WORK_DAYS` | Days that ended tracked work is kept as a backup; 30 by default |
+| `STACKRUDDER_SESSION_DAYS` | Days that the state of an idle session is kept; 7 by default |
+| `STACKRUDDER_REVIEW_MINUTES` | Longest a final check may run, from 1 to 60 minutes; 20 by default, 60 in an Orca worker |
 | `STACKRUDDER_HOME` | Directory for the records instead of `~/.stackrudder` |
 
 All but `STACKRUDDER_HOME` can also live in `~/.stackrudder/settings.json`, which the
-Setup tab of `stackrudder` edits. A session uses the file for each variable that is not
+Setup tab of `stackrudder` edits; there `p` switches to the values of the current project,
+which win over the ones for all projects, and a value the session could not use is refused. A session uses the file for each variable that is not
 set, so programs started outside a shell, such as Orca from the Dock, get them too.
 `stackrudder set --project NAME VALUE` keeps a value for the current checkout only, in
 `~/.stackrudder/projects.json`, and comes before the general one; `stackrudder set` shows

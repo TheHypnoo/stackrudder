@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -48,8 +49,12 @@ func orcaWorker() bool {
 	return strings.HasPrefix(os.Getenv("ORCA_TERMINAL_HANDLE"), "structworker_")
 }
 
-// reviewLimit is the longest this session's reviewer may run.
+// reviewLimit is the longest this session's reviewer may run. The user's choice stays
+// within workerLimit, which the Stop hook's timeout allows for.
 func reviewLimit() time.Duration {
+	if n, err := strconv.Atoi(os.Getenv("STACKRUDDER_REVIEW_MINUTES")); err == nil && n > 0 {
+		return min(time.Duration(n)*time.Minute, workerLimit)
+	}
 	if orcaWorker() {
 		return workerLimit
 	}
@@ -1135,8 +1140,12 @@ func appendRecord(path string, r Record) error {
 	return errors.Join(json.NewEncoder(f).Encode(r), f.Close())
 }
 
-// Prune removes the state of sessions that were last active over a week ago.
+// Prune removes the state of sessions idle for STACKRUDDER_SESSION_DAYS, a week by default.
 func Prune(home string) error {
+	days := 7
+	if n, err := strconv.Atoi(os.Getenv("STACKRUDDER_SESSION_DAYS")); err == nil && n > 0 {
+		days = n
+	}
 	states, err := filepath.Glob(filepath.Join(home, "checks", "*", "state.json"))
 	if err != nil {
 		return err
@@ -1149,7 +1158,7 @@ func Prune(home string) error {
 		if err != nil {
 			return err
 		}
-		if time.Since(info.ModTime()) > 7*24*time.Hour {
+		if time.Since(info.ModTime()) > time.Duration(days)*24*time.Hour {
 			if err := os.RemoveAll(filepath.Dir(path)); err != nil {
 				return err
 			}
