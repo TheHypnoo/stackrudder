@@ -22,7 +22,7 @@ Set up
 More: stackrudder help session | stackrudder help research`
 
 const sessionHelp = `Inside a StackRudder session (these commands can consume quota):
-  stackrudder review               Request a check at stop; open work gets a partial review
+  stackrudder review                Request a check at stop; open work gets a partial review
   stackrudder review --session      Also approve later risky changes without asking again
   stackrudder review status         Show this session’s request, progress or last result
   stackrudder worker INSTRUCTIONS   Hand a task to the other client

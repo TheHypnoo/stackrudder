@@ -47,7 +47,11 @@ func (p reviewProgress) active() bool {
 		return false
 	}
 	defer process.Release()
-	err = process.Signal(syscall.Signal(0))
+	return processExists(process.Signal(syscall.Signal(0)))
+}
+
+// Signal zero can find a process even when the caller may not signal it.
+func processExists(err error) bool {
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
