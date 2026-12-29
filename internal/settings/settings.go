@@ -17,9 +17,13 @@ import (
 // Setting is one option. Its name is also the variable that overrides the file.
 type Setting struct {
 	Name, Help string
+	Default    string            // what the setting does when it has no value
+	Means      map[string]string // what a value does, where its name does not say
 	Examples   []string
 	Choices    []string // when set, the only values besides the default
 	Max        int      // when set, the value is a whole number from 1 to Max
+	List       bool     // names of MCP servers, separated by commas
+	Text       bool     // any value, such as paths; otherwise the examples are offered
 }
 
 // Check refuses a value the session could not use. Empty means the default.
@@ -47,19 +51,20 @@ func check(name, value string) error {
 
 // Known lists the options a session reads, as the table in docs/guide.md describes them.
 var Known = []Setting{
-	{"STACKRUDDER_MCP", "MCP servers that Claude always loads, separated by commas", []string{"engram,codegraph", "all"}, nil, 0},
-	{"STACKRUDDER_MCP_WRITE", "MCP servers whose changes run without asking each time, separated by commas", []string{"pencil"}, nil, 0},
-	{"STACKRUDDER_CHECK", "Final check: by default risky changes, when you agree", []string{"auto", "always", "off"}, []string{"auto", "always", "off"}, 0},
-	{"STACKRUDDER_REVIEW_MODEL", "Model for the reviewer: chosen for each change by default", []string{"haiku", "sonnet", "opus"}, nil, 0},
-	{"STACKRUDDER_WORKER_MODEL", "Model of the worker: sonnet in Claude, the newest Sol in Codex", []string{"haiku", "sonnet", "off"}, nil, 0},
-	{"STACKRUDDER_ADVISOR", "Claude's advisor model; none by default", []string{"opus", "fable"}, nil, 0},
-	{"STACKRUDDER_REVIEW_EFFORT", "Reasoning effort of the reviewer: chosen for each change by default", []string{"low", "medium", "high"}, nil, 0},
-	{"STACKRUDDER_WORKER_EFFORT", "Reasoning effort of Codex's worker: the model's default", []string{"low", "high"}, nil, 0},
-	{"STACKRUDDER_RISK_PATHS", "More paths whose change is risky, separated by commas", []string{"src/billing/**", "*.proto"}, nil, 0},
-	{"STACKRUDDER_IGNORE_PATHS", "Paths whose change never counts for the check, separated by commas", []string{"docs/**", "*.snap"}, nil, 0},
-	{"STACKRUDDER_WORK_DAYS", "Days that ended tracked work is kept as a backup of the agent's memory: 30 by default", []string{"7", "90"}, nil, 3650},
-	{"STACKRUDDER_SESSION_DAYS", "Days that the state of an idle session is kept: 7 by default", []string{"3", "30"}, nil, 365},
-	{"STACKRUDDER_REVIEW_MINUTES", "Longest a final check may run, in minutes: 20 by default, 60 in an Orca worker", []string{"10", "40"}, nil, 60},
+	{Name: "STACKRUDDER_MCP", Help: "MCP servers that Claude always loads, separated by commas", Default: "only the servers your instructions name; the others answer through stackrudder mcp", Examples: []string{"engram,codegraph", "all"}, List: true, Means: map[string]string{"all": "every server, as without StackRudder"}},
+	{Name: "STACKRUDDER_MCP_WRITE", Help: "MCP servers whose changes run without asking each time, separated by commas", Default: "none: you approve each change through a server", Examples: []string{"pencil"}, List: true},
+	{Name: "STACKRUDDER_CHECK", Help: "When the final check runs", Default: "ask you before a risky change is checked", Examples: []string{"auto", "always", "off"}, Choices: []string{"auto", "always", "off"}, Means: map[string]string{
+		"auto": "check a risky change without asking", "always": "check every change", "off": "never check"}},
+	{Name: "STACKRUDDER_REVIEW_MODEL", Help: "Model for the reviewer", Default: "sonnet for a usual change; the session's model for a risky or large one, and always in Codex", Examples: []string{"haiku", "sonnet", "opus"}},
+	{Name: "STACKRUDDER_WORKER_MODEL", Help: "Model of the worker", Default: "sonnet in Claude, the newest Sol in Codex", Examples: []string{"haiku", "sonnet", "off"}, Means: map[string]string{"off": "no worker: the session does all the work"}},
+	{Name: "STACKRUDDER_ADVISOR", Help: "Claude's advisor model", Default: "no advisor", Examples: []string{"opus", "fable"}},
+	{Name: "STACKRUDDER_REVIEW_EFFORT", Help: "Reasoning effort of the reviewer", Default: "low for a usual change; medium for a risky or large one, and always in Codex", Examples: []string{"low", "medium", "high"}},
+	{Name: "STACKRUDDER_WORKER_EFFORT", Help: "Reasoning effort of Codex's worker", Default: "the model's own", Examples: []string{"low", "high"}},
+	{Name: "STACKRUDDER_RISK_PATHS", Help: "More paths whose change is risky, separated by commas", Default: "only StackRudder's own list, such as migrations, auth and CI", Examples: []string{"src/billing/**", "*.proto"}, Text: true},
+	{Name: "STACKRUDDER_IGNORE_PATHS", Help: "Paths whose change never counts for the check, separated by commas", Default: "none", Examples: []string{"docs/**", "*.snap"}, Text: true},
+	{Name: "STACKRUDDER_WORK_DAYS", Help: "Days that ended tracked work is kept as a backup of the agent's memory", Default: "30 days", Examples: []string{"7", "90"}, Max: 3650},
+	{Name: "STACKRUDDER_SESSION_DAYS", Help: "Days that the state of an idle session is kept", Default: "7 days", Examples: []string{"3", "30"}, Max: 365},
+	{Name: "STACKRUDDER_REVIEW_MINUTES", Help: "Longest a final check may run, in minutes", Default: "20 minutes, 60 in an Orca worker", Examples: []string{"10", "40"}, Max: 60},
 }
 
 func file(home string) string { return filepath.Join(home, "settings.json") }

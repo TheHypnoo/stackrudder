@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/TheHypnoo/stackrudder/internal/finish"
+	"github.com/TheHypnoo/stackrudder/internal/launch"
 	"github.com/TheHypnoo/stackrudder/internal/snapshot"
 	"github.com/TheHypnoo/stackrudder/internal/tui"
 )
@@ -30,7 +31,10 @@ func runUI() int {
 		if here, err := os.Getwd(); err == nil {
 			root, _ = snapshot.Root(here) // outside a checkout only the values for all projects show
 		}
-		err = tui.Run(home, tui.Actions{Install: install, Uninstall: uninstall, Status: setupStatus, Project: root, Components: components, Toggle: toggle})
+		err = tui.Run(home, tui.Actions{Install: install, Uninstall: uninstall, Status: setupStatus, Project: root, Components: components, Toggle: toggle, Servers: func() []string {
+			user, _ := os.UserHomeDir() // without it only the servers already chosen show
+			return launch.Servers(envOr("CLAUDE_CONFIG_DIR", filepath.Join(user, ".claude")))
+		}})
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "stackrudder:", err)

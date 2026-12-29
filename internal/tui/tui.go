@@ -27,6 +27,7 @@ type Actions struct {
 	// Components lists what install can add; Toggle adds or removes one of them.
 	Components func() []Component
 	Toggle     func(name string, on bool, out io.Writer) error
+	Servers    func() []string // the MCP servers a setting that lists them offers
 }
 
 // Component is one part that install adds, such as a link or an MCP server.
@@ -70,6 +71,9 @@ type Model struct {
 	message    string
 	confirm    bool // u was pressed once
 	editing    bool
+	picking    bool            // the values of the setting under the cursor are offered
+	pick       int             // the value under the picker's cursor
+	ticked     map[string]bool // the servers ticked in a list setting
 	input      string
 	width      int
 	height     int
@@ -78,6 +82,9 @@ type Model struct {
 type statusMsg []string
 
 type componentsMsg []Component
+
+// changedMsg holds the checks once their checkouts were read.
+type changedMsg []finish.Record
 
 type doneMsg struct {
 	output string
@@ -127,7 +134,13 @@ func (m Model) loadStatus() tea.Cmd {
 	return tea.Batch(status, func() tea.Msg { return componentsMsg(m.actions.Components()) })
 }
 
-func (m Model) Init() tea.Cmd { return m.loadStatus() }
+// markChanged reads the checkouts of the checks in the background.
+func (m Model) markChanged() tea.Cmd {
+	checks := m.checks
+	return func() tea.Msg { return changedMsg(MarkChanged(checks)) }
+}
+
+func (m Model) Init() tea.Cmd { return tea.Batch(m.loadStatus(), m.markChanged()) }
 
 func (m Model) rows() int {
 	switch m.tab {
@@ -158,6 +171,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status = msg
 	case componentsMsg:
 		m.components = msg
+	case changedMsg:
+		if len(msg) == len(m.checks) { // r may have read newer records meanwhile
+			m.checks = msg
+		}
 	case doneMsg:
 		m.busy, m.message = "", strings.TrimSpace(msg.output)
 		if msg.err != nil {
@@ -167,6 +184,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		if m.editing {
 			return m.edit(msg)
+		}
+		if m.picking {
+			return m.choose(msg)
 		}
 		return m.key(msg)
 	}
@@ -200,7 +220,7 @@ func (m Model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "r":
 		m.message = ""
 		m.reload()
-		return m, m.loadStatus()
+		return m, tea.Batch(m.loadStatus(), m.markChanged())
 	case "enter":
 		switch m.tab {
 		case workTab:
@@ -213,16 +233,18 @@ func (m Model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				}
 				break
 			}
-			if len(s.Choices) == 0 {
+			if s.Text {
 				m.editing, m.input = true, m.shown()[s.Name]
 				break
 			}
-			// The default, then each allowed value in turn.
-			next := ""
-			if i := slices.Index(s.Choices, m.shown()[s.Name]); i+1 < len(s.Choices) {
-				next = s.Choices[i+1]
+			m.picking, m.pick, m.ticked = true, 0, map[string]bool{}
+			current := m.shown()[s.Name]
+			for _, name := range strings.Split(current, ",") {
+				m.ticked[strings.TrimSpace(name)] = current != ""
 			}
-			m = m.store(s.Name, next)
+			if i := slices.Index(m.options(s), current); i >= 0 && !s.List {
+				m.pick = i
+			}
 		}
 	case "p":
 		if m.tab == setupTab && m.actions.Project != "" {
@@ -303,6 +325,116 @@ func (m Model) store(name, value string) Model {
 	return m
 }
 
+// other is the picker's row that opens the text.
+const other = "Other…"
+
+// options are the picker's rows: for a list the servers to tick, otherwise the default
+// first, then the allowed or usual values, the user's own value, and other.
+func (m Model) options(s settings.Setting) []string {
+	var values []string
+	if s.List {
+		if slices.Contains(s.Examples, "all") {
+			values = append(values, "all")
+		}
+		var names []string
+		if m.actions.Servers != nil {
+			names = m.actions.Servers()
+		}
+		for _, name := range strings.Split(m.shown()[s.Name], ",") {
+			names = append(names, strings.TrimSpace(name))
+		}
+		slices.Sort(names)
+		for _, name := range slices.Compact(names) {
+			if name != "" && name != "all" {
+				values = append(values, name)
+			}
+		}
+		return values
+	}
+	values = append([]string{""}, s.Examples...)
+	if len(s.Choices) > 0 {
+		values = append([]string{""}, s.Choices...)
+	}
+	if own := m.shown()[s.Name]; !slices.Contains(values, own) {
+		values = append(values, own)
+	}
+	if len(s.Choices) == 0 {
+		values = append(values, other)
+	}
+	return values
+}
+
+// choose handles a key while the picker is open.
+func (m Model) choose(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	s, _ := m.setting()
+	options := m.options(s)
+	switch msg.String() {
+	case "esc", "q":
+		m.picking = false
+	case "down", "j":
+		m.pick = min(m.pick+1, len(options)-1)
+	case "up", "k":
+		m.pick = max(m.pick-1, 0)
+	case " ", "space":
+		if s.List && len(options) > 0 {
+			m.ticked[options[m.pick]] = !m.ticked[options[m.pick]]
+		}
+	case "enter":
+		m.picking = false
+		switch {
+		case s.List:
+			var names []string
+			for _, name := range options {
+				if m.ticked[name] {
+					names = append(names, name)
+				}
+			}
+			m = m.store(s.Name, strings.Join(names, ","))
+		case options[m.pick] == other:
+			m.editing, m.input = true, m.shown()[s.Name]
+		default:
+			m = m.store(s.Name, options[m.pick])
+		}
+	}
+	return m, nil
+}
+
+// pickerView shows the values of the setting under the cursor.
+func (m Model) pickerView() []string {
+	s, _ := m.setting()
+	lines := []string{chosen.Render(s.Name), dim.Render(s.Help), ""}
+	for i, value := range m.options(s) {
+		mark, label := "( ) ", value
+		switch {
+		case s.List && m.ticked[value]:
+			mark = green.Render("[x]") + " "
+		case s.List:
+			mark = "[ ] "
+		case value == other:
+			mark = "    "
+		case value == m.shown()[s.Name]:
+			mark = green.Render("(*)") + " "
+		}
+		switch {
+		case value == "" && s.Default != "":
+			label = "Default: " + s.Default
+		case value == "":
+			label = "Default"
+		case s.Means[value] != "":
+			label = value + ": " + s.Means[value]
+		}
+		if i == m.pick {
+			lines = append(lines, chosen.Render("▸ ")+mark+chosen.Render(label))
+		} else {
+			lines = append(lines, "  "+mark+label)
+		}
+	}
+	if s.List && len(m.options(s)) == 0 {
+		lines = append(lines, dim.Render("  No MCP servers found for Claude here."))
+	}
+	return lines
+}
+
 func (m Model) edit(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.Type {
 	case tea.KeyEsc:
@@ -358,26 +490,37 @@ func (m Model) View() string {
 		body = m.checkView()
 	case setupTab:
 		body = m.setupView()
+		if m.picking {
+			body = m.pickerView()
+		}
 	}
 	room := max(m.height-6, 5)
+	at := m.cursor[m.tab]
+	if m.picking {
+		at = m.pick + 3 // below the picker's name, help and blank line
+	}
 	if len(body) > room { // keep the selected row in view
-		start := min(max(m.cursor[m.tab]-room/2, 0), len(body)-room)
+		start := min(max(at-room/2, 0), len(body)-room)
 		body = body[start : start+room]
 	}
 	b.WriteString(strings.Join(body, "\n"))
 	if m.message != "" {
 		b.WriteString("\n\n" + yellow.Render(cut(m.message, m.width*3)))
 	}
-	help := "←/→ tabs · ↑/↓ move · r reload · q quit"
+	help := "←/→ tabs • ↑/↓ move • r reload • q quit"
 	switch {
+	case m.picking && m.listing():
+		help = "↑/↓ move • space tick • enter save • esc back • nothing ticked means the default"
+	case m.picking:
+		help = "↑/↓ move • enter choose • esc back"
 	case m.editing:
-		help = "enter save · esc cancel · ctrl+u clear · an empty value means the default"
+		help = "enter save • esc cancel • ctrl+u clear • an empty value means the default"
 	case m.tab == workTab:
-		help = "enter tasks · " + help
+		help = "enter tasks • " + help
 	case m.tab == setupTab && m.actions.Project != "":
-		help = "enter change · p this project or all · i install · s install with servers · u uninstall · " + help
+		help = "enter change • p this project or all • i install • s install with servers • u uninstall • " + help
 	case m.tab == setupTab:
-		help = "enter change · i install · s install with servers · u uninstall · " + help
+		help = "enter change • i install • s install with servers • u uninstall • " + help
 	}
 	b.WriteString("\n\n" + dim.Render(help))
 	return b.String()
@@ -385,7 +528,7 @@ func (m Model) View() string {
 
 func (m Model) row(i int, text string) string {
 	if i == m.cursor[m.tab] {
-		return chosen.Render("› " + cut(text, m.width-2))
+		return chosen.Render("▸ " + cut(text, m.width-2))
 	}
 	return "  " + cut(text, m.width-2)
 }
@@ -504,6 +647,8 @@ func (m Model) setupView() []string {
 			value = m.input + "▏"
 		case value == "" && m.project && m.values[s.Name] != "":
 			value = dim.Render("all projects: " + m.values[s.Name])
+		case value == "" && s.Default != "":
+			value = dim.Render("default: " + s.Default)
 		case value == "":
 			value = dim.Render("default")
 		case m.project && m.values[s.Name] != "":
@@ -549,4 +694,10 @@ func ago(t time.Time) string {
 		return fmt.Sprintf("%dh ago", int(d.Hours()))
 	}
 	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
+}
+
+// listing tells whether the setting under the cursor lists servers.
+func (m Model) listing() bool {
+	s, ok := m.setting()
+	return ok && s.List
 }

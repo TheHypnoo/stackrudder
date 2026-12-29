@@ -118,19 +118,74 @@ func TestTabsShowTheRecords(t *testing.T) {
 	}
 }
 
-func TestASettingIsEditedAndSaved(t *testing.T) {
+// to moves the cursor of the Setup tab to a setting.
+func to(name string) []string {
+	keys := []string{"4"}
+	for range slices.IndexFunc(settings.Known, func(s settings.Setting) bool { return s.Name == name }) {
+		keys = append(keys, "down")
+	}
+	return keys
+}
+
+// A setting offers its values to choose from, and Other opens the text only where any value works.
+func TestASettingOffersItsValues(t *testing.T) {
 	home := t.TempDir()
-	m := press(New(home, Actions{}), "4", "enter", "e", "n", "g", "x", "backspace", "enter")
-	values, err := settings.Load(home)
-	if err != nil || values[settings.Known[0].Name] != "eng" {
-		t.Fatalf("saved %v, %v", values, err)
+	m := press(New(home, Actions{}), append(to("STACKRUDDER_REVIEW_MODEL"), "enter")...)
+	v := m.View()
+	for _, want := range []string{"(*) Default", "( ) haiku", "( ) opus", "Other…", "enter choose"} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("no %q in the picker:\n%s", want, v)
+		}
 	}
-	if v := m.View(); !strings.Contains(v, "eng") || !strings.Contains(v, "Saved") {
-		t.Errorf("view:\n%s", v)
+	m = press(m, "down", "down", "enter") // sonnet
+	if values, _ := settings.Load(home); values["STACKRUDDER_REVIEW_MODEL"] != "sonnet" {
+		t.Fatalf("saved %v", values)
 	}
-	press(m, "enter", "ctrl+u", "enter")
+	if v := m.View(); !strings.Contains(v, "Saved") || strings.Contains(v, "Other…") {
+		t.Errorf("the picker stayed open:\n%s", v)
+	}
+	// Other takes a value the list does not have, such as a Codex model.
+	m = press(m, "enter", "down", "down", "down", "down", "enter", "ctrl+u", "g", "p", "t", "enter")
+	if values, _ := settings.Load(home); values["STACKRUDDER_REVIEW_MODEL"] != "gpt" {
+		t.Fatalf("saved %v", values)
+	}
+	if v := press(m, "enter").View(); !strings.Contains(v, "(*) gpt") {
+		t.Errorf("a value of one's own is not shown as chosen:\n%s", v)
+	}
+	// The picker opens on the current value; Default removes it, and esc leaves without saving.
+	press(m, "enter", "up", "up", "up", "up", "enter")
 	if values, _ := settings.Load(home); len(values) != 0 {
-		t.Errorf("an empty value should go back to the default, saved %v", values)
+		t.Errorf("default kept %v", values)
+	}
+	press(m, "enter", "down", "esc")
+	if values, _ := settings.Load(home); len(values) != 0 {
+		t.Errorf("esc saved %v", values)
+	}
+	// A setting with fixed values has no Other.
+	if v := press(New(home, Actions{}), append(to("STACKRUDDER_CHECK"), "enter")...).View(); strings.Contains(v, "Other…") || !strings.Contains(v, "( ) always") {
+		t.Errorf("check picker:\n%s", v)
+	}
+	// A setting that takes any path goes straight to the text.
+	m = press(New(home, Actions{}), append(to("STACKRUDDER_RISK_PATHS"), "enter", "a", "/", "*", "enter")...)
+	if values, _ := settings.Load(home); values["STACKRUDDER_RISK_PATHS"] != "a/*" {
+		t.Errorf("saved %v", values)
+	}
+}
+
+// A list of servers is ticked one by one from the ones the user has.
+func TestServersAreTicked(t *testing.T) {
+	home := t.TempDir()
+	a := Actions{Servers: func() []string { return []string{"codegraph", "engram", "sentry"} }}
+	m := press(New(home, a), append(to("STACKRUDDER_MCP"), "enter")...)
+	if v := m.View(); !strings.Contains(v, "[ ] sentry") || !strings.Contains(v, "[ ] all") {
+		t.Fatalf("view:\n%s", v)
+	}
+	press(m, "down", " ", "down", " ", "enter") // the rows are all, codegraph, engram, sentry
+	if values, _ := settings.Load(home); values["STACKRUDDER_MCP"] != "codegraph,engram" {
+		t.Fatalf("saved %v", values)
+	}
+	if v := press(New(home, a), append(to("STACKRUDDER_MCP"), "enter")...).View(); !strings.Contains(v, "[x] engram") || !strings.Contains(v, "[ ] sentry") {
+		t.Errorf("ticks not kept:\n%s", v)
 	}
 }
 
@@ -166,33 +221,33 @@ func TestChecksTellWhenTheCodeChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	put(t, filepath.Join(home, "checks", "checks.jsonl"), `{"outcome":"pass","root":"`+repo+`","tree":"`+tree+`"}`+"\n")
-	if checks, err := Checks(home); err != nil || checks[0].Changed {
+	checks, err := Checks(home)
+	if err != nil || MarkChanged(checks)[0].Changed {
 		t.Fatalf("unchanged code reads as changed: %+v %v", checks, err)
 	}
 	put(t, filepath.Join(repo, "a.go"), "package a // later\n")
-	checks, err := Checks(home)
-	if err != nil || !checks[0].Changed {
-		t.Fatalf("a later change went unseen: %+v %v", checks, err)
+	if !MarkChanged(checks)[0].Changed {
+		t.Fatalf("a later change went unseen: %+v", checks)
 	}
-	m := New(home, Actions{})
-	if v := press(m, "3").View(); !strings.Contains(v, "[code changed since]") {
+	// The interface shows the checks at once and marks them when the trees are read.
+	m := press(New(home, Actions{}), "3").(Model)
+	if v := m.View(); strings.Contains(v, "[code changed since]") || !strings.Contains(v, "1 checks") {
+		t.Errorf("checks view before the trees are read:\n%s", v)
+	}
+	next, _ := m.Update(m.markChanged()())
+	if v := next.View(); !strings.Contains(v, "[code changed since]") {
 		t.Errorf("checks view:\n%s", v)
 	}
 }
 
 // A setting with a few allowed values steps through them, and p saves it for this project only.
-func TestAChoiceStepsAndAProjectKeepsItsOwn(t *testing.T) {
+func TestAProjectKeepsItsOwn(t *testing.T) {
 	home, root := t.TempDir(), "/src/shop"
-	row := slices.IndexFunc(settings.Known, func(s settings.Setting) bool { return s.Name == "STACKRUDDER_CHECK" })
-	keys := []string{"4"}
-	for range row {
-		keys = append(keys, "down")
-	}
-	m := press(New(home, Actions{Project: root}), append(keys, "enter")...)
+	m := press(New(home, Actions{Project: root}), append(to("STACKRUDDER_CHECK"), "enter", "down", "enter")...)
 	if values, _ := settings.Load(home); values["STACKRUDDER_CHECK"] != "auto" {
 		t.Fatalf("saved %v", values)
 	}
-	m = press(m, "p", "enter", "enter")
+	m = press(m, "p", "enter", "down", "down", "enter")
 	own, _ := settings.Project(home, root)
 	if values, _ := settings.Load(home); own["STACKRUDDER_CHECK"] != "always" || values["STACKRUDDER_CHECK"] != "auto" {
 		t.Errorf("project %v, all %v", own, values)
@@ -232,5 +287,19 @@ func TestAComponentIsSwitched(t *testing.T) {
 	}
 	if v := m.View(); !strings.Contains(v, "✗ server engram") {
 		t.Errorf("not read again:\n%s", v)
+	}
+}
+
+// Default says what it does, and a fixed value what it means.
+func TestDefaultsSayWhatTheyDo(t *testing.T) {
+	home := t.TempDir()
+	if v := press(New(home, Actions{}), to("STACKRUDDER_WORK_DAYS")...).View(); !strings.Contains(v, "default: 30 days") {
+		t.Errorf("list:\n%s", v)
+	}
+	v := press(New(home, Actions{}), append(to("STACKRUDDER_CHECK"), "enter")...).View()
+	for _, want := range []string{"Default: ask you before a risky change is checked", "auto: check a risky change without asking"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("no %q in the picker:\n%s", want, v)
+		}
 	}
 }
