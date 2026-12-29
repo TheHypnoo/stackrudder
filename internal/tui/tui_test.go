@@ -348,3 +348,13 @@ func TestSkillsAndSectionsAreTicked(t *testing.T) {
 		t.Errorf("the sections are not offered:\n%s", v)
 	}
 }
+
+func TestUnknownComponentCannotBeToggled(t *testing.T) {
+	a := Actions{Toggle: func(string, bool, io.Writer) error { t.Fatal("toggled an unknown component"); return nil }}
+	m, _ := New(t.TempDir(), a).Update(componentsMsg{{Name: "server engram", Help: "? codex", Unknown: true}})
+	m = press(m, "4", "down", "down", "down")
+	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if v := m.View(); cmd != nil || !strings.Contains(v, "? server engram") {
+		t.Fatalf("expected disabled component: %s", v)
+	}
+}

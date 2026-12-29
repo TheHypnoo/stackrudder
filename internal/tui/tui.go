@@ -34,8 +34,8 @@ type Actions struct {
 
 // Component is one part that install adds, such as a link or an MCP server.
 type Component struct {
-	Name, Help string
-	On         bool
+	Name, Help  string
+	On, Unknown bool
 }
 
 // Run shows the interface until the user quits.
@@ -391,6 +391,10 @@ func (m Model) run(k string) (tea.Model, tea.Cmd) {
 
 // switchComponent turns one component on or off in the background, then reads them again.
 func (m Model) switchComponent(c Component) (tea.Model, tea.Cmd) {
+	if c.Unknown {
+		m.message = "Cannot determine installation status. Check the client and press r to reload."
+		return m, nil
+	}
 	verb := "Adding "
 	if c.On {
 		verb = "Removing "
@@ -876,7 +880,9 @@ func (m Model) installView() []string {
 	for j, c := range m.components {
 		i := len(installRows) + j
 		mark := red.Render("✗")
-		if c.On {
+		if c.Unknown {
+			mark = dim.Render("?")
+		} else if c.On {
 			mark = green.Render("✓")
 		}
 		lines = append(lines, m.row(i, mark+" "+c.Name))
