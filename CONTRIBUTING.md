@@ -82,6 +82,14 @@ From a clean source checkout, run `sh scripts/test-install.sh` and then
 `sh scripts/package.sh dist` with a **new** output directory. This builds
 all four archives and their SHA-256 manifest locally, without publishing.
 
+Before tagging, update the release notes in `docs/releases/` and generate the
+formula from the actual archives, e.g.:
+
+```sh
+sh scripts/formula.sh v0.1.0 dist > Formula/stackrudder.rb
+```
+
+The draft workflow refuses a mismatched formula or missing release notes.
 Maintainers can run [Prepare draft release](.github/workflows/release.yml)
 manually against an existing `v*` tag once the workflow is on the default
 branch. It verifies the tag, tests the Linux package and uploads an

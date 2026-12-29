@@ -8,7 +8,7 @@ nor the research workflow database.
 ## Follow one request
 
 ```text
-stackrudder claude | codex
+stackrudder claude | codex | opencode
     └─ launch client with session settings and hooks
          ├─ start   → restore any active plan for this checkout
          ├─ prompt  → record the request and a Git snapshot

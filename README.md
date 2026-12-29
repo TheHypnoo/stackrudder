@@ -7,7 +7,7 @@
 
 # StackRudder
 
-StackRudder launches **Claude Code or Codex** with two additions: a second
+StackRudder launches **Claude Code, Codex or OpenCode** with two additions: a second
 opinion on risky changes and a record of unfinished work.
 
 ## Why a second opinion?
@@ -32,12 +32,12 @@ Illustrated walkthrough using a simulated client and a real Go test.
 
 ## Try it
 
-You need Git and a working Claude Code or Codex installation on macOS or Linux.
+You need Git and a working client on macOS or Linux. OpenCode support is experimental.
 
 **Without Go:** download your platform's archive from
 [Releases](https://github.com/TheHypnoo/stackrudder/releases) when available.
 Extract it and run `sh install.sh` inside the extracted folder.
-[Choose a build and verify it](docs/setup.md#install-a-binary).
+[Binary downloads, Homebrew, Linux and updates](docs/setup.md#install-a-binary).
 
 <details>
 <summary>Build from source if there is no release yet (Go 1.27.5+)</summary>
@@ -56,6 +56,7 @@ From **your own Git project**, choose one:
 ```sh
 stackrudder claude
 stackrudder codex
+stackrudder opencode   # experimental
 ```
 
 For Codex, accept the three hooks in a terminal on first use. You don't need
@@ -72,8 +73,7 @@ plan or `stackrudder` to browse work, reviews and settings.
 
 ## Contribute
 
-StackRudder is a working prototype. Claude Code and Codex are the two
-supported clients. Want to connect another one? Start with the
+Want to connect another client? Start with the
 [adapter guide](CONTRIBUTING.md#add-a-client) and [code map](docs/architecture.md).
 [Research tools and results](docs/research/README.md) are separate from everyday use.
 
