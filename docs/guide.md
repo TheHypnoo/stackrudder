@@ -104,6 +104,12 @@ In `stackrudder codex` the same split happens while you use an Astra model, with
 newest Sol your account offers as the worker. It needs StackRudder's hooks, because only
 they know which model runs, so `codex exec` does not do it.
 
+One session can also use the other client. When you ask for it, the model runs
+`stackrudder worker 'brief'`, which hands a decided change to Codex on its newest Sol
+in a Claude session, or to Claude on Sonnet in a Codex one. It works in the same folder,
+without your MCP servers, for up to 30 minutes, and its edits are checked with the rest of
+the session's change when the session stops.
+
 In the one change of about 150 lines that was measured, delegating halved what Opus wrote
 but did not lower the cost, because most of it was the context that Opus loads at the
 start. That is why small pieces stay with the model that understood them.

@@ -395,7 +395,7 @@ func (e session) reviewChoice(client string, deep bool) (model, effort string) {
 	case own:
 		model = e.sessionModel()
 	case client == "codex":
-		model = codexModel()
+		model = codexModel("")
 	case deep:
 		model = "opus"
 	}
@@ -408,21 +408,17 @@ func (e session) reviewChoice(client string, deep bool) (model, effort string) {
 	return model, reviewEffort("low")
 }
 
-// codexModel is the newest model Codex lists, for a Codex reviewer of a Claude session;
-// empty, and so Codex's own default, before Codex has fetched its list.
-func codexModel() string {
-	dir := os.Getenv("CODEX_HOME")
-	if dir == "" {
-		home, _ := os.UserHomeDir()
-		dir = filepath.Join(home, ".codex")
-	}
+// codexModel is the newest model Codex lists whose name ends in suffix: any for a Codex
+// reviewer of a Claude session, "-sol" for a worker. Empty, and so Codex's own default,
+// before Codex has fetched its list.
+func codexModel(suffix string) string {
 	var catalog struct {
 		Models []struct{ Slug, Visibility string }
 	}
-	body, _ := os.ReadFile(filepath.Join(dir, "models_cache.json"))
+	body, _ := os.ReadFile(filepath.Join(CodexHome(), "models_cache.json"))
 	_ = json.Unmarshal(body, &catalog) // a list that cannot be read leaves Codex's default
 	for _, m := range catalog.Models {
-		if m.Visibility == "list" {
+		if m.Visibility == "list" && strings.HasSuffix(m.Slug, suffix) {
 			return m.Slug
 		}
 	}

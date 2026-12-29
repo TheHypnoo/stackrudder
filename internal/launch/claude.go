@@ -48,7 +48,8 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	// A change through an MCP server is approved each time, even when the user allows stackrudder mcp.
 	settings["permissions"].(map[string]any)["ask"] = []string{"Bash(stackrudder mcp --write *)"}
 	// Claude asks before the first question to an MCP server, as it does for the server's own tools.
-	settings["sandbox"] = map[string]any{"excludedCommands": []string{"stackrudder work *", "stackrudder mcp *"}}
+	// The worker of the other client needs the network and its own sandbox.
+	settings["sandbox"] = map[string]any{"excludedCommands": []string{"stackrudder work *", "stackrudder mcp *", "stackrudder worker *"}}
 	bin := filepath.Join(cache, "bin")
 	if err := write(filepath.Join(bin, "stackrudder"), []byte(Command(binary)), 0o700); err != nil {
 		return nil, nil, err
