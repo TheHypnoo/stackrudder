@@ -7,24 +7,24 @@ class Stackrudder < Formula
   on_macos do
     on_arm do
       url "https://github.com/TheHypnoo/stackrudder/releases/download/v0.1.0/stackrudder-darwin-arm64.tar.gz"
-      sha256 "594e445c13c5ca34a16ba012d1ea6ec682273f10a7c8f8c3a3bb1f1cfb74c35b"
+      sha256 "8b7a22724f7e8323623930373e72a1ee92eb2aef88d9503806ca75097ee245af"
     end
 
     on_intel do
       url "https://github.com/TheHypnoo/stackrudder/releases/download/v0.1.0/stackrudder-darwin-amd64.tar.gz"
-      sha256 "08eaf9b6ff8106dcc7ac2254e2148dda77a91cc7d9ae4e4739e422ec23f68199"
+      sha256 "08b72e8e0538f97e30912a5f32cd1aadb70fbcd4e22ec0c07cecffa2c7577bbc"
     end
   end
 
   on_linux do
     on_arm do
       url "https://github.com/TheHypnoo/stackrudder/releases/download/v0.1.0/stackrudder-linux-arm64.tar.gz"
-      sha256 "e516120aaeb963eb905abfcb75bd436c46d6809ef6324e7eda9bd2c16a63f504"
+      sha256 "54ee113ae3e8117199d564e79a014ee19b6722bf204c9ab72b9c4610647e64a7"
     end
 
     on_intel do
       url "https://github.com/TheHypnoo/stackrudder/releases/download/v0.1.0/stackrudder-linux-amd64.tar.gz"
-      sha256 "267214bafe2aa49cf6d0a2481fef2e3057514c3722e2be44eb65ee5fd015bb2a"
+      sha256 "dd2413674bd71d2c90a72a0f57508618b98505640244d825f7b29e2b290b97c3"
     end
   end
 
