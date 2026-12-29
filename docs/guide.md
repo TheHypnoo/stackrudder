@@ -173,7 +173,9 @@ left alone. While the work lasts, the checkout shows it in `.stackrudder/work.md
 folder that Git ignores by itself; run `stackrudder work show` for the same, or
 `stackrudder work` for help. When the work ends that file goes, the agent is asked
 to save the goal, the decisions and the result in its memory, such as Engram, and the
-record in `~/.stackrudder/work` stays as a backup for `STACKRUDDER_WORK_DAYS` days.
+record in `~/.stackrudder/work` stays as a backup for `STACKRUDDER_WORK_DAYS` days. In
+Claude Code that request comes with your next message, so the session does not stop
+again just for it; in Codex the session takes one more short turn.
 
 **Two sessions in one checkout.** When a session starts in a checkout where another
 one changed files in the last hour, the agent is told; it tells you before it changes

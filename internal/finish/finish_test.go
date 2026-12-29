@@ -530,11 +530,18 @@ func TestEndedWorkGoesToMemory(t *testing.T) {
 	if _, err := s.Done(1, ""); err != nil {
 		t.Fatal(err)
 	}
-	got := p.hook("stop", map[string]any{"last_assistant_message": "Done"})
+	// The session does not stop again for it: the record comes with the user's next message, once.
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Done"}); got["decision"] != "" || !strings.Contains(got["systemMessage"], "tracked work finished") {
+		t.Errorf("the end of the work stopped the session: %v", got)
+	}
+	context := p.hook("prompt", map[string]any{"prompt": "Next thing"})["hookSpecificOutput"]
 	for _, want := range []string{"memory", "Goal: Add B", "B lives in b.go, not in a.go"} {
-		if got["decision"] != "block" || !strings.Contains(got["reason"], want) {
-			t.Errorf("missing %q: %v", want, got)
+		if !strings.Contains(context, want) {
+			t.Errorf("missing %q: %v", want, context)
 		}
+	}
+	if again := p.hook("prompt", map[string]any{"prompt": "And another"}); again["hookSpecificOutput"] != "" {
+		t.Errorf("the record came twice: %v", again)
 	}
 	if w, err := s.Active(); w != nil || err != nil {
 		t.Errorf("the work should have ended: %v %v", w, err)
