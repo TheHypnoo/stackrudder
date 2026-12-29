@@ -37,11 +37,15 @@ export const StackRudder = async ({ directory, client }) => {
         .map(p => p.text).join("\n")
       if (!prompt.trim()) return
       const start = await hook("start", sessionID, { model: model?.modelID })
-      const context = [start.hookSpecificOutput?.additionalContext, feedback.get(sessionID)]
+      const submitted = await hook("prompt", sessionID, { prompt })
+      const context = [
+        start.hookSpecificOutput?.additionalContext,
+        submitted.hookSpecificOutput?.additionalContext,
+        feedback.get(sessionID)
+      ]
         .filter(Boolean).join("\n")
       feedback.delete(sessionID)
       turns.set(sessionID, { context, answer: "" })
-      await hook("prompt", sessionID, { prompt })
     },
     "experimental.chat.system.transform": async ({ sessionID }, output) => {
       const context = turns.get(sessionID)?.context

@@ -16,7 +16,7 @@ const event = (type,properties) => hooks.event({event:{type,properties}})
 await msg()
 const result={system:[]}
 await hooks["experimental.chat.system.transform"]({sessionID},result)
-assert.deepEqual(result.system,["resume plan"])
+assert.deepEqual(result.system,["resume plan\nprevious work finished"])
 const shell={env:{}}
 await hooks["shell.env"]({sessionID},shell)
 assert.equal(shell.env.OPENCODE_SESSION_ID,sessionID)

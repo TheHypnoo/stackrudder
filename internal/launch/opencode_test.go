@@ -78,6 +78,7 @@ func TestOpenCodeEventBridge(t *testing.T) {
 printf '["%s",%s]\n' "$2" "$(cat)" >> calls
 case "$2" in
     start) echo '{"hookSpecificOutput":{"additionalContext":"resume plan"}}' ;;
+    prompt) echo '{"hookSpecificOutput":{"additionalContext":"previous work finished"}}' ;;
     stop) echo '{"systemMessage":"check result"}' ;;
 esac
 `
