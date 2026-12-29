@@ -98,6 +98,15 @@ func (p project) hook(event string, extra map[string]any) map[string]string {
 		}
 		got[k] = v.(string)
 	}
+	// The tests read the whole message for the agent; TestTheUserSeesOneLine reads what is shown.
+	if _, file, ok := strings.Cut(got["reason"], "full message is in "); ok {
+		file, _, _ = strings.Cut(file, ". Read all")
+		body, err := os.ReadFile(file)
+		if err != nil {
+			p.t.Fatal(err)
+		}
+		got["shown"], got["reason"] = got["reason"], strings.TrimSuffix(string(body), "\n")
+	}
 	return got
 }
 
@@ -141,7 +150,7 @@ func TestReviewerHasItsOwnTemporaryFolder(t *testing.T) {
 
 func TestCheckVerdicts(t *testing.T) {
 	for name, c := range map[string]struct{ reviewer, decision, message string }{
-		"pass":                 {answer("pass", "false", "ok"), "relay", "found no defect"},
+		"pass":                 {answer("pass", "false", "ok"), "", "found no defect"}, // the usual result does not interrupt
 		"proven":               {answer("defect", "true", "Exit code 1 want 2"), "block", "failing test: why"},
 		"test passed":          {answer("defect", "false", "ok"), "relay", "could not prove"},
 		"no such command":      {answer("defect", "true", "Exit code 127 not found"), "relay", "could not prove"},
@@ -698,7 +707,7 @@ END`
 
 func TestCodexVerdicts(t *testing.T) {
 	for name, c := range map[string]struct{ reviewer, decision, message string }{
-		"pass":            {codexAnswer("pass", "0"), "relay", "found no defect"},
+		"pass":            {codexAnswer("pass", "0"), "", "found no defect"},
 		"proven":          {codexAnswer("defect", "1"), "block", "failing test: why"},
 		"test passed":     {codexAnswer("defect", "0"), "relay", "could not prove"},
 		"no such command": {codexAnswer("defect", "127"), "relay", "could not prove"},
@@ -1037,7 +1046,7 @@ func TestSessionConsent(t *testing.T) {
 	p.hook("prompt", map[string]any{"prompt": "Also C"})
 	p.write("c.go", "package a\n")
 	p.write("c_test.go", "package a\n")
-	if got := p.hook("stop", map[string]any{"last_assistant_message": "Added C.\n\nRisk: high (parser)"}); !strings.Contains(got["reason"], "no defect") {
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Added C.\n\nRisk: high (parser)"}); !strings.Contains(got["systemMessage"], "no defect") {
 		t.Fatalf("the next risky change was not checked: %v", got)
 	}
 	if _, err := os.Stat(p.seen); err != nil {
@@ -1070,7 +1079,7 @@ func TestOrcaWorkerIsCheckedWithoutAsking(t *testing.T) {
 	p.write("b.go", "package a\n")
 	p.write("b_test.go", "package a\n")
 	got := p.hook("stop", map[string]any{"last_assistant_message": "Done.\n\nRisk: high (memory)"})
-	if _, err := os.Stat(p.seen); err != nil || !strings.Contains(got["reason"], "no defect") {
+	if _, err := os.Stat(p.seen); err != nil || !strings.Contains(got["systemMessage"], "no defect") {
 		t.Fatalf("the worker's change was not checked: %v", got)
 	}
 }
@@ -1183,7 +1192,7 @@ fi`)
 		t.Fatalf("got %v", got)
 	}
 	p.write("b.go", "package a // fixed\n")
-	if got := p.hook("stop", map[string]any{"last_assistant_message": "Fixed"}); decisionOf(got) != "relay" || !strings.Contains(got["reason"], "passes on the fixed code") {
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Fixed"}); got["decision"] != "" || !strings.Contains(got["systemMessage"], "passes on the fixed code") {
 		t.Fatalf("got %v", got)
 	}
 	if seen, _ := os.ReadFile(p.seen); !strings.Contains(string(seen), "check it") {
@@ -1264,7 +1273,7 @@ func TestSilentReviewerIsStopped(t *testing.T) {
 			p.write("b.go", "package a // new\n")
 			started := time.Now()
 			got := p.hook("stop", map[string]any{"last_assistant_message": "Added B"})
-			if took := time.Since(started); took > 15*time.Second || !strings.Contains(got["reason"], c.want) {
+			if took := time.Since(started); took > 15*time.Second || !strings.Contains(got["systemMessage"], c.want) {
 				t.Fatalf("took %s: %v", took, got)
 			}
 		})
@@ -1631,7 +1640,7 @@ func TestTheUserChoosesWhoReviews(t *testing.T) {
 		decision          string
 	}{
 		"codex in claude":   {"", "codex", []string{"codex"}, "block"},
-		"claude in codex":   {"codex", "claude", []string{"claude"}, "relay"},
+		"claude in codex":   {"codex", "claude", []string{"claude"}, ""},
 		"both":              {"", "both", []string{"claude", "codex"}, "block"},
 		"the session's own": {"codex", "", []string{"codex"}, "block"},
 	} {
@@ -1755,5 +1764,27 @@ func TestPruneRemovesWhatSessionsLeft(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, path)); (err == nil) != kept {
 			t.Errorf("%s: kept %v, want %v", path, err == nil, kept)
 		}
+	}
+}
+
+// Claude Code and Orca show the reason of a stop, which is written for the agent, so the
+// user sees one line and the agent reads the rest from a file.
+func TestTheUserSeesOneLine(t *testing.T) {
+	long := strings.Repeat("I read the change and its callers. ", 15)
+	p := setup(t, `cat <<'END'
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"check it"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":false,"content":"ok"}]}}
+{"type":"result","total_cost_usd":0.01,"structured_output":{"verdict":"pass","reason":"`+long+`","notes":["b.go: the name B says nothing","Pre-existing: a.go: old"]}}
+END`)
+	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	p.write("b.go", "package a // new\n")
+	got := p.hook("stop", map[string]any{"last_assistant_message": "Added B"})
+	shown := got["shown"]
+	if got["decision"] != "block" || len(shown) > 400 || !strings.HasPrefix(shown, "StackRudder: an independent check found no defect (") ||
+		!strings.Contains(shown, "2 notes on maintainability") || strings.Contains(shown, "I read the change") {
+		t.Errorf("the user sees:\n%s", shown)
+	}
+	if !strings.Contains(got["reason"], "the name B says nothing") || !strings.HasSuffix(got["reason"], fixNotes) {
+		t.Errorf("the agent reads:\n%s", got["reason"])
 	}
 }
