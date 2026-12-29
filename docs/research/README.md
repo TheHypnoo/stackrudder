@@ -12,6 +12,11 @@ Run `stackrudder help research` for command syntax. For `bench run --live`,
 multiply tasks by selected arms and repeats. The default is five arms.
 The budget applies per run, not to the whole experiment.
 
+## Latest read-only comparison
+
+[Claude Code and Codex, with and without StackRudder](review-pilot.md):
+12 classifications with raw counters, timing, false positives and limits.
+
 ## Prepare the nine-run pilot offline
 
 ```sh

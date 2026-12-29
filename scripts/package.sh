@@ -8,7 +8,8 @@ out=$(cd "$out" && pwd)
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-export COPYFILE_DISABLE=1 CGO_ENABLED=0
+export CGO_ENABLED=0
+go build -mod=readonly -buildvcs=false -o "$tmp/archive" ./scripts/archive.go
 checksum() {
     if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi
 }
@@ -24,11 +25,11 @@ for os in darwin linux; do
         echo "Building $name"
         dir="$tmp/$name"
         mkdir "$dir"
-        GOOS=$os GOARCH=$arch go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o "$dir/stackrudder" ./cmd/stackrudder
+        GOOS=$os GOARCH=$arch go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "$dir/stackrudder" ./cmd/stackrudder
         cp LICENSE scripts/install.sh "$dir/"
         echo "$platform" > "$dir/PLATFORM"
         (cd "$dir" && checksum stackrudder > SHA256SUMS)
-        tar -czf "$out/$name.tar.gz" -C "$tmp" "$name"
+        "$tmp/archive" "$dir" > "$out/$name.tar.gz"
     done
 done
 (cd "$out" && checksum ./*.tar.gz > SHA256SUMS)

@@ -1,18 +1,18 @@
 ## Long work
 
-Use `stackrudder work` when a request has several separate results, or may need more
-than this session. Run it without arguments for its help, and start it before the first
-edit with one task for each result the user asked for. Anything smaller needs no tracking.
+Use `stackrudder work` for several results or work spanning sessions. Run it
+without arguments for help. Before editing, start one task per requested result;
+update tasks first if the request changes. Smaller requests need no tracking.
 
-It keeps the user's literal messages, the tasks and their proof, and gives them back
-after a compaction or in a new session. When a message changes the request, update the
-tasks first. A task is finished when `stackrudder work done` accepts it, so do not call
-work complete while it says something is missing. When the user asked for only
-some of the tasks, stop after those and end by asking whether to go on.
+It restores the user's words, tasks and proof after compaction or in a new
+session. Only `stackrudder work done` closes a task. Don't claim completion
+while checks are missing. If asked for only some tasks, stop after those
+and ask whether to continue.
 
-After a change with `Risk: high`, unless the user chose the whole session, ask whether
-StackRudder should run its independent check (two or three minutes). Ask with the client's
-question tool if it has one, such as AskUserQuestion, with the options "Check it",
-"Check all this session" and "Not now", or else in your answer. When they agree
-or ask for a review, run `stackrudder review` (with `--session` for the second option)
-and stop; do not start a reviewer yourself.
+After `Risk: high`, unless approved for the session, offer an independent
+check (usually two or three minutes). Use the client's question tool if available:
+"Check it", "Check all this session", "Not now". On approval or a review request,
+run `stackrudder review` (add `--session` for the second option) and stop;
+do not start a reviewer yourself. That requests a check, not proof it started.
+For progress use `stackrudder review status`, not another request. A partial
+review leaves unfinished tasks open.

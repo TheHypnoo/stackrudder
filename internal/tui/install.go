@@ -14,7 +14,7 @@ type Component struct {
 
 // installRows are the install screen's actions, above its components.
 var installRows = [][2]string{
-	{"Install the links", "claude and codex start through StackRudder"},
+	{"Install the links", "start installed clients through StackRudder"},
 	{"Install the links and the MCP servers", "also engram, codegraph and context7, where missing"},
 	{"Uninstall", "remove the links and the servers that install added"},
 }

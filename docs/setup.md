@@ -36,8 +36,63 @@ binary, writes only to `~/.local/bin` and never edits shell startup files.
 No Go, network connection or administrator privileges are needed after
 download. The macOS binaries aren't notarized.
 
-To upgrade, move your existing binary aside first. To remove StackRudder,
-run `stackrudder uninstall` before removing the binary you installed.
+## Homebrew and Linux
+
+These online paths require a published release accessible to the downloader.
+For a private repository use the authenticated manual download above.
+
+**Homebrew** (macOS or Linux):
+
+```sh
+brew tap thehypnoo/stackrudder https://github.com/TheHypnoo/stackrudder.git
+brew install thehypnoo/stackrudder/stackrudder
+```
+
+If Homebrew requests trust, inspect [the formula](../Formula/stackrudder.rb)
+before trusting it. Use `brew upgrade thehypnoo/stackrudder/stackrudder` to
+update. Do not mix package managers.
+
+**Linux** (also works on macOS): inspect the [downloader](../scripts/get.sh)
+first. From the repository run `sh scripts/get.sh`, or without a checkout:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/TheHypnoo/stackrudder/v0.1.0/scripts/get.sh | sh
+```
+
+It downloads the latest archive and its manifest over HTTPS and checks the
+archive before extraction. A checksum detects corruption, not a compromised
+release account.
+
+## Update or remove
+
+Use `sh scripts/get.sh --update` or run `sh install.sh --update` inside a
+newly verified archive. The installer only replaces an unchanged binary
+whose digest matches its receipt. For older installations without a receipt,
+inspect and move the old binary aside first.
+
+Run `stackrudder uninstall` before removing the binary. For a manual install
+also remove the matching `~/.local/bin/.stackrudder.sha256` receipt. For
+Homebrew use `brew uninstall thehypnoo/stackrudder/stackrudder`.
+
+## OpenCode (experimental)
+
+Run `stackrudder opencode` with OpenCode installed. Tested with 1.19.6 using
+a local simulated provider. A session-only [plugin](../internal/launch/opencode.mjs)
+forwards prompts, successful shell commands and idle events. It restores
+tracked context and shows check results in the TUI; it does not automatically
+send new prompts. Use the same session for follow-up feedback.
+
+OpenCode may install its own plugin support on first use. Don't use
+`--pure` for tracked work. If set, `OPENCODE_CONFIG_CONTENT` must be a JSON
+object. Put JSONC in the client's config file instead. Existing instruction
+and plugin entries are retained.
+
+There is no native OpenCode reviewer, cross-client worker or MCP management.
+Explicitly select an installed reviewer if needed:
+
+```sh
+STACKRUDDER_REVIEWER=codex stackrudder opencode
+```
 
 ## Codex hooks
 
@@ -52,7 +107,7 @@ Temporary threads without a transcript don't get tracked work or checks.
 stackrudder install
 ```
 
-This optional command creates links named `claude`, `codex` and `stackrudder`
+This optional command creates links named `claude`, `codex`, `opencode` and `stackrudder`
 in `~/.stackrudder/bin`. Point the program at the appropriate link. For example,
 use `~/.stackrudder/bin/codex` as its Codex executable.
 

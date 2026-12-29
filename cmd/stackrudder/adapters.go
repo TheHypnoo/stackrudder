@@ -13,6 +13,7 @@ import (
 var adapters = clients.New(
 	clients.Adapter{Name: "claude", SessionID: "CLAUDE_CODE_SESSION_ID", Prepare: prepareClaude, MCP: &claudeMCP},
 	clients.Adapter{Name: "codex", SessionID: "CODEX_THREAD_ID", Prepare: prepareCodex, Diagnose: diagnoseCodex, MCP: &codexMCP},
+	clients.Adapter{Name: "opencode", SessionID: "OPENCODE_SESSION_ID", Prepare: launch.OpenCode},
 )
 
 func init() {

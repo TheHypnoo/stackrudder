@@ -29,6 +29,18 @@ By default the agent asks before spending quota. `stackrudder review` records
 approval for the next stop; `--session` extends it to later risky changes.
 Orca workers started by a coordinator can run checks without asking.
 
+**Still working?** Ask for a review in the session that owns the plan.
+If six of seven tasks are done, even an approval in a new turn checks
+the changes since the plan started. The reviewer sees what remains open.
+The partial review neither closes tasks nor replaces the final check.
+
+Run `stackrudder review status` **inside that session** to inspect progress
+without requesting or paying for another review. `requested` waits for the
+agent to stop; `preparing` builds the review; `running` means a reviewer
+process started. The latest result includes a timestamp. A skipped,
+interrupted or failed review isn't a pass. The hook asks the agent to
+report the outcome even if there are no defects.
+
 The reviewer reads your request and diff in a separate project copy. It can
 run a test to demonstrate a defect. The agent decides whether that test
 matches your request. Up to three maintenance notes can accompany the result;
@@ -52,7 +64,8 @@ passes with `go test -v`. Skips or unfamiliar summaries can leave a fix
 unconfirmed. **Confirming one fix is not another full review.**
 
 Use `stackrudder checked HEAD` to query the latest local result matching the
-commit's Git tree. Exit 0 means `pass` or `fixed`; 1 means no match, another
+commit's Git tree. Exit 0 requires a non-partial `pass` or `fixed`; 1 means
+a partial check, no match, another
 outcome or a read error; 2 means invalid arguments or revision. Uncommitted
 edits aren't part of HEAD.
 

@@ -1,0 +1,12 @@
+{"client": "claude", "requested": "opus", "arm": "native", "case": "full", "expected": "DEFECT", "usd": 0.023125800000000002, "models": ["claude-opus-5-6"], "verdict": "DEFECT", "seconds": 1.81}
+{"client": "claude", "requested": "opus", "arm": "stackrudder", "case": "full", "expected": "DEFECT", "usd": 0.040047599999999996, "models": ["claude-opus-5-6"], "verdict": "DEFECT", "seconds": 2.163}
+{"client": "codex", "requested": "gpt-6.3-astra", "arm": "stackrudder", "case": "full", "expected": "DEFECT", "input": 12732, "output": 6, "cached": 7424, "verdict": "DEFECT", "seconds": 3.602}
+{"client": "codex", "requested": "gpt-6.3-astra", "arm": "native", "case": "full", "expected": "DEFECT", "input": 12730, "output": 6, "cached": 7424, "verdict": "DEFECT", "seconds": 4.233}
+{"client": "claude", "requested": "opus", "arm": "stackrudder", "case": "interval", "expected": "PASS", "usd": 0.0400716, "models": ["claude-opus-5-6"], "verdict": "PASS", "seconds": 2.158}
+{"client": "claude", "requested": "opus", "arm": "native", "case": "interval", "expected": "PASS", "usd": 0.0231258, "models": ["claude-opus-5-6"], "verdict": "PASS", "seconds": 1.68}
+{"client": "codex", "requested": "gpt-6.3-astra", "arm": "native", "case": "interval", "expected": "PASS", "input": 12745, "output": 5, "cached": 7424, "verdict": "PASS", "seconds": 3.966}
+{"client": "codex", "requested": "gpt-6.3-astra", "arm": "stackrudder", "case": "interval", "expected": "PASS", "input": 12741, "output": 5, "cached": 7424, "verdict": "PASS", "seconds": 3.405}
+{"client": "claude", "requested": "opus", "arm": "native", "case": "clamp", "expected": "PASS", "usd": 0.0232458, "models": ["claude-opus-5-6"], "verdict": "PASS", "seconds": 1.932}
+{"client": "claude", "requested": "opus", "arm": "stackrudder", "case": "clamp", "expected": "PASS", "usd": 0.0417276, "models": ["claude-opus-5-6"], "verdict": "PASS", "seconds": 2.353}
+{"client": "codex", "requested": "gpt-6.3-astra", "arm": "stackrudder", "case": "clamp", "expected": "PASS", "input": 12743, "output": 5, "cached": 7424, "verdict": "PASS", "seconds": 4.229}
+{"client": "codex", "requested": "gpt-6.3-astra", "arm": "native", "case": "clamp", "expected": "PASS", "input": 12745, "output": 5, "cached": 7424, "verdict": "PASS", "seconds": 7.706}

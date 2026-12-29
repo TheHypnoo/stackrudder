@@ -173,15 +173,24 @@ func workCommand(name string, args []string, out io.Writer) error {
 }
 
 // runReview records the user's consent to the independent check of this session's change.
-func runReview(session bool, out, stderr io.Writer) int {
+func runReview(mode string, out, stderr io.Writer) int {
 	home, err := stackrudderHome()
 	if err == nil {
 		if id := sessionOf(home); id == "" {
 			err = errors.New("run it from the agent of a StackRudder session in a Git project")
 		} else {
-			err = finish.Approve(home, id)
-			if session {
+			switch mode {
+			case "status":
+				var status string
+				status, err = finish.ReviewStatus(home, id)
+				if err == nil {
+					fmt.Fprintln(out, status)
+					return 0
+				}
+			case "--session":
 				err = finish.AllowSession(home, id)
+			default:
+				err = finish.Approve(home, id)
 			}
 		}
 	}
@@ -189,7 +198,7 @@ func runReview(session bool, out, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "review:", err)
 		return 1
 	}
-	fmt.Fprintln(out, "The independent check runs when you stop, and takes about two or three minutes. Tell the user so in your answer, then stop. If it finds a defect, you get its failing test.")
+	fmt.Fprintln(out, "Review requested, not started. It runs when you stop. End this turn now. Use stackrudder review status to check progress later.")
 	return 0
 }
 

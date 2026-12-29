@@ -138,10 +138,11 @@ type state struct {
 // session joins what one event needs.
 type session struct {
 	input
-	dir  string // state of this session
-	logs string
-	tree snapshot.Repository
-	work work.Store
+	dir     string // state of this session
+	logs    string
+	tree    snapshot.Repository
+	work    work.Store
+	partial string // instructions only for an explicitly requested review of unfinished work
 }
 
 // codex reports whether the session's client is Codex.
@@ -363,10 +364,36 @@ func (e session) stop() (map[string]any, error) {
 }
 
 // settle decides what happens when the agent stops: reminders, the check and the tracked work.
-func (e session) settle() (map[string]any, error) {
+func (e session) settle() (response map[string]any, err error) {
+	approved := e.approved()
+	if approved {
+		// Claim once, and surface every exit, including preparation failures.
+		if err := os.Remove(filepath.Join(e.dir, approvalFile)); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil, nil
+			}
+			return nil, err
+		}
+		defer func() {
+			if err != nil {
+				reason := "review failed: " + limit(err.Error(), 300)
+				_ = e.progress(reason, false)
+				response, err = report(note(reason)), nil
+			}
+		}()
+		if err := e.progress("preparing", true); err != nil {
+			return nil, err
+		}
+	}
 	s, err := e.load()
-	if err != nil || s.Base == "" || len(s.Turns) == 0 {
+	if err != nil {
 		return nil, err
+	}
+	if s.Base == "" || len(s.Turns) == 0 {
+		if approved {
+			return e.skipped("no request snapshot is available in this session")
+		}
+		return nil, nil
 	}
 	s.Turns[len(s.Turns)-1].Agent = limit(e.Answer, maxText)
 	now, err := e.tree.Take()
@@ -382,8 +409,7 @@ func (e session) settle() (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	approved := e.approved()
-	if w != nil && w.Owner == e.Session && (w.Touched.After(s.At) || now != s.Seen) {
+	if w != nil && w.Owner == e.Session && (approved || w.Touched.After(s.At) || now != s.Seen) {
 		missing, err := e.work.Remaining(w)
 		if err != nil {
 			return nil, err
@@ -393,7 +419,7 @@ func (e session) settle() (map[string]any, error) {
 			return e.finishWork(s, w, approved)
 		}
 		if approved {
-			return e.checkHeld(s, now)
+			return e.partialReview(s, w, missing)
 		}
 		if named := strings.Join(missing, "\n"); !s.Nudged && !asks(e.Answer) && named != s.Missing {
 			s.Nudged, s.Missing = true, named
@@ -445,22 +471,13 @@ func (e session) finishWork(s state, w *work.Work, approved bool) (map[string]an
 	if err := e.save(s); err != nil {
 		return nil, err
 	}
-	if approved { // the check below covers it
-		if err := os.Remove(filepath.Join(e.dir, approvalFile)); err != nil {
-			return nil, err
-		}
-	}
 	closed := fmt.Sprintf("tracked work finished: %d tasks closed and the whole check passed on the final code", len(w.Tasks))
-	if !w.Reviewed {
+	if !w.Reviewed || approved {
+		change, files, err := e.trackedChange(w)
+		if err != nil {
+			return nil, err
+		}
 		if err := e.work.Update(func(w *work.Work) error { w.Reviewed = true; return nil }); err != nil {
-			return nil, err
-		}
-		now, err := e.work.Tree.Take()
-		if err != nil {
-			return nil, err
-		}
-		change, files, err := e.work.Tree.Diff(w.Base, now)
-		if err != nil {
 			return nil, err
 		}
 		// A task's check can pass because its test was weakened: the user hears which ones.
@@ -475,13 +492,7 @@ func (e session) finishWork(s state, w *work.Work, approved bool) (map[string]an
 			return a
 		}
 		if slices.ContainsFunc(counted(files), isCode) {
-			turns := make([]turn, len(w.Messages))
-			for i, m := range w.Messages {
-				turns[i].User = limit(m, maxText)
-			}
-			if len(turns) > 0 {
-				turns[len(turns)-1].Agent = limit(e.Answer, maxText)
-			}
+			turns := e.trackedTurns(w)
 			if e.asking() && !approved {
 				answer, err := e.hold("", fit(change, maxChange), turns)
 				if err != nil {
@@ -496,7 +507,19 @@ func (e session) finishWork(s state, w *work.Work, approved bool) (map[string]an
 			}
 			closed += "; " + strings.TrimPrefix(answer["systemMessage"].(string), "StackRudder: ")
 			answer["systemMessage"] = note(closed)["systemMessage"] // keeps whether the agent acts on it now
-			return e.end(answer, w, closed)
+			answer, err = e.end(answer, w, closed)
+			if err != nil || answer["decision"] == "block" {
+				return answer, err // end already prepared the relay with the work record
+			}
+			return report(answer), nil
+		}
+		if approved {
+			skipped, err := e.skipped("no code changes to review in the completed work")
+			if err != nil {
+				return nil, err
+			}
+			closed += "; " + strings.TrimPrefix(skipped["systemMessage"].(string), "StackRudder: ")
+			return e.end(report(note(closed)), w, closed)
 		}
 		return e.end(tell(note(closed)), w, closed)
 	}

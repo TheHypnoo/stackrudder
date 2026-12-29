@@ -1,0 +1,18 @@
+name: Feature or client support
+description: Propose a workflow improvement or another client adapter.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Include the client, platform and current workaround. Leave out private data.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would success look like?
+      description: Give one example we could turn into a test.
+    validations:
+      required: true

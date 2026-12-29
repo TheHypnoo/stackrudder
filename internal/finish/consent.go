@@ -50,15 +50,23 @@ func AllowSession(home, session string) error {
 	return os.WriteFile(filepath.Join(dir, allowedFile), nil, 0o600)
 }
 
-// Approve asks for the independent check of the session's held change, or of the
-// current request's change, when the session's agent stops next.
+// Approve requests a review on the next stop. The session's own active work
+// takes priority over a held change or the current turn.
 func Approve(home, session string) error {
+	if os.Getenv("STACKRUDDER_CHECK") == "off" {
+		return errors.New("review disabled by STACKRUDDER_CHECK=off")
+	}
 	dir, err := work.SessionDir(home, session)
 	if err != nil {
 		return err
 	}
 	if _, err := os.Stat(filepath.Join(dir, "state.json")); err != nil {
 		return errors.New("this session has no record in a Git project, so there is no change to check")
+	}
+	if p, err := readProgress(dir); err != nil {
+		return err
+	} else if p.active() {
+		return errors.New("an independent review is already running")
 	}
 	return os.WriteFile(filepath.Join(dir, approvalFile), nil, 0o600)
 }
@@ -94,6 +102,8 @@ func Status(home string, in io.Reader, out io.Writer) error {
 	}
 	if _, err := os.Stat(filepath.Join(dir, approvalFile)); err == nil {
 		parts = append(parts, "check when the agent stops")
+	} else if progress, err := readProgress(dir); err == nil && progress.active() {
+		parts = append(parts, "review "+progress.Status)
 	} else if _, err := os.Stat(filepath.Join(dir, heldFile)); err == nil {
 		parts = append(parts, "risky change not checked")
 	}
@@ -130,6 +140,9 @@ func (e session) hold(base, change string, turns []turn) (map[string]any, error)
 	if err != nil {
 		return nil, err
 	}
+	if err := e.progress("waiting for approval", false); err != nil {
+		return nil, err
+	}
 	return note("the independent check did not run. To check this change, ask the agent for it: it takes about two or three minutes."),
 		os.WriteFile(filepath.Join(e.dir, heldFile), body, 0o600)
 }
@@ -145,11 +158,6 @@ func (e session) checkHeld(s state, now string) (map[string]any, error) {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	for _, name := range []string{heldFile, approvalFile} {
-		if err := os.Remove(filepath.Join(e.dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-	}
 	s.Done = true
 	if err := e.save(s); err != nil {
 		return nil, err
@@ -161,10 +169,24 @@ func (e session) checkHeld(s state, now string) (map[string]any, error) {
 		if change, files, err = e.tree.Diff(h.Base, now); err != nil {
 			return nil, err
 		}
-		if !slices.ContainsFunc(files, isCode) {
-			return note("no code changed, so there was nothing to check."), nil
+		if !slices.ContainsFunc(counted(files), isCode) {
+			if err := e.clearHeld(); err != nil {
+				return nil, err
+			}
+			return e.skipped("no code changed, so there was nothing to check")
 		}
+	}
+	if err := e.clearHeld(); err != nil {
+		return nil, err
 	}
 	answer, _, err := e.check(h.Turns, change, false)
 	return answer, err
+}
+
+func (e session) clearHeld() error {
+	err := os.Remove(filepath.Join(e.dir, heldFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }

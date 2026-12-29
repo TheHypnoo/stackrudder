@@ -1,0 +1,28 @@
+name: Bug report
+description: Show what went wrong and how to reproduce it.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Do not include credentials, full transcripts, private code or personal paths.
+  - type: input
+    id: environment
+    attributes:
+      label: OS, architecture, StackRudder version or commit, and client version
+      placeholder: macOS arm64, v0.1.0, Claude Code 2.x
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Smallest steps to reproduce
+      description: Prefer a synthetic example in a fresh checkout. Include any relevant non-secret settings.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened, and what did you expect?
+      description: If a check was wrong, say whether it missed a defect or flagged correct code.
+    validations:
+      required: true

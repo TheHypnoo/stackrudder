@@ -1,10 +1,11 @@
 package main
 
-const usage = `StackRudder adds tracked work and independent checks to Claude Code and Codex.
+const usage = `StackRudder adds tracked work and independent checks to your coding client.
 
 Start
   stackrudder claude [--with SERVER,...] [ARGS...]
   stackrudder codex [ARGS...]
+  stackrudder opencode [ARGS...]      Experimental; choose a reviewer explicitly
   stackrudder                         Open the terminal interface
 
 Inspect
@@ -21,7 +22,9 @@ Set up
 More: stackrudder help session | stackrudder help research`
 
 const sessionHelp = `Inside a StackRudder session (these commands can consume quota):
-  stackrudder review [--session]    Check at stop; --session also approves later risky changes
+  stackrudder review                Request a check at stop; open work gets a partial review
+  stackrudder review --session      Also approve later risky changes without asking again
+  stackrudder review status         Show this session’s request, progress or last result
   stackrudder worker INSTRUCTIONS   Hand a task to the other client
   stackrudder mcp [--write] SERVER REQUEST
 Claude's MCP helper reads by default. --write or STACKRUDDER_MCP_WRITE allows changes.
