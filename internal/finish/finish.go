@@ -508,8 +508,8 @@ func (e session) finishWork(s state, w *work.Work, approved bool) (map[string]an
 			closed += "; " + strings.TrimPrefix(answer["systemMessage"].(string), "StackRudder: ")
 			answer["systemMessage"] = note(closed)["systemMessage"] // keeps whether the agent acts on it now
 			answer, err = e.end(answer, w, closed)
-			if err != nil {
-				return nil, err
+			if err != nil || answer["decision"] == "block" {
+				return answer, err // end already prepared the relay with the work record
 			}
 			return report(answer), nil
 		}

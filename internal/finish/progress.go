@@ -47,7 +47,8 @@ func (p reviewProgress) active() bool {
 		return false
 	}
 	defer process.Release()
-	return process.Signal(syscall.Signal(0)) == nil
+	err = process.Signal(syscall.Signal(0))
+	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
 func readProgress(dir string) (reviewProgress, error) {

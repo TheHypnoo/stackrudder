@@ -127,3 +127,10 @@ func TestReviewStatusCommand(t *testing.T) {
 	t.Setenv("STACKRUDDER_CHECK", "off")
 	check([]string{"review"}, 1, "disabled")
 }
+
+func TestReviewStatusHelp(t *testing.T) {
+	var out, stderr bytes.Buffer
+	if code := run([]string{"help", "session"}, nil, &out, &stderr); code != 0 || !strings.Contains(out.String(), "--session") || !strings.Contains(out.String(), "later risky changes") || !strings.Contains(out.String(), "quota") {
+		t.Fatalf("missing approval scope: %s %s", out.String(), stderr.String())
+	}
+}
