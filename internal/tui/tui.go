@@ -1,4 +1,4 @@
-// Package tui is StackRudder's terminal interface: what the sessions did, and its setup.
+// Package tui is StackRudder's terminal interface: tracked work, checks, settings and setup.
 package tui
 
 import (
@@ -45,7 +45,6 @@ func Run(home string, a Actions) error {
 // The screens: home lists the others.
 const (
 	homeScreen = iota
-	sessionsScreen
 	workScreen
 	checksScreen
 	settingsScreen
@@ -55,7 +54,6 @@ const (
 
 // menu is the home screen's rows, one per screen, with what each one shows.
 var menu = [][2]string{
-	{"Sessions", "What each session is doing and was last asked"},
 	{"Tracked work", "The goals and tasks kept for long requests"},
 	{"Final checks", "What the independent checks found, and what they cost"},
 	{"Settings", "When checks run, which models work, which servers load"},
@@ -78,8 +76,7 @@ type Model struct {
 	cursor   [6]int // the row of each screen; on settings, the section
 	inGroup  bool   // a settings section is open
 	inRow    int    // the setting under the cursor in that section
-	open     bool // the selected work shows its tasks
-	sessions []Session
+	open     bool   // the selected work shows its tasks
 	projects []Project
 	checks   []finish.Record
 	values   map[string]string
@@ -122,9 +119,6 @@ func New(home string, a Actions) Model {
 func (m *Model) reload() {
 	var errs []string
 	var err error
-	if m.sessions, err = Sessions(m.home); err != nil {
-		errs = append(errs, err.Error())
-	}
 	if m.projects, err = Works(m.home); err != nil {
 		errs = append(errs, err.Error())
 	}
@@ -167,8 +161,6 @@ func (m Model) rows() int {
 	switch m.screen {
 	case homeScreen:
 		return len(menu)
-	case sessionsScreen:
-		return len(m.sessions)
 	case workScreen:
 		return len(m.projects)
 	case checksScreen:
@@ -252,7 +244,7 @@ func (m Model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch k {
 	case "q", "ctrl+c":
 		return m, tea.Quit
-	case "1", "2", "3", "4", "5":
+	case "1", "2", "3", "4":
 		m.screen, m.open, m.inGroup = int(k[0]-'0'), false, false
 	case "down", "j":
 		if at := m.at(); *at < m.rows()-1 {
@@ -525,16 +517,17 @@ func (m Model) edit(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 var (
-	accent  = lipgloss.Color("#7D56F4")
-	brand   = lipgloss.NewStyle().Bold(true).Foreground(accent)
-	heading = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#C4A7E7"))
-	frame   = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(accent).Padding(1, 2)
-	dim     = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
-	chosen  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#E0DEF4"))
-	green   = lipgloss.NewStyle().Foreground(lipgloss.Color("42"))
-	red     = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
-	yellow  = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
-	outcome = map[string]lipgloss.Style{"pass": green, "defect": red, "unproven": yellow, "error": dim, "fixed": green, "not fixed": red, "left as is": yellow, "unverified": yellow}
+	accent   = lipgloss.Color("#7D56F4")
+	brand    = lipgloss.NewStyle().Bold(true).Foreground(accent)
+	heading  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#C4A7E7"))
+	frame    = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(accent).Padding(1, 2)
+	selected = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#E0DEF4")).Background(lipgloss.Color("#2A2540"))
+	dim      = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
+	chosen   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#E0DEF4"))
+	green    = lipgloss.NewStyle().Foreground(lipgloss.Color("42"))
+	red      = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
+	yellow   = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
+	outcome  = map[string]lipgloss.Style{"pass": green, "defect": red, "unproven": yellow, "error": dim, "fixed": green, "not fixed": red, "left as is": yellow, "unverified": yellow}
 )
 
 func (m Model) View() string {
@@ -544,8 +537,6 @@ func (m Model) View() string {
 	name, about := menu[m.screen-1][0], menu[m.screen-1][1]
 	var body []string
 	switch m.screen {
-	case sessionsScreen:
-		body = m.sessionView()
 	case workScreen:
 		body = m.workView()
 	case checksScreen:
@@ -561,7 +552,7 @@ func (m Model) View() string {
 	if m.screen == settingsScreen && m.inGroup {
 		name += " › " + settings.Groups[m.cursor[settingsScreen]]
 	}
-	room := max(m.height-8, 5)
+	room := max(m.height-12, 5) // the frame, the header and the help take the rest
 	at := *m.at()
 	if m.picking {
 		at = m.pick + 3 // below the picker's name, help and blank line
@@ -571,8 +562,8 @@ func (m Model) View() string {
 		body = body[start : start+room]
 	}
 	var b strings.Builder
-	b.WriteString(brand.Render("StackRudder") + dim.Render("  ›  ") + heading.Render(name) + "\n")
-	b.WriteString(dim.Render(about) + "\n\n")
+	b.WriteString(brand.Render("▌StackRudder") + dim.Render("  ›  ") + heading.Render(name) + "\n")
+	b.WriteString(dim.Render(" "+about) + "\n\n")
 	b.WriteString(strings.Join(body, "\n"))
 	if m.message != "" {
 		b.WriteString("\n\n" + yellow.Render(cut(m.message, m.width*3)))
@@ -595,67 +586,53 @@ func (m Model) View() string {
 		help = "enter open • " + help
 	}
 	b.WriteString("\n\n" + dim.Render(help))
-	return b.String()
+	return m.framed(b.String())
 }
 
-// logo is drawn on the home screen when it fits.
-const logo = ` ╔═╗┌┬┐┌─┐┌─┐┬┌─╦═╗┬ ┬┌┬┐┌┬┐┌─┐┬─┐
- ╚═╗ │ ├─┤│  ├┴┐╠╦╝│ │ ││ ││├┤ ├┬┘
- ╚═╝ ┴ ┴ ┴└─┘┴ ┴╩╚═└─┘─┴┘─┴┘└─┘┴└─`
+// inner is the width inside the frame.
+func (m Model) inner() int { return min(m.width, 104) - 6 }
+
+// framed draws a screen inside the frame, as wide as the window up to a readable width.
+func (m Model) framed(body string) string {
+	return frame.Width(m.inner() + 4).Render(body)
+}
 
 func (m Model) homeView() string {
-	var b strings.Builder
-	if m.width >= 44 && m.height >= 20 {
-		b.WriteString(brand.Render(logo) + "\n")
-	} else {
-		b.WriteString(brand.Render("StackRudder") + "\n")
+	title := lipgloss.JoinVertical(lipgloss.Left,
+		brand.Render("StackRudder"),
+		chosen.Render("A layer over Claude Code and Codex"),
+		"",
+		dim.Render("Tracked work that survives the session,"),
+		dim.Render("an independent check that proves its defects,"),
+		dim.Render("and fewer tokens for the same result."))
+	top := title
+	if m.width >= 74 && m.height >= 26 {
+		top = lipgloss.JoinHorizontal(lipgloss.Center, logo(), "    ", title)
 	}
-	b.WriteString(dim.Render("A layer over Claude Code and Codex: tracked work, a final check, fewer tokens") + "\n\n")
-	b.WriteString(heading.Render("Menu") + "\n")
+	var b strings.Builder
+	b.WriteString(top + "\n\n" + heading.Render("Menu") + "\n")
 	for i, item := range menu {
 		label := fmt.Sprintf("%d  %s", i+1, item[0])
 		if i+1 == quitRow {
 			label = "   " + item[0]
 		}
-		if i == m.cursor[homeScreen] {
-			b.WriteString(chosen.Render("▸ "+label) + "\n")
-			if item[1] != "" {
-				b.WriteString(dim.Render("     "+item[1]) + "\n")
-			}
-		} else {
-			b.WriteString("  " + label + "\n")
+		b.WriteString(m.row(i, label) + "\n")
+		if i == m.cursor[homeScreen] && item[1] != "" {
+			b.WriteString(dim.Render("       "+item[1]) + "\n")
 		}
 	}
 	if m.message != "" {
 		b.WriteString("\n" + yellow.Render(cut(m.message, m.width*3)) + "\n")
 	}
-	b.WriteString("\n" + dim.Render("↑/↓ move • enter open • 1-5 go to • q quit"))
-	return frame.Render(b.String())
+	b.WriteString("\n" + dim.Render("↑/↓ move • enter open • 1-4 go to • q quit"))
+	return m.framed(b.String())
 }
 
 func (m Model) row(i int, text string) string {
 	if i == *m.at() {
-		return chosen.Render("▸ " + cut(text, m.width-4))
+		return selected.Width(m.inner()).Render("▸ " + cut(text, m.inner()-2))
 	}
-	return "  " + cut(text, m.width-4)
-}
-
-func (m Model) sessionView() []string {
-	if len(m.sessions) == 0 {
-		return []string{dim.Render("No sessions yet. Start one with claude or codex inside a Git project.")}
-	}
-	var lines []string
-	for i, s := range m.sessions {
-		mark, where := dim.Render("·"), "ended"
-		if s.Root != "" {
-			mark, where = green.Render("○"), base(s.Root)
-			if s.Working {
-				mark = green.Render("●")
-			}
-		}
-		lines = append(lines, m.row(i, mark+" "+fmt.Sprintf("%-8s %-18s %3d turns  %s", ago(s.Last), cut(where, 18), s.Turns, oneLine(s.Request))))
-	}
-	return lines
+	return "  " + cut(text, m.inner()-2)
 }
 
 func (m Model) workView() []string {
@@ -763,7 +740,7 @@ func (m Model) settingsView() []string {
 			if s.Default != "" {
 				detail += " · default: " + s.Default
 			}
-			lines = append(lines, strings.Split(dim.Width(max(m.width-4, 20)).PaddingLeft(4).Render(detail+" · "+s.Name), "\n")...)
+			lines = append(lines, strings.Split(dim.Width(max(m.inner(), 20)).PaddingLeft(4).Render(detail+" · "+s.Name), "\n")...)
 		}
 	}
 	return lines

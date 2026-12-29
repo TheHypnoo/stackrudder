@@ -34,10 +34,9 @@ The session adds deny rules for common secret files and for git commands that
 discard work, such as `git reset --hard` and `git clean`, and leaves out commit
 attribution. Type `/context` to inspect what was loaded.
 
-`stackrudder` with no arguments, in a terminal, opens an interface with a menu of five
-screens: the sessions and what each was last asked, the tracked work of each checkout
-with its tasks, the final checks with their outcome and cost, the settings and the
-installation. Enter opens and esc goes back. The settings come in sections, such as
+`stackrudder` with no arguments, in a terminal, opens an interface with a menu of four
+screens: the tracked work of each checkout with its tasks, the final checks with their
+outcome and cost, the settings and the installation. Enter opens and esc goes back. The settings come in sections, such as
 Final check and MCP servers, each named in plain words with what its default does;
 enter offers the values to choose from, the MCP servers you have to tick, and Other for
 a value of your own, such as a Codex model; only paths are typed. `p` switches between
