@@ -7,7 +7,7 @@ import (
 )
 
 // A .gitignore the user keeps in the checkout's folder survives the work.
-func TestTrackingPreservesExistingIgnoreRules(t *testing.T) {
+func TestAUserIgnoreFileSurvivesTheWork(t *testing.T) {
 	s := project(t)
 	path := filepath.Join(s.Tree.Root, ".stackrudder", ".gitignore")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

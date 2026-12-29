@@ -68,7 +68,7 @@ Command: %s
 Output:
 %s
 
-Judge it against the user's request. If it shows something the request asks for, or that existing users rely on, add the test to the project in its usual place and style, fix the cause and run the affected tests. If it asks for more than that, leave the code as it is and tell the user in one sentence. When you stop, StackRudder runs this test again on your code.`,
+Judge it against the user's request. If it shows something the request asks for, or that existing users rely on, add the test to the project in its usual place and style, under a name of its own, fix the cause and run the affected tests. If it asks for more than that, leave the code as it is and tell the user in one sentence. When you stop, StackRudder puts its file back beside yours and runs it again on your code, so the two must not clash.`,
 		v.Reason, v.File, "```\n"+v.test+"\n```", v.Command, limit(v.output, 3_000))
 }
 

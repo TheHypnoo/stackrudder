@@ -1201,7 +1201,7 @@ fi`)
 	p.hook("prompt", map[string]any{"prompt": "Add B"})
 	p.write("b.go", "package a // new\n")
 	got := p.hook("stop", map[string]any{"last_assistant_message": "Added B"})
-	if got["decision"] != "block" || !strings.Contains(got["systemMessage"], "the name B says nothing") || !strings.Contains(got["reason"], "runs this test again") ||
+	if got["decision"] != "block" || !strings.Contains(got["systemMessage"], "the name B says nothing") || !strings.Contains(got["reason"], "under a name of its own") ||
 		!strings.Contains(got["reason"], "the name B says nothing") {
 		t.Fatalf("got %v", got)
 	}
@@ -1838,6 +1838,7 @@ func TestTheBestModelsOnly(t *testing.T) {
 	}
 	// The user's model for the other client wins, and a Claude model is never given to Codex.
 	t.Setenv("STACKRUDDER_CLIENT", "claude")
+	t.Setenv(Models, "best")
 	t.Setenv("STACKRUDDER_REVIEW_MODEL", "fable")
 	if model, _ := opus.reviewChoice("codex", true); model != "gpt-9-astra" {
 		t.Errorf("Codex got %s", model)
