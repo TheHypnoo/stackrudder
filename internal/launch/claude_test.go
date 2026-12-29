@@ -428,3 +428,40 @@ func TestStatusLineKeepsTheUsersOwn(t *testing.T) {
 		t.Fatalf("theirs did not get the input: %q", out)
 	}
 }
+
+func TestTheUserLeavesSectionsAndSkillsOut(t *testing.T) {
+	user := t.TempDir()
+	for _, name := range []string{"mine", "theirs"} {
+		if err := os.MkdirAll(filepath.Join(user, "skills", name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(user, "skills", name, "SKILL.md"), []byte("---\nname: "+name+"\n---\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := Skills(user); !slices.Equal(got, []string{"mine", "theirs"}) {
+		t.Errorf("Skills = %v", got)
+	}
+	args, _, err := Claude(user, t.TempDir(), "/bin/echo", nil, []string{"PATH=/bin", "STACKRUDDER_SECTIONS_OFF=memory, Long work", "STACKRUDDER_SKILLS_OFF=theirs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(args[3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(body)
+	if strings.Contains(text, "## Memory") || strings.Contains(text, "## Long work") || !strings.Contains(text, "## Changes") || !strings.Contains(text, "## Risk and review") {
+		t.Errorf("the wrong sections:\n%s", text)
+	}
+	body, err = os.ReadFile(args[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings struct {
+		Skills map[string]string `json:"skillOverrides"`
+	}
+	if err := json.Unmarshal(body, &settings); err != nil || len(settings.Skills) != 1 || settings.Skills["theirs"] != "off" {
+		t.Errorf("skillOverrides %v, %v", settings.Skills, err)
+	}
+}

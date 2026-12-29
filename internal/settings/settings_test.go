@@ -3,7 +3,10 @@ package settings
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/TheHypnoo/stackrudder/profiles"
 )
 
 func TestSavedSettingsApplyOnlyWhenTheVariableIsUnset(t *testing.T) {
@@ -97,5 +100,17 @@ func TestEverySettingHasALabelAndAGroup(t *testing.T) {
 		if s.Label == "" || !slices.Contains(Groups, s.Group) {
 			t.Errorf("%s: label %q, group %q", s.Name, s.Label, s.Group)
 		}
+	}
+}
+
+func TestSectionsAreTheInstructionHeadings(t *testing.T) {
+	i := slices.IndexFunc(Known, func(s Setting) bool { return s.Name == "STACKRUDDER_SECTIONS_OFF" })
+	for _, name := range Known[i].Choices {
+		if !strings.Contains(strings.ToLower(profiles.Core+profiles.Work), "\n## "+name+"\n") {
+			t.Errorf("no section %q", name)
+		}
+	}
+	if Known[i].Check("memory,long work") != nil || Known[i].Check("memory,lunch") == nil {
+		t.Error("a list of sections is not checked by name")
 	}
 }
