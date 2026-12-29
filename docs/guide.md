@@ -249,7 +249,10 @@ checked for the other's. Use a worktree for each.
 | `STACKRUDDER_MCP` | MCP servers that Claude always loads, separated by commas; `all` loads every one |
 | `STACKRUDDER_MCP_WRITE` | MCP servers whose changes run without asking each time, separated by commas |
 | `STACKRUDDER_REVIEW_EFFORT` | Reasoning effort of the reviewer; chosen for each change by default, and `medium` in Codex |
-| `STACKRUDDER_WORKER_EFFORT` | Reasoning effort of Codex's worker; the model's default unless set |
+| `STACKRUDDER_WORKER_EFFORT` | Reasoning effort of the worker, in Claude and in Codex, such as `low`, `medium`, `high`, `xhigh` or `max`; the model's default unless set. In Claude a `CLAUDE_CODE_SUBAGENT_EFFORT` of your own wins |
+| `STACKRUDDER_OTHER_EFFORT` | Reasoning effort of the other client when it works through `stackrudder worker`; the model's default unless set |
+| `STACKRUDDER_HELPER_EFFORT` | Reasoning effort of the helper behind `stackrudder mcp`; the model's default unless set |
+| `STACKRUDDER_FAST` | `on` runs the reviewers, `stackrudder worker` and the MCP helper in fast mode, faster and at a higher price; off by default. The session itself runs as you set it in Claude Code (`/fast`) or Codex (`service_tier`). Claude Code offers fast mode only on some models, so a fast Claude reviewer may run on an older Opus |
 | `STACKRUDDER_RISK_PATHS` | More paths whose change is risky, such as `src/billing/**,*.proto` |
 | `STACKRUDDER_IGNORE_PATHS` | Paths whose change never counts for the check, such as `docs/**,**/fixtures/*.json,*.snap` |
 | `STACKRUDDER_SECTIONS_OFF` | Sections of StackRudder's base instructions that sessions leave out, by heading, separated by commas: `authority`, `changes`, `delegation`, `risk and review`, `memory`, `long work`; none by default. Without `risk and review` only the changed paths make a change risky |

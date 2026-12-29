@@ -480,3 +480,15 @@ func TestTheBestModelsWork(t *testing.T) {
 		t.Errorf("the instructions still send work to a cheaper model:\n%s", body)
 	}
 }
+
+func TestClaudeWorkerEffort(t *testing.T) {
+	for given, want := range map[string]string{"": "high", "low": "low"} {
+		_, env, err := Claude(t.TempDir(), t.TempDir(), "/bin/echo", nil, []string{"PATH=/bin", "STACKRUDDER_WORKER_EFFORT=high", "CLAUDE_CODE_SUBAGENT_EFFORT=" + given})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := lookup(env, "CLAUDE_CODE_SUBAGENT_EFFORT"); got != want {
+			t.Errorf("%q: %q", given, got)
+		}
+	}
+}

@@ -81,6 +81,10 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	if model == "" || model == "off" {
 		model = "sonnet"
 	}
+	// The worker's effort, as in Codex; a level the user gave Claude Code itself wins.
+	if effort := lookup(env, "STACKRUDDER_WORKER_EFFORT"); effort != "" && lookup(env, "CLAUDE_CODE_SUBAGENT_EFFORT") == "" {
+		env = append(env, "CLAUDE_CODE_SUBAGENT_EFFORT="+effort)
+	}
 
 	file := filepath.Join(userDir, "CLAUDE.md")
 	body, err := os.ReadFile(file)

@@ -53,6 +53,8 @@ func setup(t *testing.T, reviewer string) project {
 	t.Setenv("STACKRUDDER_REVIEWER", "")
 	t.Setenv(Models, "") // the user's own choice of models would change what the tests expect
 	t.Setenv(OtherModel, "")
+	t.Setenv(Fast, "")
+	t.Setenv(OtherEffort, "")
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	t.Setenv("STACKRUDDER_CHECK", "always")
 	p.write("a.go", "package a\n")

@@ -255,3 +255,17 @@ func TestHelperModelIsChosen(t *testing.T) {
 		}
 	}
 }
+
+func TestHelperRunsFastAtTheChosenEffort(t *testing.T) {
+	user := install(t, "")
+	args, _, err := Helper(user, "sentry", false, []string{"STACKRUDDER_FAST=on", "STACKRUDDER_HELPER_EFFORT=high"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(args[slices.Index(args, "--settings")+1], `"fastMode":true`) || args[slices.Index(args, "--effort")+1] != "high" {
+		t.Errorf("%v", args)
+	}
+	if args, _, _ := Helper(user, "sentry", false, []string{"A=b"}); strings.Contains(strings.Join(args, " "), "fastMode") || slices.Contains(args, "--effort") {
+		t.Errorf("chosen without the user: %v", args)
+	}
+}

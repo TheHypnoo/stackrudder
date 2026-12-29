@@ -3,6 +3,7 @@ package finish
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -33,6 +34,8 @@ exit 0
 			t.Setenv("STACKRUDDER_CLIENT", session)
 			t.Setenv(Models, "")
 			t.Setenv(OtherModel, "")
+			t.Setenv(Fast, "")
+			t.Setenv(OtherEffort, "")
 			got, err := Delegate(dir, "Rename Foo to Bar in a.go")
 			if err != nil || got != "done by "+want {
 				t.Fatalf("got %q, %v", got, err)
@@ -81,5 +84,49 @@ func TestTheOtherClientWorksOnTheChosenModel(t *testing.T) {
 		if ran, _ := os.ReadFile(seen); !strings.Contains(string(ran), c.want) {
 			t.Errorf("%s: %s", name, ran)
 		}
+	}
+}
+
+func TestTheOtherClientRunsFastAtTheChosenEffort(t *testing.T) {
+	bin := t.TempDir()
+	seen := filepath.Join(t.TempDir(), "seen")
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho \"$*\" > '"+seen+"'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\necho \"$*\" > '"+seen+"'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	t.Setenv("CODEX_HOME", t.TempDir())
+	t.Setenv(Models, "")
+	t.Setenv(OtherModel, "")
+	t.Setenv(Fast, "on")
+	t.Setenv(OtherEffort, "xhigh")
+	for session, want := range map[string][]string{
+		"claude": {`service_tier="fast"`, `model_reasoning_effort="xhigh"`},
+		"codex":  {`"fastMode":true`, "--effort xhigh"},
+	} {
+		t.Setenv("STACKRUDDER_CLIENT", session)
+		if _, err := Delegate(t.TempDir(), "x"); err != nil {
+			t.Fatal(session, err)
+		}
+		ran, _ := os.ReadFile(seen)
+		for _, part := range want {
+			if !strings.Contains(string(ran), part) {
+				t.Errorf("%s: no %s in %s", session, part, ran)
+			}
+		}
+	}
+	t.Setenv(Fast, "")
+	args, err := codexReviewer(t.TempDir(), "low")
+	if err != nil || slices.Contains(args, `service_tier="fast"`) {
+		t.Errorf("fast mode without being asked: %v %v", args, err)
+	}
+	t.Setenv(Fast, "on")
+	if args, _ := codexReviewer(t.TempDir(), "low"); !slices.Contains(args, `service_tier="fast"`) {
+		t.Errorf("the Codex reviewer is not fast: %v", args)
+	}
+	if body, _ := reviewSettings(t.TempDir()); !strings.Contains(string(body), `"fastMode":true`) {
+		t.Errorf("the Claude reviewer is not fast: %s", body)
 	}
 }

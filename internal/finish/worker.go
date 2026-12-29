@@ -16,6 +16,9 @@ import (
 
 var delegateLimit = 30 * time.Minute
 
+// OtherEffort is the effort of the other client when it works for the session.
+const OtherEffort = "STACKRUDDER_OTHER_EFFORT"
+
 // Delegate hands a decided change to a worker of the other client, Codex in a Claude
 // session and Claude in a Codex one, in dir, and returns its report. Its edits stay in dir
 // and are checked with the session's own change when the session stops.
@@ -71,21 +74,28 @@ func workerArgs(client, dir, report, model string) ([]string, error) {
 		if model != "" {
 			args = append(args, "--model", model)
 		}
+		if effort := os.Getenv(OtherEffort); effort != "" {
+			args = append(args, "-c", "model_reasoning_effort="+strconv.Quote(effort))
+		}
 		if cache := goCache(); cache != "" {
 			args = append(args, "--add-dir", cache)
 		}
 		if store := authStore(); store != "" {
 			args = append(args, "-c", "cli_auth_credentials_store="+strconv.Quote(store))
 		}
-		return args, nil
+		return fastCodex(args), nil
 	}
 	settings, err := reviewSettings(dir)
 	if err != nil {
 		return nil, err
 	}
-	return []string{"--print", "--model", model, "--append-system-prompt", profiles.Worker, "--no-session-persistence",
+	args := []string{"--print", "--model", model, "--append-system-prompt", profiles.Worker, "--no-session-persistence",
 		"--setting-sources", "project,local", "--settings", string(settings), "--strict-mcp-config",
-		"--disallowedTools", "Agent", "--permission-mode", "acceptEdits", "--permission-prompts", "none"}, nil
+		"--disallowedTools", "Agent", "--permission-mode", "acceptEdits", "--permission-prompts", "none"}
+	if effort := os.Getenv(OtherEffort); effort != "" {
+		args = append(args, "--effort", effort)
+	}
+	return args, nil
 }
 
 func lastLines(text string, n int) string {
