@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -71,7 +72,7 @@ Judge it against the user's request. If it shows something the request asks for,
 		v.Reason, v.File, "```\n"+v.test+"\n```", v.Command, limit(v.output, 3_000))
 }
 
-func (e session) review(turns []turn, change, model, effort string) (verdict, float64, error) {
+func (e session) review(client string, turns []turn, change, model, effort string) (verdict, float64, error) {
 	var conversation strings.Builder
 	for _, t := range turns {
 		fmt.Fprintf(&conversation, "<user>\n%s\n</user>\n", t.User)
@@ -79,7 +80,82 @@ func (e session) review(turns []turn, change, model, effort string) (verdict, fl
 			fmt.Fprintf(&conversation, "<engineer>\n%s\n</engineer>\n", t.Agent)
 		}
 	}
-	return e.reviewer(fmt.Sprintf(reviewPrompt, conversation.String(), change)+focus(change), model, effort, nil)
+	return e.reviewer(client, fmt.Sprintf(reviewPrompt, conversation.String(), change)+focus(change), model, effort, nil)
+}
+
+// ownClient is the client the session runs in.
+func ownClient() (own, other string) {
+	if codex() {
+		return "codex", "claude"
+	}
+	return "claude", "codex"
+}
+
+// reviewers are the clients that check a change: the user's choice, or else the session's
+// own, joined by the other one where a missed defect costs most, since each finds defects
+// the other misses. An other client that is not installed is left out.
+func reviewers(deep bool) []string {
+	own, other := ownClient()
+	switch chosen := os.Getenv("STACKRUDDER_REVIEWER"); chosen {
+	case "claude", "codex":
+		return []string{chosen}
+	case "both":
+		return []string{own, other}
+	}
+	if _, err := exec.LookPath(other); deep && err == nil {
+		return []string{own, other}
+	}
+	return []string{own}
+}
+
+// reviewAll runs each reviewer at once, each in its own copy. A defect one of them proves
+// wins over the others' pass; the record names every model and counts every cost.
+func (e session) reviewAll(turns []turn, change string, whole bool) (verdict, float64, string, error) {
+	type result struct {
+		v     verdict
+		cost  float64
+		model string
+		err   error
+	}
+	clients := reviewers(whole || deepReview(change))
+	results := make([]result, len(clients))
+	var wg sync.WaitGroup
+	for i, client := range clients {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			model, effort := e.reviewChoice(client, deepReview(change))
+			v, cost, err := e.review(client, turns, change, model, effort)
+			results[i] = result{v, cost, strings.TrimSpace(model + " " + effort), err}
+		}()
+	}
+	wg.Wait()
+	chosen := slices.IndexFunc(results, func(r result) bool { return r.err == nil && r.v.Verdict == "defect" })
+	if chosen < 0 {
+		chosen = max(slices.IndexFunc(results, func(r result) bool { return r.err == nil }), 0)
+	}
+	r := results[chosen]
+	var models []string
+	for i, other := range results {
+		if len(results) > 1 {
+			models = append(models, clients[i]+" "+other.model)
+		}
+		if i == chosen {
+			continue
+		}
+		r.cost += other.cost
+		r.v.tokens += other.v.tokens
+		r.v.left = errors.Join(r.v.left, other.v.left)
+		for _, n := range other.v.Notes {
+			if !slices.Contains(r.v.Notes, n) {
+				r.v.Notes = append(r.v.Notes, n)
+			}
+		}
+	}
+	if len(models) > 0 {
+		r.model = strings.Join(models, " + ")
+	}
+	return r.v, r.cost, r.model, r.err
 }
 
 type focusArea struct {
@@ -154,7 +230,7 @@ func (a *active) Write(p []byte) (int, error) {
 
 // reviewer starts the session's client on input in a disposable copy of the project,
 // after setup, when given, prepared that copy.
-func (e session) reviewer(input, model, effort string, setup func(project string) error) (v verdict, cost float64, err error) {
+func (e session) reviewer(client, input, model, effort string, setup func(project string) error) (v verdict, cost float64, err error) {
 	// A signal ends the reviewer like the time limit does, so the copy is still removed. One
 	// that this process was started to ignore, as with nohup, stays ignored.
 	signals := append(slices.DeleteFunc([]os.Signal{syscall.SIGINT, syscall.SIGHUP}, signal.Ignored), syscall.SIGTERM)
@@ -185,9 +261,9 @@ func (e session) reviewer(input, model, effort string, setup func(project string
 			return verdict{}, 0, err
 		}
 	}
-	client, reviewer, read := "claude", claudeReviewer, readReview
-	if codex() {
-		client, reviewer, read = "codex", codexReviewer, readCodexReview
+	reviewer, read := claudeReviewer, readReview
+	if client == "codex" {
+		reviewer, read = codexReviewer, readCodexReview
 	}
 	args, err := reviewer(scratch, effort)
 	if err != nil {
@@ -233,7 +309,11 @@ func (e session) reviewer(input, model, effort string, setup func(project string
 		exit.Stderr = stderr.Bytes()
 	}
 	// Kept with the session, so a rejected proof can be explained later.
-	if err := os.WriteFile(filepath.Join(e.dir, "review.jsonl"), stream, 0o600); err != nil {
+	log := "review.jsonl"
+	if own, _ := ownClient(); client != own { // its own log, beside the session client's
+		log = "review-" + client + ".jsonl"
+	}
+	if err := os.WriteFile(filepath.Join(e.dir, log), stream, 0o600); err != nil {
 		return verdict{}, 0, err
 	}
 	if errors.Is(context.Cause(ctx), errSilent) {
@@ -302,15 +382,50 @@ func deepReview(change string) bool {
 // Code, Sonnet at low effort found all ten known defects that Opus found, sooner and for a
 // third of the cost; a deep review gets the session's model at medium. A Haiku session keeps
 // Haiku. Codex keeps the session's model at medium, the only setting measured there.
-func (e session) reviewChoice(deep bool) (model, effort string) {
-	model = e.reviewModel()
-	if codex() || deep {
+func (e session) reviewChoice(client string, deep bool) (model, effort string) {
+	own := (client == "codex") == codex()
+	chosen := os.Getenv("STACKRUDDER_REVIEW_MODEL")
+	if !own && os.Getenv("STACKRUDDER_REVIEWER") == "both" {
+		chosen = "" // it names a model of the session's client
+	}
+	switch {
+	case chosen != "":
+		model = chosen
+	case own:
+		model = e.sessionModel()
+	case client == "codex":
+		model = codexModel()
+	case deep:
+		model = "opus"
+	}
+	if client == "codex" || deep {
 		return model, reviewEffort("medium")
 	}
-	if os.Getenv("STACKRUDDER_REVIEW_MODEL") == "" && !strings.Contains(strings.ToLower(model), "haiku") {
+	if chosen == "" && !strings.Contains(strings.ToLower(model), "haiku") {
 		model = "sonnet"
 	}
 	return model, reviewEffort("low")
+}
+
+// codexModel is the newest model Codex lists, for a Codex reviewer of a Claude session;
+// empty, and so Codex's own default, before Codex has fetched its list.
+func codexModel() string {
+	dir := os.Getenv("CODEX_HOME")
+	if dir == "" {
+		home, _ := os.UserHomeDir()
+		dir = filepath.Join(home, ".codex")
+	}
+	var catalog struct {
+		Models []struct{ Slug, Visibility string }
+	}
+	body, _ := os.ReadFile(filepath.Join(dir, "models_cache.json"))
+	_ = json.Unmarshal(body, &catalog) // a list that cannot be read leaves Codex's default
+	for _, m := range catalog.Models {
+		if m.Visibility == "list" {
+			return m.Slug
+		}
+	}
+	return ""
 }
 
 func claudeReviewer(scratch, effort string) ([]string, error) {

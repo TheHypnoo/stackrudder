@@ -50,6 +50,7 @@ func setup(t *testing.T, reviewer string) project {
 		}
 	}
 	t.Setenv("STACKRUDDER_CLIENT", "")
+	t.Setenv("STACKRUDDER_REVIEWER", "")
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	t.Setenv("STACKRUDDER_CHECK", "always")
 	p.write("a.go", "package a\n")
@@ -1530,19 +1531,19 @@ func TestReviewerIsChosenByTheChange(t *testing.T) {
 		"an ignored file":       {opus, "diff --git a/gen/big.go b/gen/big.go\n" + strings.Repeat("+x\n", 401), "sonnet", "low"},
 		"a lockfile":            {opus, "diff --git a/go.sum b/go.sum\n" + strings.Repeat("+x\n", 401), "sonnet", "low"},
 	} {
-		if model, effort := c.e.reviewChoice(deepReview(c.change)); model != c.model || effort != c.effort {
+		if model, effort := c.e.reviewChoice("claude", deepReview(c.change)); model != c.model || effort != c.effort {
 			t.Errorf("%s: %s %s", name, model, effort)
 		}
 	}
 	t.Setenv("STACKRUDDER_REVIEW_MODEL", "fable")
 	t.Setenv("STACKRUDDER_REVIEW_EFFORT", "high")
-	if model, effort := opus.reviewChoice(deepReview(small)); model != "fable" || effort != "high" {
+	if model, effort := opus.reviewChoice("claude", deepReview(small)); model != "fable" || effort != "high" {
 		t.Errorf("the user's choice must win: %s %s", model, effort)
 	}
 	t.Setenv("STACKRUDDER_CLIENT", "codex")
 	t.Setenv("STACKRUDDER_REVIEW_MODEL", "")
 	t.Setenv("STACKRUDDER_REVIEW_EFFORT", "")
-	if model, effort := opus.reviewChoice(deepReview(small)); model != "claude-opus-5-5" || effort != "medium" {
+	if model, effort := opus.reviewChoice("codex", deepReview(small)); model != "claude-opus-5-5" || effort != "medium" {
 		t.Errorf("Codex keeps the session's model at medium, which is all that was measured there: %s %s", model, effort)
 	}
 	p := setup(t, answer("pass", "false", "ran it"))
@@ -1610,5 +1611,98 @@ func TestLimitsAreTheUsers(t *testing.T) {
 	}
 	if _, err := os.Stat(state); err == nil {
 		t.Error("the state stayed past the user's 2 days")
+	}
+}
+
+// The user chooses which client checks, whatever client the session runs in: with both,
+// each reviews, and a defect either one proves sends the change back.
+func TestTheUserChoosesWhoReviews(t *testing.T) {
+	for name, c := range map[string]struct {
+		session, reviewer string
+		calls             []string
+		decision          string
+	}{
+		"codex in claude":   {"", "codex", []string{"codex"}, "block"},
+		"claude in codex":   {"codex", "claude", []string{"claude"}, "relay"},
+		"both":              {"", "both", []string{"claude", "codex"}, "block"},
+		"the session's own": {"codex", "", []string{"codex"}, "block"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := filepath.Join(t.TempDir(), "calls")
+			// Claude finds nothing, Codex proves a defect.
+			p := setup(t, `echo "$(basename "$0") $*" >> '`+calls+`'
+case "$(basename "$0")" in
+codex) `+codexAnswer("defect", "1")+`
+;;
+*) `+answer("pass", "false", "ok")+`
+;;
+esac`)
+			t.Setenv("STACKRUDDER_CLIENT", c.session)
+			t.Setenv("STACKRUDDER_REVIEWER", c.reviewer)
+			p.hook("prompt", map[string]any{"prompt": "Add B"})
+			p.write("b.go", "package a // new\n")
+			got := p.hook("stop", map[string]any{"last_assistant_message": "Added B"})
+			if decisionOf(got) != c.decision {
+				t.Errorf("got %v", got)
+			}
+			ran, _ := os.ReadFile(calls)
+			var clients []string
+			for _, line := range strings.Split(strings.TrimSpace(string(ran)), "\n") {
+				clients = append(clients, strings.Fields(line)[0])
+			}
+			slices.Sort(clients)
+			if !slices.Equal(clients, c.calls) {
+				t.Errorf("reviewers %v, want %v:\n%s", clients, c.calls, ran)
+			}
+			if c.session == "" && c.reviewer == "codex" && strings.Contains(string(ran), "--model sonnet") {
+				t.Errorf("a Claude model was given to Codex:\n%s", ran)
+			}
+		})
+	}
+}
+
+// By default the session's own client checks a usual change, and both check a risky one,
+// unless the other client is not installed.
+func TestTheReviewerIsChosenByItself(t *testing.T) {
+	for name, c := range map[string]struct {
+		file    string
+		missing bool
+		calls   []string
+	}{
+		"a usual change":        {"b.go", false, []string{"claude"}},
+		"a risky change":        {"auth/b.go", false, []string{"claude", "codex"}},
+		"without the other one": {"auth/b.go", true, []string{"claude"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := filepath.Join(t.TempDir(), "calls")
+			p := setup(t, `echo "$(basename "$0")" >> '`+calls+`'
+case "$(basename "$0")" in
+codex) `+codexAnswer("pass", "0")+`
+;;
+*) `+answer("pass", "false", "ok")+`
+;;
+esac`)
+			if c.missing {
+				for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+					if _, err := os.Stat(filepath.Join(dir, "claude")); err == nil {
+						t.Setenv("PATH", dir+":/usr/bin:/bin") // only the fakes' folder has claude, and it loses codex
+						if err := os.Remove(filepath.Join(dir, "codex")); err != nil {
+							t.Fatal(err)
+						}
+						break
+					}
+				}
+			}
+			t.Setenv("STACKRUDDER_REVIEWER", "")
+			p.hook("prompt", map[string]any{"prompt": "Add B"})
+			p.write(c.file, "package a // new\n")
+			p.hook("stop", map[string]any{"last_assistant_message": "Added B"})
+			ran, _ := os.ReadFile(calls)
+			clients := strings.Fields(string(ran))
+			slices.Sort(clients)
+			if !slices.Equal(clients, c.calls) {
+				t.Errorf("reviewers %v, want %v", clients, c.calls)
+			}
+		})
 	}
 }
