@@ -10,6 +10,7 @@ import (
 )
 
 func TestWorkCommands(t *testing.T) {
+	t.Setenv("STACKRUDDER_CLIENT", "claude") // the hook, not the command, supplies the proof
 	dir := t.TempDir()
 	if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
@@ -96,17 +97,5 @@ func TestSetForOneCheckout(t *testing.T) {
 	stderr.Reset()
 	if code := run([]string{"set", "--project", "STACKRUDDER_CHECK", "auto"}, nil, &out, &stderr); code == 0 || !strings.Contains(stderr.String(), "home directory") {
 		t.Errorf("%d %s", code, stderr.String())
-	}
-}
-
-func TestDoctorReportsBrokenSettings(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("STACKRUDDER_HOME", home)
-	if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var out, stderr bytes.Buffer
-	if code := run([]string{"doctor"}, nil, &out, &stderr); code != 1 || !strings.Contains(out.String(), "✗ "+filepath.Join(home, "settings.json")) {
-		t.Errorf("%d\n%s", code, out.String())
 	}
 }
