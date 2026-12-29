@@ -451,6 +451,15 @@ func TestTrackedWorkFromStartToEnd(t *testing.T) {
 	if got := p.hook("stop", map[string]any{"last_assistant_message": "Stopping."}); got["decision"] != "" || !strings.Contains(got["systemMessage"], "1 of 2") {
 		t.Fatalf("got %v", got)
 	}
+	// The next request was about something else: the same task is not named again.
+	p.hook("prompt", map[string]any{"prompt": "Something else"})
+	p.write("d.go", "package a // D\n")
+	if got := p.hook("stop", map[string]any{"last_assistant_message": "Did it."}); got["decision"] != "" {
+		t.Fatalf("the same missing task was named again: %v", got)
+	}
+	if err := os.Remove(filepath.Join(p.dir, "d.go")); err != nil {
+		t.Fatal(err)
+	}
 
 	// A new session gets the literal request, the change of plan and the state.
 	p.hook("prompt", map[string]any{"prompt": "C must be blue"})

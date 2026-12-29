@@ -229,6 +229,9 @@ type state struct {
 	At     time.Time // when the current request arrived
 	Done   bool      // the current request ended
 	Nudged bool      // the agent was already told what is missing; one reminder per request, so the first one silences the others
+	// Missing is what the last reminder about tracked work named. The same tasks are not
+	// named again, since the user sees each reminder and the agent already knows them.
+	Missing string `json:",omitempty"`
 
 	Requests, Interrupted int     // for usage.jsonl
 	Working               float64 // seconds the agent worked
@@ -544,8 +547,8 @@ func (e session) settle() (map[string]any, error) {
 		if approved {
 			return e.checkHeld(s, now)
 		}
-		if !s.Nudged && !asks(e.Answer) {
-			s.Nudged = true
+		if named := strings.Join(missing, "\n"); !s.Nudged && !asks(e.Answer) && named != s.Missing {
+			s.Nudged, s.Missing = true, named
 			return map[string]any{"decision": "block", "reason": "The tracked work is not complete. Missing:\n- " + strings.Join(missing, "\n- ") +
 				"\n\nContinue with it, unless the user limited this request to a part of it or it was about something else: then stop again and repeat your answer to them. If you need a decision from the user, ask that question."}, e.save(s)
 		}
