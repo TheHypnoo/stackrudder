@@ -1,6 +1,7 @@
 #!/bin/sh
 # Run from the extracted release. No network, Go installation or sudo needed.
 set -eu
+unset CDPATH
 case "$0" in */*) cd "${0%/*}" ;; esac
 if [ ! -f stackrudder ] || [ -L stackrudder ] || [ ! -f SHA256SUMS ]; then
     echo "Run the installer from an extracted StackRudder release." >&2

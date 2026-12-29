@@ -1,6 +1,7 @@
 #!/bin/sh
 # Exercise the packaged installer with an empty HOME and no Go on PATH.
 set -eu
+unset CDPATH
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -37,3 +38,22 @@ cmp "$saved" expected
 rm "$saved"
 ln -s "$tmp/other" "$saved"
 if /bin/sh ./install.sh 2>/dev/null || [ -e "$tmp/other" ]; then exit 1; fi
+
+# A relative invocation must use the package beside the selected script,
+# not a same-named package that the user's shell can find elsewhere.
+mkdir -p current/package older/package
+cp install.sh PLATFORM SHA256SUMS current/package/
+cp install.sh PLATFORM older/package/
+cp original current/package/stackrudder
+printf 'older download\n' > older/package/stackrudder
+(
+    cd older/package
+    if command -v sha256sum >/dev/null; then
+        sha256sum stackrudder > SHA256SUMS
+    else
+        shasum -a 256 stackrudder > SHA256SUMS
+    fi
+)
+cd current
+HOME="$tmp/new user" CDPATH="$tmp/older" /bin/sh package/install.sh
+cmp "$tmp/new user/.local/bin/stackrudder" package/stackrudder

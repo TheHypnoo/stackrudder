@@ -1,6 +1,7 @@
 #!/bin/sh
 # Build the four release archives into a new directory. No upload or tagging.
 set -eu
+unset CDPATH
 out=${1:?usage: sh scripts/package.sh NEW_DIRECTORY}
 mkdir "$out"
 out=$(cd "$out" && pwd)
