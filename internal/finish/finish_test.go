@@ -486,6 +486,38 @@ func TestTrackedWorkFromStartToEnd(t *testing.T) {
 	}
 }
 
+// Once tracked work ends, its record in StackRudder is only a backup: the agent keeps the
+// goal, the decisions and the result in its own memory.
+func TestEndedWorkGoesToMemory(t *testing.T) {
+	p := setup(t, answer("pass", "false", "ok"))
+	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	var plan work.Plan
+	if err := json.Unmarshal([]byte(`{"goal":"Add B","check":"go test ./...","tasks":[{"title":"B","check":"go test ./..."}]}`), &plan); err != nil {
+		t.Fatal(err)
+	}
+	s := p.store()
+	if err := s.Start(plan); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Note("B lives in b.go, not in a.go"); err != nil {
+		t.Fatal(err)
+	}
+	p.write("b.go", "package a // B\n")
+	p.ran("go test ./...", false)
+	if _, err := s.Done(1, ""); err != nil {
+		t.Fatal(err)
+	}
+	got := p.hook("stop", map[string]any{"last_assistant_message": "Done"})
+	for _, want := range []string{"memory", "Goal: Add B", "B lives in b.go, not in a.go"} {
+		if got["decision"] != "block" || !strings.Contains(got["reason"], want) {
+			t.Errorf("missing %q: %v", want, got)
+		}
+	}
+	if w, err := s.Active(); w != nil || err != nil {
+		t.Errorf("the work should have ended: %v %v", w, err)
+	}
+}
+
 func TestDefectKeepsTheWorkOpen(t *testing.T) {
 	p := setup(t, answer("defect", "true", "Exit code 1"))
 	p.hook("prompt", map[string]any{"prompt": "Add B"})
@@ -1209,7 +1241,7 @@ func TestUntouchedProofIsLeft(t *testing.T) {
 // decisionOf names a stop that only has the agent tell the user a check's result "relay".
 func decisionOf(got map[string]string) string {
 	// The user may see the reason too, so it reads as the result first.
-	if got["decision"] == "block" && strings.HasPrefix(got["reason"], "StackRudder: ") && (strings.HasSuffix(got["reason"], relayAsk) || strings.HasSuffix(got["reason"], fixNotes)) {
+	if got["decision"] == "block" && strings.HasPrefix(got["reason"], "StackRudder: ") && (strings.HasSuffix(got["reason"], relayAsk) || strings.HasSuffix(got["reason"], fixNotes) || strings.Contains(got["reason"], memoryAsk)) {
 		return "relay"
 	}
 	return got["decision"]

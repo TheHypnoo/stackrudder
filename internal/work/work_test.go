@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func project(t *testing.T) Store {
@@ -118,6 +119,52 @@ func TestEndedWorkIsKept(t *testing.T) {
 	}
 }
 
+// The user sees the work in the checkout while it is tracked, and Git, the snapshots and so
+// the proofs never see that file.
+func TestTheCheckoutShowsTheWork(t *testing.T) {
+	s := project(t)
+	before, err := s.Tree.Take()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(plan("go test", "a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Note("chose the short path"); err != nil {
+		t.Fatal(err)
+	}
+	shown := filepath.Join(s.Tree.Root, ".stackrudder", "work.md")
+	if body, err := os.ReadFile(shown); err != nil || !strings.Contains(string(body), "chose the short path") || !strings.Contains(string(body), "[open] a") {
+		t.Fatalf("%s %v", body, err)
+	}
+	if after, err := s.Tree.Take(); err != nil || after != before {
+		t.Errorf("the file changed the snapshot: %s %s %v", before, after, err)
+	}
+	if out, err := exec.Command("git", "-C", s.Tree.Root, "status", "--porcelain").Output(); err != nil || len(out) > 0 {
+		t.Errorf("Git sees it: %q %v", out, err)
+	}
+	if err := s.Archive("done"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(shown)); err == nil {
+		t.Error("the file stayed after the work ended")
+	}
+	// A file of the user's in that folder stays, and so does the folder.
+	if err := s.Start(plan("go test", "b")); err != nil {
+		t.Fatal(err)
+	}
+	own := filepath.Join(filepath.Dir(shown), "mine.txt")
+	if err := os.WriteFile(own, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Archive("done"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(own); err != nil {
+		t.Errorf("the user's file went: %v", err)
+	}
+}
+
 func TestEnds(t *testing.T) {
 	for script, want := range map[string]bool{
 		"go test": true, "cd a && go test": true, "cat <<'E'\nE\ngo test": true, "a; go test": true,
@@ -156,5 +203,52 @@ func TestProves(t *testing.T) {
 	// Claude Code reports the directory after the command, unless it went back to the first one.
 	if !proves("cd sub && go test", "go test", checks, "/p/sub", "/p/sub") || !proves("cd sub && go test", "go test", checks, "/p", "/p/sub") || proves("go test", "go test", checks, "/p/sub", "/p") {
 		t.Error("the directory is wrong")
+	}
+}
+
+// Ended work is a backup for a while; a project with nothing tracked loses its folder,
+// trees included, and active work is never touched.
+func TestEndedWorkIsRemovedAfterItsDays(t *testing.T) {
+	home := t.TempDir()
+	start := func(goal string) Store {
+		dir := t.TempDir()
+		if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+		s, err := For(home, dir, "s")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Start(plan("go test", goal)); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	old, recent, active := start("old"), start("recent"), start("active")
+	for _, s := range []Store{old, recent} {
+		if err := s.Archive("done"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ended, _ := filepath.Glob(filepath.Join(old.dir, "ended-*.json"))
+	long := time.Now().Add(-11 * 24 * time.Hour)
+	if err := os.Chtimes(ended[0], long, long); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("STACKRUDDER_WORK_DAYS", "10")
+	if err := Prune(home); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old.dir); err == nil {
+		t.Error("the old project's folder stayed")
+	}
+	for _, s := range []Store{recent, active} {
+		if _, err := os.Stat(s.dir); err != nil {
+			t.Errorf("%s went: %v", s.dir, err)
+		}
+	}
+	t.Setenv("STACKRUDDER_WORK_DAYS", "ten")
+	if err := Prune(home); err == nil || !strings.Contains(err.Error(), "STACKRUDDER_WORK_DAYS") {
+		t.Errorf("a wrong value is not reported: %v", err)
 	}
 }

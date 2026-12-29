@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -181,7 +182,7 @@ func (s Store) Update(fn func(w *Work) error) error {
 		if err := fn(w); err != nil {
 			return err
 		}
-		return write(s.file(), w)
+		return s.save(w)
 	})
 }
 
@@ -236,7 +237,7 @@ func (s Store) Hear(text string) error {
 		}
 		if w != nil && w.Owner == s.session {
 			w.Messages = append(w.Messages, text)
-			if err := write(s.file(), w); err != nil {
+			if err := s.save(w); err != nil {
 				return err
 			}
 		}
@@ -289,7 +290,7 @@ func (s Store) Start(p Plan) error {
 		for _, h := range said {
 			w.Messages = append(w.Messages, h.Text)
 		}
-		return write(s.file(), w)
+		return s.save(&w)
 	})
 }
 
@@ -570,6 +571,29 @@ func (s Store) Remaining(w *Work) ([]string, error) {
 	return missing, nil
 }
 
+// shown is the copy of the active work that the user can read in the checkout.
+func (s Store) shown() string { return filepath.Join(s.Tree.Root, ".stackrudder", "work.md") }
+
+// save writes the work, and then its copy in the checkout.
+func (s Store) save(w *Work) error {
+	if err := write(s.file(), w); err != nil {
+		return err
+	}
+	dir := filepath.Dir(s.shown())
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	// The folder ignores itself, so that Git, and the snapshots that proofs depend on, never see it.
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*\n"), 0o644); err != nil {
+		return err
+	}
+	text := "# " + w.Goal + "\n\nStackRudder writes this file while the work is tracked and removes it when the work ends. Editing it changes nothing: use `stackrudder work`.\n\n" + w.Text(false, s.Tree.Branch())
+	if err := os.WriteFile(s.shown()+".new", []byte(text), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(s.shown()+".new", s.shown())
+}
+
 // Archive ends the work and keeps its record.
 func (s Store) Archive(outcome string) error {
 	return s.locked(func() error {
@@ -584,7 +608,18 @@ func (s Store) Archive(outcome string) error {
 		if err := write(s.file(), w); err != nil {
 			return err
 		}
-		return os.Rename(s.file(), filepath.Join(s.dir, "ended-"+time.Now().UTC().Format("20060102-150405.000")+".json"))
+		if err := os.Rename(s.file(), filepath.Join(s.dir, "ended-"+time.Now().UTC().Format("20060102-150405.000")+".json")); err != nil {
+			return err
+		}
+		// Only what save wrote goes, and the folder only when nothing else is in it.
+		dir := filepath.Dir(s.shown())
+		for _, path := range []string{s.shown(), filepath.Join(dir, ".gitignore")} {
+			if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		}
+		_ = os.Remove(dir)
+		return nil
 	})
 }
 
@@ -636,4 +671,60 @@ func (w *Work) Text(brief bool, branch string) string {
 		fmt.Fprintf(&b, "\nNotes:\n- %s\n", strings.Join(notes, "\n- "))
 	}
 	return b.String()
+}
+
+// Days is the variable that sets how long ended work is kept, as a backup of what the agent's
+// memory holds.
+const Days = "STACKRUDDER_WORK_DAYS"
+
+// Prune removes ended work older than Days, 30 by default, and the folder of a project that
+// is left with nothing, trees included. A wrong value is reported after pruning with the default.
+func Prune(home string) error {
+	days, bad := 30, error(nil)
+	if v := os.Getenv(Days); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			bad = fmt.Errorf("%s=%q is not a whole number of days; ended work is kept 30", Days, v)
+		} else {
+			days = n
+		}
+	}
+	dirs, err := filepath.Glob(filepath.Join(home, "work", "*"))
+	if err != nil {
+		return err
+	}
+	for _, dir := range dirs {
+		ended, err := filepath.Glob(filepath.Join(dir, "ended-*.json"))
+		if err != nil {
+			return err
+		}
+		kept := 0
+		for _, path := range ended {
+			info, err := os.Stat(path)
+			switch {
+			case errors.Is(err, fs.ErrNotExist): // another session removed it
+			case err != nil:
+				return err
+			case time.Since(info.ModTime()) <= time.Duration(days)*24*time.Hour:
+				kept++
+			default:
+				if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					return err
+				}
+			}
+		}
+		if kept > 0 {
+			continue
+		}
+		s := Store{dir: dir}
+		if err := s.locked(func() error {
+			if _, err := os.Stat(s.file()); !errors.Is(err, fs.ErrNotExist) {
+				return err // active work, or a folder that cannot be read
+			}
+			return os.RemoveAll(dir)
+		}); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return bad
 }

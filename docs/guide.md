@@ -148,14 +148,17 @@ keep, such as the ones Orca starts to name a branch, are left alone.
 
 **Long work.** For a request with several results, the agent runs
 `stackrudder work start` and the program keeps your literal messages, the tasks
-and the proof of each one in `~/.stackrudder/work`, never in the repository. A
+and the proof of each one in `~/.stackrudder/work`, outside the repository. A
 new or compacted session gets them back, and is told whether the
 whole check passed on the current code. A task closes only when its check
 command passed on the current code. Claude Code, not the agent, reports that result;
 in Codex the program runs the check itself, inside Codex's sandbox. If the session
 that does the work stops early it is told once what is missing; other sessions are
-left alone. Run `stackrudder work show` to read the state yourself, or
-`stackrudder work` for help.
+left alone. While the work lasts, the checkout shows it in `.stackrudder/work.md`, a
+folder that Git ignores by itself; run `stackrudder work show` for the same, or
+`stackrudder work` for help. When the work ends that file goes, the agent is asked
+to save the goal, the decisions and the result in its memory, such as Engram, and the
+record in `~/.stackrudder/work` stays as a backup for `STACKRUDDER_WORK_DAYS` days.
 
 **Two sessions in one checkout.** When a session starts in a checkout where another
 one changed files in the last hour, the agent is told; it tells you before it changes
