@@ -42,7 +42,9 @@ enter offers the values to choose from, the MCP servers you have to tick, and Ot
 a value of your own, such as a Codex model; only paths are typed. `p` switches between
 the values for all projects and those of the current one. The installation screen
 installs, installs with the MCP servers and uninstalls after asking, and adds or removes
-each link and server on its own; removing one leaves what you added yourself.
+each link and server on its own; removing one leaves what you added yourself. The first
+time, before anything was set, it walks you through the installation, when the final
+check runs and who reviews; `n` goes on and esc skips the rest.
 `stackrudder doctor` prints the same checks, plus whether Codex runs the hooks and whether
 the settings files can be read, and fails when something is wrong.
 `stackrudder usage [DAYS]` tells how the sessions of the last days went, 7 by default:
@@ -240,9 +242,11 @@ checked for the other's. Use a worktree for each.
 | `STACKRUDDER_WORKER_EFFORT` | Reasoning effort of Codex's worker; the model's default unless set |
 | `STACKRUDDER_RISK_PATHS` | More paths whose change is risky, such as `src/billing/**,*.proto` |
 | `STACKRUDDER_IGNORE_PATHS` | Paths whose change never counts for the check, such as `docs/**,**/fixtures/*.json,*.snap` |
+| `STACKRUDDER_SECTIONS_OFF` | Sections of StackRudder's base instructions that sessions leave out, by heading, separated by commas: `authority`, `changes`, `delegation`, `risk and review`, `memory`, `long work`; none by default. Without `risk and review` only the changed paths make a change risky |
+| `STACKRUDDER_SKILLS_OFF` | Your own skills, from Claude's `skills` folder, that Claude sessions do not load, separated by commas; none by default |
 | `STACKRUDDER_WORK_DAYS` | Days that ended tracked work is kept as a backup; 30 by default |
 | `STACKRUDDER_SESSION_DAYS` | Days that the state of an idle session is kept; 7 by default |
-| `STACKRUDDER_REVIEW_MINUTES` | Longest a final check may run, from 1 to 60 minutes; 20 by default, 60 in an Orca worker |
+| `STACKRUDDER_REVIEW_MINUTES` | Longest a final check may run, from 1 to 60 minutes; 20 by default, 40 for a Claude reviewer of a risky or large change, 60 in an Orca worker |
 | `STACKRUDDER_HOME` | Directory for the records instead of `~/.stackrudder` |
 
 All but `STACKRUDDER_HOME` can also live in `~/.stackrudder/settings.json`, which the

@@ -271,3 +271,13 @@ func TestCodexWorkerEffort(t *testing.T) {
 		t.Errorf("%s", body)
 	}
 }
+
+func TestCodexLeavesSectionsOut(t *testing.T) {
+	args, _, err := codex(t, codexHome(t, nil), filepath.Join(t.TempDir(), "own"), []string{"exec", "hi"}, []string{"STACKRUDDER_SECTIONS_OFF=authority"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(args[1], "## Authority") || !strings.Contains(args[1], "## Changes") {
+		t.Errorf("%.300q", args[1])
+	}
+}

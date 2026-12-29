@@ -28,6 +28,8 @@ type Actions struct {
 	Components func() []Component
 	Toggle     func(name string, on bool, out io.Writer) error
 	Servers    func() []string // the MCP servers a setting that lists them offers
+	Skills     func() []string // the user's own skills, for the setting that lists them
+	FirstRun   bool            // nothing was set yet, so the guide opens
 }
 
 // Component is one part that install adds, such as a link or an MCP server.
@@ -76,7 +78,7 @@ type Model struct {
 	cursor   [6]int // the row of each screen; on settings, the section
 	inGroup  bool   // a settings section is open
 	inRow    int    // the setting under the cursor in that section
-	open     bool   // the selected work shows its tasks
+	open     bool   // the selected work shows its tasks, or the selected check all it found
 	projects []Project
 	checks   []finish.Record
 	values   map[string]string
@@ -95,7 +97,11 @@ type Model struct {
 	input      string
 	width      int
 	height     int
+	guide      int // the first run's step, from 1; 0 when it is not running
 }
+
+// guideSteps are the first run's screens: the components, then the settings that matter most.
+var guideSteps = []string{"", "STACKRUDDER_CHECK", "STACKRUDDER_REVIEWER"}
 
 type statusMsg []string
 
@@ -113,6 +119,9 @@ type doneMsg struct {
 func New(home string, a Actions) Model {
 	m := Model{home: home, actions: a, width: 100, height: 30}
 	m.reload()
+	if a.FirstRun {
+		m = m.guideTo(0)
+	}
 	return m
 }
 
@@ -224,7 +233,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.edit(msg)
 		}
 		if m.picking {
-			return m.choose(msg)
+			next, cmd := m.choose(msg)
+			if m := next.(Model); m.guide > 0 && !m.picking && !m.editing {
+				return m.guideTo(m.guide), cmd // the value is chosen, or esc kept the default
+			}
+			return next, cmd
+		}
+		if m.guide > 0 && !m.confirm && (msg.String() == "n" || msg.String() == "esc") {
+			return m.guideTo(map[string]int{"n": m.guide, "esc": len(guideSteps)}[msg.String()]), nil
 		}
 		return m.key(msg)
 	}
@@ -287,6 +303,8 @@ func (m Model) enter() (tea.Model, tea.Cmd) {
 		m.screen = m.cursor[homeScreen] + 1
 	case workScreen:
 		m.open = !m.open && len(m.projects) > 0
+	case checksScreen:
+		m.open = !m.open && len(m.checks) > 0
 	case settingsScreen:
 		s, ok := m.setting()
 		if !m.inGroup {
@@ -300,14 +318,7 @@ func (m Model) enter() (tea.Model, tea.Cmd) {
 			m.editing, m.input = true, m.shown()[s.Name]
 			break
 		}
-		m.picking, m.pick, m.ticked = true, 0, map[string]bool{}
-		current := m.shown()[s.Name]
-		for _, name := range strings.Split(current, ",") {
-			m.ticked[strings.TrimSpace(name)] = current != ""
-		}
-		if i := slices.Index(m.options(s), current); i >= 0 && !s.List {
-			m.pick = i
-		}
+		m = m.openPicker(s)
 	case installScreen:
 		i := m.cursor[installScreen]
 		switch {
@@ -322,6 +333,45 @@ func (m Model) enter() (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// openPicker offers the values of s, with the cursor on the current one.
+func (m Model) openPicker(s settings.Setting) Model {
+	m.picking, m.pick, m.ticked = true, 0, map[string]bool{}
+	current := m.shown()[s.Name]
+	for _, name := range strings.Split(current, ",") {
+		m.ticked[strings.TrimSpace(name)] = current != ""
+	}
+	if i := slices.Index(m.options(s), current); i >= 0 && !s.List {
+		m.pick = i
+	}
+	return m
+}
+
+// guideTo shows the first run's step; past the last it saves the settings, so that the
+// guide does not open again, and returns home.
+func (m Model) guideTo(step int) Model {
+	m.picking, m.editing, m.open = false, false, false
+	if step >= len(guideSteps) {
+		m.guide, m.screen, m.inGroup = 0, homeScreen, false
+		if err := settings.Save(m.home, m.values); err != nil {
+			m.message = "Error: " + err.Error()
+		} else {
+			m.message = "Set up. Change any of it in Settings."
+		}
+		return m
+	}
+	m.guide = step + 1
+	if guideSteps[step] == "" {
+		m.screen = installScreen
+		return m
+	}
+	i := slices.IndexFunc(settings.Known, func(s settings.Setting) bool { return s.Name == guideSteps[step] })
+	s := settings.Known[i]
+	m.screen, m.inGroup, m.project = settingsScreen, true, false
+	m.cursor[settingsScreen] = slices.Index(settings.Groups, s.Group)
+	m.inRow = slices.IndexFunc(m.group(), func(g settings.Setting) bool { return g.Name == s.Name })
+	return m.openPicker(s)
 }
 
 func (m Model) run(k string) (tea.Model, tea.Cmd) {
@@ -388,7 +438,7 @@ func (m Model) store(name, value string) Model {
 // other is the picker's row that opens the text.
 const other = "Other…"
 
-// options are the picker's rows: for a list the servers to tick, otherwise the default
+// options are the picker's rows: for a list the names to tick, otherwise the default
 // first, then the allowed or usual values, the user's own value, and other.
 func (m Model) options(s settings.Setting) []string {
 	var values []string
@@ -397,7 +447,12 @@ func (m Model) options(s settings.Setting) []string {
 			values = append(values, "all")
 		}
 		var names []string
-		if m.actions.Servers != nil {
+		switch {
+		case len(s.Choices) > 0:
+			names = slices.Clone(s.Choices)
+		case s.Skills && m.actions.Skills != nil:
+			names = m.actions.Skills()
+		case !s.Skills && m.actions.Servers != nil:
 			names = m.actions.Servers()
 		}
 		for _, name := range strings.Split(m.shown()[s.Name], ",") {
@@ -462,7 +517,7 @@ func (m Model) choose(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // pickerView shows the values of the setting under the cursor.
 func (m Model) pickerView() []string {
 	s, _ := m.setting()
-	lines := []string{chosen.Render(s.Name), dim.Render(s.Help), ""}
+	lines := []string{chosen.Render(s.Label), dim.Render(s.Help), ""}
 	for i, value := range m.options(s) {
 		mark, label := "( ) ", value
 		switch {
@@ -490,7 +545,11 @@ func (m Model) pickerView() []string {
 		}
 	}
 	if s.List && len(m.options(s)) == 0 {
-		lines = append(lines, dim.Render("  No MCP servers found for Claude here."))
+		none := "  No MCP servers found for Claude here."
+		if s.Skills {
+			none = "  No skills of your own found in Claude's skills folder."
+		}
+		lines = append(lines, dim.Render(none))
 	}
 	return lines
 }
@@ -561,6 +620,9 @@ func (m Model) View() string {
 		start := min(max(at-room/2, 0), len(body)-room)
 		body = body[start : start+room]
 	}
+	if m.guide > 0 {
+		name = fmt.Sprintf("First run %d/%d › %s", m.guide, len(guideSteps), name)
+	}
 	var b strings.Builder
 	b.WriteString(brand.Render("▌StackRudder") + dim.Render("  ›  ") + heading.Render(name) + "\n")
 	b.WriteString(dim.Render(" "+about) + "\n\n")
@@ -572,6 +634,10 @@ func (m Model) View() string {
 	switch {
 	case m.confirm:
 		help = "enter remove • any other key cancels"
+	case m.guide > 0 && m.picking:
+		help = "↑/↓ move • enter choose • esc keep it and go on"
+	case m.guide > 0:
+		help = "enter add or remove • n next • esc skip the rest • q quit"
 	case m.picking && m.listing():
 		help = "↑/↓ move • space tick • enter save • esc back • nothing ticked means the default"
 	case m.picking:
@@ -580,6 +646,8 @@ func (m Model) View() string {
 		help = "enter save • esc cancel • ctrl+u clear • an empty value means the default"
 	case m.screen == workScreen:
 		help = "enter tasks • " + help
+	case m.screen == checksScreen:
+		help = "enter details • " + help
 	case m.screen == settingsScreen && m.actions.Project != "":
 		help = "enter open • p this project or all • " + help
 	case m.screen == settingsScreen, m.screen == installScreen:
@@ -667,6 +735,9 @@ func (m Model) checkView() []string {
 	if len(m.checks) == 0 {
 		return []string{dim.Render("No final checks yet. They run when you accept the check of a risky change.")}
 	}
+	if m.open {
+		return m.checkDetail(m.checks[m.cursor[checksScreen]])
+	}
 	count := map[string]int{}
 	cost, tokens := 0.0, 0
 	for _, r := range m.checks {
@@ -678,6 +749,13 @@ func (m Model) checkView() []string {
 	if tokens > 0 {
 		spent += fmt.Sprintf(" + %dk tok", (tokens+500)/1_000)
 	}
+	week := 0.0
+	for _, r := range m.checks {
+		if time.Since(r.At) < 7*24*time.Hour {
+			week += r.CostUSD
+		}
+	}
+	spent += dim.Render(fmt.Sprintf("  last 7 days $%.2f", week))
 	lines := []string{fmt.Sprintf("%d checks  %s  %s  %s  %s  %s", len(m.checks),
 		green.Render(fmt.Sprintf("%d passed", count["pass"])), red.Render(fmt.Sprintf("%d sent back", count["defect"])),
 		yellow.Render(fmt.Sprintf("%d unproven", count["unproven"])), dim.Render(fmt.Sprintf("%d failed to run", count["error"])), spent), ""}
@@ -691,6 +769,31 @@ func (m Model) checkView() []string {
 			reason = "[code changed since] " + reason
 		}
 		lines = append(lines, m.row(i, outcome[r.Outcome].Render(fmt.Sprintf("%-10s", r.Outcome))+fmt.Sprintf("%-8s %4.0fs  %s", spent, r.Seconds, reason)))
+	}
+	return lines
+}
+
+// checkDetail is all a check found, wrapped to the frame.
+func (m Model) checkDetail(r finish.Record) []string {
+	wrap := lipgloss.NewStyle().Width(max(m.inner(), 20))
+	when := "date not recorded"
+	if !r.At.IsZero() {
+		when = r.At.Local().Format("2006-01-02 15:04")
+	}
+	lines := []string{outcome[r.Outcome].Render(r.Outcome) + dim.Render(fmt.Sprintf("  %s · %s · %.0f s · $%.3f", when, base(r.Root), r.Seconds, r.CostUSD))}
+	if r.Model != "" {
+		lines = append(lines, dim.Render("Reviewer: "+r.Model))
+	}
+	lines = append(lines, "")
+	lines = append(lines, strings.Split(wrap.Render(r.Reason), "\n")...)
+	if r.File != "" {
+		lines = append(lines, "", heading.Render("Proof"), "  "+r.File, "  "+dim.Render("$ ")+r.Command)
+	}
+	if len(r.Notes) > 0 {
+		lines = append(lines, "", heading.Render("Notes"))
+		for _, n := range r.Notes {
+			lines = append(lines, strings.Split(wrap.PaddingLeft(2).Render("• "+n), "\n")...)
+		}
 	}
 	return lines
 }

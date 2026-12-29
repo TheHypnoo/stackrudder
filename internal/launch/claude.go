@@ -68,7 +68,7 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	if model := advisor(env); model != "" {
 		settings["advisorModel"] = model
 	}
-	instructions, worker := profiles.Core+"\n"+profiles.Work, profiles.Worker
+	instructions, worker := leaveOut(profiles.Core+"\n"+profiles.Work, lookup(env, "STACKRUDDER_SECTIONS_OFF")), profiles.Worker
 
 	model := lookup(env, finish.WorkerModel)
 	if model != "off" { // the agent stays available to a user who asks for it
@@ -115,6 +115,11 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 			deny = append(deny, "Agent("+a+")")
 		}
 		for _, k := range s.skills(home) {
+			skills[k] = "off"
+		}
+	}
+	for _, k := range strings.Split(lookup(env, "STACKRUDDER_SKILLS_OFF"), ",") {
+		if k = strings.TrimSpace(k); k != "" {
 			skills[k] = "off"
 		}
 	}
@@ -284,6 +289,37 @@ func userSettings(userDir string) (s struct {
 		return s, fmt.Errorf("%s: %w", file, err)
 	}
 	return s, nil
+}
+
+// Skills returns the names of the user's own skills, for the setting that leaves some out.
+func Skills(userDir string) []string {
+	dir := filepath.Join(userDir, "skills")
+	entries, _ := os.ReadDir(dir) // none without the folder
+	var names []string
+	for _, e := range entries {
+		if _, err := os.Stat(filepath.Join(dir, e.Name(), "SKILL.md")); err == nil {
+			names = append(names, e.Name())
+		}
+	}
+	return names
+}
+
+// leaveOut removes the sections of the base instructions that the user turned off, named
+// by their headings, such as "memory", separated by commas.
+func leaveOut(text, off string) string {
+	var names []string
+	for _, name := range strings.Split(off, ",") {
+		names = append(names, strings.ToLower(strings.TrimSpace(name)))
+	}
+	parts := strings.Split(text, "\n## ")
+	kept := parts[:1]
+	for _, part := range parts[1:] {
+		heading, _, _ := strings.Cut(part, "\n")
+		if !slices.Contains(names, strings.ToLower(strings.TrimSpace(heading))) {
+			kept = append(kept, part)
+		}
+	}
+	return strings.Join(kept, "\n## ")
 }
 
 // Worker defines the agent that a Claude session hands decided work to.

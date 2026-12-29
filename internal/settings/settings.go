@@ -24,13 +24,22 @@ type Setting struct {
 	Examples   []string
 	Choices    []string // when set, the only values besides the default
 	Max        int      // when set, the value is a whole number from 1 to Max
-	List       bool     // names of MCP servers, separated by commas
+	List       bool     // names separated by commas: of MCP servers, of Choices or of skills
+	Skills     bool     // a list of the user's own skills
 	Text       bool     // any value, such as paths; otherwise the examples are offered
 }
 
 // Check refuses a value the session could not use. Empty means the default.
 func (s Setting) Check(value string) error {
 	if value == "" {
+		return nil
+	}
+	if len(s.Choices) > 0 && s.List {
+		for _, name := range strings.Split(value, ",") {
+			if !slices.Contains(s.Choices, strings.TrimSpace(name)) {
+				return fmt.Errorf("%s takes %s, separated by commas, or nothing for the default", s.Name, strings.Join(s.Choices, ", "))
+			}
+		}
 		return nil
 	}
 	if len(s.Choices) > 0 && !slices.Contains(s.Choices, value) {
@@ -52,7 +61,7 @@ func check(name, value string) error {
 }
 
 // Groups are the sections of the settings, in the order the interface shows them.
-var Groups = []string{"Final check", "Models", "MCP servers", "Records"}
+var Groups = []string{"Final check", "Models", "MCP servers", "Instructions", "Records"}
 
 // Known lists the options a session reads, as the table in docs/guide.md describes them.
 var Known = []Setting{
@@ -69,12 +78,22 @@ var Known = []Setting{
 	{Name: "STACKRUDDER_WORKER_EFFORT", Label: "Codex worker effort", Group: "Models", Help: "Reasoning effort of Codex's worker", Default: "the model's own", Examples: []string{"low", "high"}},
 	{Name: "STACKRUDDER_RISK_PATHS", Label: "More risky paths", Group: "Final check", Help: "More paths whose change is risky, separated by commas", Default: "only StackRudder's own list, such as migrations, auth and CI", Examples: []string{"src/billing/**", "*.proto"}, Text: true},
 	{Name: "STACKRUDDER_IGNORE_PATHS", Label: "Paths that never count", Group: "Final check", Help: "Paths whose change never counts for the check, separated by commas", Default: "none", Examples: []string{"docs/**", "*.snap"}, Text: true},
+	{Name: "STACKRUDDER_SECTIONS_OFF", Label: "Sections left out", Group: "Instructions", Help: "Sections of StackRudder's base instructions that sessions leave out", Default: "none: every section loads", List: true,
+		Choices: []string{"authority", "changes", "delegation", "risk and review", "memory", "long work"}, Means: map[string]string{
+			"risk and review": "no Risk line, so only the changed paths make a change risky", "long work": "no tracked work: long requests are not kept across sessions"}},
+	{Name: "STACKRUDDER_SKILLS_OFF", Label: "Skills left out", Group: "Instructions", Help: "Your own skills that Claude sessions do not load", Default: "none: all your skills load", List: true, Skills: true},
 	{Name: "STACKRUDDER_WORK_DAYS", Label: "Ended work kept", Group: "Records", Help: "Days that ended tracked work is kept as a backup of the agent's memory", Default: "30 days", Examples: []string{"7", "90"}, Max: 3650},
 	{Name: "STACKRUDDER_SESSION_DAYS", Label: "Idle sessions kept", Group: "Records", Help: "Days that the state of an idle session is kept", Default: "7 days", Examples: []string{"3", "30"}, Max: 365},
-	{Name: "STACKRUDDER_REVIEW_MINUTES", Label: "Longest check", Group: "Final check", Help: "Longest a final check may run, in minutes", Default: "20 minutes, 60 in an Orca worker", Examples: []string{"10", "40"}, Max: 60},
+	{Name: "STACKRUDDER_REVIEW_MINUTES", Label: "Longest check", Group: "Final check", Help: "Longest a final check may run, in minutes", Default: "20 minutes; 40 for Claude on a risky or large change; 60 in an Orca worker", Examples: []string{"10", "40"}, Max: 60},
 }
 
 func file(home string) string { return filepath.Join(home, "settings.json") }
+
+// Saved reports whether values were ever saved, even none.
+func Saved(home string) bool {
+	_, err := os.Stat(file(home))
+	return err == nil
+}
 
 // Load returns the saved values; a missing file means none.
 func Load(home string) (map[string]string, error) {

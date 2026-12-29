@@ -289,3 +289,62 @@ func TestDefaultsSayWhatTheyDo(t *testing.T) {
 		}
 	}
 }
+
+// Enter on a check shows all it found, and the screen sums what the last week cost.
+func TestACheckOpens(t *testing.T) {
+	home := t.TempDir()
+	recent, old := time.Now().Add(-time.Hour).Format(time.RFC3339), time.Now().Add(-9*24*time.Hour).Format(time.RFC3339)
+	put(t, filepath.Join(home, "checks", "checks.jsonl"),
+		`{"outcome":"pass","reason":"fine","cost_usd":2,"seconds":10,"at":"`+old+`"}`+"\n"+
+			`{"outcome":"defect","reason":"refund rounds down for amounts under one cent","notes":["Pre-existing: unclear name"],"cost_usd":0.5,"seconds":60,"model":"sonnet low","root":"/src/shop","file":"refund_stackrudder_proof_test.go","command":"go test -run TestRefund .","at":"`+recent+`"}`+"\n")
+	m := press(New(home, Actions{}), "2")
+	if v := m.View(); !strings.Contains(v, "last 7 days $0.50") {
+		t.Errorf("checks view:\n%s", v)
+	}
+	v := press(m, "enter").View()
+	for _, want := range []string{"refund rounds down for amounts under one cent", "Pre-existing: unclear name", "refund_stackrudder_proof_test.go", "go test -run TestRefund .", "sonnet low", "shop"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("no %q in the check:\n%s", want, v)
+		}
+	}
+}
+
+func TestTheFirstRunGuides(t *testing.T) {
+	home := t.TempDir()
+	m := tea.Model(New(home, Actions{FirstRun: !settings.Saved(home)}))
+	if v := m.View(); !strings.Contains(v, "First run 1/3") || !strings.Contains(v, "Install the links") {
+		t.Fatalf("the guide does not open on the components:\n%s", v)
+	}
+	if v := press(m, "n").View(); !strings.Contains(v, "First run 2/3") || !strings.Contains(v, "When it runs") {
+		t.Fatalf("n does not offer when checks run:\n%s", v)
+	}
+	m = press(m, "n", "down", "enter") // the first value after the default
+	if v := m.View(); !strings.Contains(v, "First run 3/3") || !strings.Contains(v, "Who reviews") {
+		t.Fatalf("choosing does not go on to who reviews:\n%s", v)
+	}
+	m = press(m, "esc") // keeps the default
+	if v := m.View(); strings.Contains(v, "First run") || !strings.Contains(v, "Set up.") {
+		t.Fatalf("the guide does not end at home:\n%s", v)
+	}
+	values, _ := settings.Load(home)
+	i := slices.IndexFunc(settings.Known, func(s settings.Setting) bool { return s.Name == "STACKRUDDER_CHECK" })
+	if want := settings.Known[i].Choices[0]; values["STACKRUDDER_CHECK"] != want || values["STACKRUDDER_REVIEWER"] != "" {
+		t.Errorf("saved %v, want check %q only", values, want)
+	}
+	if !settings.Saved(home) || strings.Contains(New(home, Actions{FirstRun: !settings.Saved(home)}).View(), "First run") {
+		t.Error("the guide opens again")
+	}
+}
+
+func TestSkillsAndSectionsAreTicked(t *testing.T) {
+	home := t.TempDir()
+	a := Actions{Skills: func() []string { return []string{"mine", "theirs"} }, Servers: func() []string { return []string{"engram"} }}
+	m := press(New(home, a), append(to("STACKRUDDER_SKILLS_OFF"), "enter", "down", " ", "enter")...)
+	if values, _ := settings.Load(home); values["STACKRUDDER_SKILLS_OFF"] != "theirs" {
+		t.Errorf("saved %v:\n%s", values, m.View())
+	}
+	v := press(New(home, a), append(to("STACKRUDDER_SECTIONS_OFF"), "enter")...).View()
+	if !strings.Contains(v, "[ ] memory") || !strings.Contains(v, "long work: no tracked work") || strings.Contains(v, "engram") {
+		t.Errorf("the sections are not offered:\n%s", v)
+	}
+}

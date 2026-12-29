@@ -54,7 +54,7 @@ func Codex(userHome, ownHome, records, cache, binary string, args, env []string)
 	if worker == nil {
 		env = append(env, finish.WorkerModel+"=off")
 	}
-	instructions := profiles.Core + "\n" + profiles.Work
+	instructions := leaveOut(profiles.Core+"\n"+profiles.Work, lookup(env, "STACKRUDDER_SECTIONS_OFF"))
 	file, body, err := codexInstructions(userHome)
 	if err != nil {
 		return nil, nil, err
