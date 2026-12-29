@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func git(t *testing.T, dir string, args ...string) {
@@ -177,5 +178,42 @@ func TestBuildCachesAndLargeFilesAreLeftOut(t *testing.T) {
 	}
 	if got := strings.Fields(listed); !slices.Equal(got, []string{"a.go", "b.go"}) {
 		t.Errorf("snapshot holds %v", got)
+	}
+}
+
+// An edit that keeps a file's size in the second of the last commit is still seen.
+func TestASameSizeEditInTheSecondOfTheCommitIsSeen(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	git(t, root, "config", "core.trustctime", "false") // the change time cannot be set, so only the modification time counts
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	file := filepath.Join(root, "a.go")
+	put(t, file, "package a // 2\n")
+	if err := os.Chtimes(file, at, at); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-qm", "first")
+	if err := os.Chtimes(filepath.Join(root, ".git", "index"), at, at); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Open(root, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := r.Take()
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, file, "package a // 3\n")
+	if err := os.Chtimes(file, at, at); err != nil {
+		t.Fatal(err)
+	}
+	after, err := r.Take()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before == after {
+		t.Error("the edit was taken for the committed file")
 	}
 }

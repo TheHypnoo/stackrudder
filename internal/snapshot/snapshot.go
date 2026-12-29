@@ -137,6 +137,7 @@ func (r Repository) Take() (string, error) {
 		return "", err
 	}
 	body, err := os.ReadFile(index) // a copy keeps the file times, so unchanged files are not read again
+	info, statErr := os.Stat(index)
 	if err != nil && !os.IsNotExist(err) {
 		return "", err
 	}
@@ -148,6 +149,13 @@ func (r Repository) Take() (string, error) {
 	if err == nil {
 		if err := os.WriteFile(filepath.Join(own, "index"), body, 0o600); err != nil {
 			return "", err
+		}
+		// git trusts a file's recorded size and time only when they are older than the index,
+		// so a newer copy would hide a same-size edit made in the second of the last commit
+		if statErr == nil {
+			if err := os.Chtimes(filepath.Join(own, "index"), info.ModTime(), info.ModTime()); err != nil {
+				return "", err
+			}
 		}
 	}
 	r.env = append(slices.Clone(r.env), "GIT_INDEX_FILE="+filepath.Join(own, "index"))
