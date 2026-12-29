@@ -572,6 +572,9 @@ func (s Store) Remaining(w *Work) ([]string, error) {
 }
 
 // shown is the copy of the active work that the user can read in the checkout.
+// ownIgnore is the .gitignore that save writes in the checkout's folder.
+const ownIgnore = "*\n"
+
 func (s Store) shown() string { return filepath.Join(s.Tree.Root, ".stackrudder", "work.md") }
 
 // save writes the work, and then its copy in the checkout.
@@ -584,7 +587,15 @@ func (s Store) save(w *Work) error {
 		return err
 	}
 	// The folder ignores itself, so that Git, and the snapshots that proofs depend on, never see it.
-	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*\n"), 0o644); err != nil {
+	// A file the user wrote there stays as it is.
+	ignore, err := os.OpenFile(filepath.Join(dir, ".gitignore"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err == nil {
+		_, err = ignore.WriteString(ownIgnore)
+		err = errors.Join(err, ignore.Close())
+	} else if errors.Is(err, fs.ErrExist) {
+		err = nil
+	}
+	if err != nil {
 		return err
 	}
 	text := "# " + w.Goal + "\n\nStackRudder writes this file while the work is tracked and removes it when the work ends. Editing it changes nothing: use `stackrudder work`.\n\n" + w.Text(false, s.Tree.Branch())
@@ -613,7 +624,11 @@ func (s Store) Archive(outcome string) error {
 		}
 		// Only what save wrote goes, and the folder only when nothing else is in it.
 		dir := filepath.Dir(s.shown())
-		for _, path := range []string{s.shown(), filepath.Join(dir, ".gitignore")} {
+		remove := []string{s.shown()}
+		if body, err := os.ReadFile(filepath.Join(dir, ".gitignore")); err == nil && string(body) == ownIgnore {
+			remove = append(remove, filepath.Join(dir, ".gitignore"))
+		}
+		for _, path := range remove {
 			if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
