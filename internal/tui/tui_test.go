@@ -206,7 +206,7 @@ func TestChecksTellWhenTheCodeChanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	put(t, filepath.Join(home, "checks", "checks.jsonl"), `{"outcome":"pass","root":"`+repo+`","tree":"`+tree+`"}`+"\n")
+	put(t, filepath.Join(home, "checks", "checks.jsonl"), `{"outcome":"pass","root":"`+filepath.ToSlash(repo)+`","tree":"`+tree+`"}`+"\n")
 	checks, err := Checks(home)
 	if err != nil || MarkChanged(checks)[0].Changed {
 		t.Fatalf("unchanged code reads as changed: %+v %v", checks, err)

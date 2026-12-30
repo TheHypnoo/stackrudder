@@ -5,6 +5,7 @@ import (
 	"github.com/TheHypnoo/stackrudder/internal/budget"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -56,6 +57,9 @@ func TestConcurrentReservations(t *testing.T) {
 }
 
 func TestSessionThroughSymlinkParent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows takes link/.. as the folder that holds the link")
+	}
 	base := t.TempDir()
 	if err := os.MkdirAll(base+"/target/child", 0700); err != nil {
 		t.Fatal(err)

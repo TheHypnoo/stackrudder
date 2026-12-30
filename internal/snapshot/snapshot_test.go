@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/TheHypnoo/stackrudder/internal/fake"
 )
 
 func git(t *testing.T, dir string, args ...string) {
@@ -44,9 +46,7 @@ func TestRepositoriesInsideTheProjectAreNotPartOfIt(t *testing.T) {
 	git(t, empty, "init", "-q")
 	put(t, filepath.Join(root, "tools", "own.go"), "package tools\n")
 	put(t, filepath.Join(root, "deps", "lib", "index.js"), "1")
-	if err := os.Symlink("a.go", filepath.Join(root, "link")); err != nil {
-		t.Fatal(err)
-	}
+	fake.Link(t, "a.go", filepath.Join(root, "link"))
 
 	r, err := Open(root, t.TempDir())
 	if err != nil {
@@ -119,12 +119,46 @@ func TestDependenciesAreLinkedWhereCopiesCost(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if (info.Mode()&os.ModeSymlink != 0) != linked {
+		if (info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0) != linked {
 			t.Errorf("%s: linked = %v", path, !linked)
 		}
 	}
 	if body, err := os.ReadFile(filepath.Join(copy, "web", "node_modules", "y.js")); err != nil || string(body) != "y\n" {
 		t.Errorf("a linked dependency cannot be read: %q %v", body, err)
+	}
+	if err := os.RemoveAll(copy); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "node_modules", "x", "index.js")); err != nil {
+		t.Errorf("removing the copy removed the user's own dependencies: %v", err)
+	}
+}
+
+func TestBuildCachesStayOutWhereCopiesAreFull(t *testing.T) {
+	cheap, caches := cheapClone, leaveCaches
+	cheapClone, leaveCaches = false, true
+	t.Cleanup(func() { cheapClone, leaveCaches = cheap, caches })
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	put(t, filepath.Join(root, ".gitignore"), "target/\ndist/\n")
+	put(t, filepath.Join(root, "rust", "Cargo.toml"), "")
+	put(t, filepath.Join(root, "rust", "target", "out"), "o\n")
+	put(t, filepath.Join(root, "other", "target", "out"), "o\n")
+	put(t, filepath.Join(root, "target", "CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n")
+	put(t, filepath.Join(root, "dist", "out"), "o\n")
+	put(t, filepath.Join(root, "kept", "CACHEDIR.TAG"), "not ignored, so part of the project\n")
+	r, err := Open(root, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	copy := filepath.Join(t.TempDir(), "copy")
+	if err := r.CopyTo(context.Background(), copy); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]bool{"target": false, "rust/target": false, "other/target/out": true, "dist/out": true, "kept/CACHEDIR.TAG": true} {
+		if _, err := os.Stat(filepath.Join(copy, path)); (err == nil) != want {
+			t.Errorf("%s: copied = %v", path, !want)
+		}
 	}
 }
 
@@ -134,7 +168,7 @@ func TestTheHomeDirectoryIsNoProject(t *testing.T) {
 	home := t.TempDir()
 	git(t, home, "init", "-q")
 	put(t, filepath.Join(home, "notes", "a.txt"), "a")
-	t.Setenv("HOME", home)
+	fake.Home(t, home)
 	for _, dir := range []string{home, filepath.Join(home, "notes")} {
 		if root, err := Root(dir); err == nil {
 			t.Errorf("Root(%s) = %s", dir, root)

@@ -6,11 +6,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestFixturesDiscriminate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the benchmark needs the macOS sandbox, and a fixture checks file permissions")
+	}
 	for _, task := range Tasks() {
 		t.Run(task, func(t *testing.T) {
 			t.Parallel()

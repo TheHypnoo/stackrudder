@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"time"
 
@@ -114,7 +115,8 @@ func (s Store) locked(fn func() error) error {
 		if err == nil {
 			break
 		}
-		if !errors.Is(err, fs.ErrExist) {
+		// Windows denies the new one for a moment after the old one is removed.
+		if !errors.Is(err, fs.ErrExist) && !(runtime.GOOS == "windows" && errors.Is(err, fs.ErrPermission)) {
 			return err
 		}
 		if info, err := os.Stat(lock); err == nil && time.Since(info.ModTime()) > 30*time.Second {

@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/TheHypnoo/stackrudder/internal/fake"
 )
 
 // A .gitignore the user keeps in the checkout's folder survives the work.
@@ -90,9 +92,7 @@ func TestPreviewProtectsUserFiles(t *testing.T) {
 			path := filepath.Join(dir, name)
 			if name == "linked folder" {
 				target := t.TempDir()
-				if err := os.Symlink(target, dir); err != nil {
-					t.Fatal(err)
-				}
+				fake.Link(t, target, dir)
 				path = filepath.Join(target, "work.md")
 			} else if name == "edited preview" {
 				path = s.shown()

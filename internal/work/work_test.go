@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -183,6 +184,10 @@ func TestEnds(t *testing.T) {
 
 func TestProves(t *testing.T) {
 	checks := []string{"go test", "go vet"}
+	p, sub, shown := "/p", "/p/sub", "/p" // shown is p in a script
+	if runtime.GOOS == "windows" {
+		p, sub, shown = `C:\p`, `C:\p\sub`, "/c/p"
+	}
 	for script, want := range map[string]bool{
 		"go test": true, "go test && go vet && stackrudder work done 1": true,
 		"go test && stackrudder work done 1 'a' 2>&1 | tail -5": true,
@@ -196,12 +201,13 @@ func TestProves(t *testing.T) {
 		"pushd sub && go test": false, "(cd sub; go test": false, "cd && go test": false, "cd sub\ngo test": false,
 		"echo a && go test": true,
 	} {
-		if got := proves(script, "go test", checks, "/p", "/p"); got != want {
+		script = strings.ReplaceAll(script, "/p", shown)
+		if got := proves(script, "go test", checks, p, p); got != want {
 			t.Errorf("%q: %v", script, got)
 		}
 	}
 	// Claude Code reports the directory after the command, unless it went back to the first one.
-	if !proves("cd sub && go test", "go test", checks, "/p/sub", "/p/sub") || !proves("cd sub && go test", "go test", checks, "/p", "/p/sub") || proves("go test", "go test", checks, "/p/sub", "/p") {
+	if !proves("cd sub && go test", "go test", checks, sub, sub) || !proves("cd sub && go test", "go test", checks, p, sub) || proves("go test", "go test", checks, sub, p) {
 		t.Error("the directory is wrong")
 	}
 }
