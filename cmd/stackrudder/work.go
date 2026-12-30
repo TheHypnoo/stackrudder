@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/TheHypnoo/stackrudder/internal/finish"
+	"github.com/TheHypnoo/stackrudder/internal/launch"
 	"github.com/TheHypnoo/stackrudder/internal/work"
 )
 
@@ -38,11 +38,10 @@ reviewer looks at the complete change and the work ends by itself.`
 
 // stackrudderHome holds tracked work and check records.
 func stackrudderHome() (string, error) {
-	if own := os.Getenv("STACKRUDDER_HOME"); own != "" {
-		return own, nil
+	if _, err := os.UserHomeDir(); err != nil && os.Getenv("STACKRUDDER_HOME") == "" {
+		return "", err
 	}
-	home, err := os.UserHomeDir()
-	return filepath.Join(home, ".stackrudder"), err
+	return launch.RecordsDir(os.Environ()), nil
 }
 
 func runWork(args []string, out, stderr io.Writer) int {

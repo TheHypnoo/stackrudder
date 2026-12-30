@@ -296,13 +296,13 @@ func TestACheckOpens(t *testing.T) {
 	recent, old := time.Now().Add(-time.Hour).Format(time.RFC3339), time.Now().Add(-9*24*time.Hour).Format(time.RFC3339)
 	put(t, filepath.Join(home, "checks", "checks.jsonl"),
 		`{"outcome":"pass","reason":"fine","cost_usd":2,"seconds":10,"at":"`+old+`"}`+"\n"+
-			`{"outcome":"defect","reason":"refund rounds down for amounts under one cent","notes":["Pre-existing: unclear name"],"cost_usd":0.5,"seconds":60,"model":"sonnet low","root":"/src/shop","file":"refund_stackrudder_proof_test.go","command":"go test -run TestRefund .","at":"`+recent+`"}`+"\n")
+			`{"outcome":"defect","reason":"refund rounds down for amounts under one cent","notes":["Pre-existing: unclear name"],"decisions":["rate.go: two copies of the rate"],"cost_usd":0.5,"seconds":60,"model":"sonnet low","root":"/src/shop","file":"refund_stackrudder_proof_test.go","command":"go test -run TestRefund .","at":"`+recent+`"}`+"\n")
 	m := press(New(home, Actions{}), "2")
 	if v := m.View(); !strings.Contains(v, "last 7 days $0.50") {
 		t.Errorf("checks view:\n%s", v)
 	}
 	v := press(m, "enter").View()
-	for _, want := range []string{"refund rounds down for amounts under one cent", "Pre-existing: unclear name", "refund_stackrudder_proof_test.go", "go test -run TestRefund .", "sonnet low", "shop"} {
+	for _, want := range []string{"refund rounds down for amounts under one cent", "Pre-existing: unclear name", "rate.go: two copies of the rate", "refund_stackrudder_proof_test.go", "go test -run TestRefund .", "sonnet low", "shop"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("no %q in the check:\n%s", want, v)
 		}

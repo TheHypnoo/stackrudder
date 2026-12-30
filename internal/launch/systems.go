@@ -31,17 +31,21 @@ type system struct {
 
 var commandName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
 
+// RecordsDir is where StackRudder keeps its own files.
+func RecordsDir(env []string) string {
+	if own := lookup(env, "STACKRUDDER_HOME"); own != "" {
+		return own
+	}
+	return filepath.Join(homeDir(env), ".stackrudder")
+}
+
 // systems returns the systems StackRudder knows and those in the user's systems.json.
 func systems(env []string) ([]system, error) {
 	var all []system
 	if err := json.Unmarshal(profiles.Systems, &all); err != nil {
 		return nil, err
 	}
-	dir := lookup(env, "STACKRUDDER_HOME")
-	if dir == "" {
-		dir = filepath.Join(homeDir(env), ".stackrudder")
-	}
-	file := filepath.Join(dir, "systems.json")
+	file := filepath.Join(RecordsDir(env), "systems.json")
 	body, err := os.ReadFile(file)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err

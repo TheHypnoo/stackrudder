@@ -73,7 +73,7 @@ func usageReport(home string, days int, out io.Writer) error {
 		return err
 	}
 	outcomes := map[string]int{}
-	var checks, notes, undated int
+	var checks, notes, decisions, undated int
 	var checkCost float64
 	var times []float64
 	for _, r := range records {
@@ -86,6 +86,7 @@ func usageReport(home string, days int, out io.Writer) error {
 		checks++
 		outcomes[r.Outcome]++
 		notes += len(r.Notes)
+		decisions += len(r.Decisions)
 		checkCost += r.CostUSD
 		times = append(times, r.Seconds)
 	}
@@ -102,7 +103,7 @@ func usageReport(home string, days int, out io.Writer) error {
 			kinds += fmt.Sprintf("%d %s", outcomes[k], k)
 		}
 	}
-	fmt.Fprintf(out, "Checks: %d (%s), $%.2f, %.0f s each (median), %d %s\n", checks, kinds, checkCost, median(times), notes, plural(notes, "note"))
+	fmt.Fprintf(out, "Checks: %d (%s), $%.2f, %.0f s each (median), %d %s, %d design %s\n", checks, kinds, checkCost, median(times), notes, plural(notes, "note"), decisions, plural(decisions, "decision"))
 	if undated > 0 {
 		fmt.Fprintf(out, "Includes %d undated %s from active sessions.\n", undated, plural(undated, "check"))
 	}

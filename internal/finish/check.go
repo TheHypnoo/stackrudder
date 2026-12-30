@@ -22,7 +22,7 @@ func (e session) check(turns []turn, change string, whole bool) (answer map[stri
 	started := time.Now()
 	v, cost, model, err := e.reviewAll(turns, change, whole)
 	defer func() { answer, err = v.withLeft(answer, err) }()
-	record := Record{Session: e.Session, Tree: v.tree, Outcome: v.Verdict, Reason: v.Reason, Notes: v.Notes, CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds(), Model: model}
+	record := Record{Session: e.Session, Tree: v.tree, Outcome: v.Verdict, Reason: v.Reason, Notes: v.Notes, Decisions: v.decisions, CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds(), Model: model}
 	if v.Verdict == "defect" {
 		record.File, record.Command = v.File, v.Command
 	}
@@ -34,19 +34,18 @@ func (e session) check(turns []turn, change string, whole bool) (answer map[stri
 	if err := e.receipt(&record); err != nil {
 		return nil, false, err
 	}
-	notes := ""
-	for _, n := range v.Notes[:min(len(v.Notes), 3)] {
-		notes += "\n- " + sentences(n, 500)
+	x := extras{decisions: v.decisions}
+	for _, n := range v.Notes[:min(len(v.Notes), 4)] { // the reviewer's three and a decision that became one
+		x.notes = append(x.notes, sentences(n, 500))
 	}
-	if notes != "" {
-		notes = notesHeader + notes
-	}
+	found := x.text()
 	switch record.Outcome {
 	case "pass":
-		passed := note(fmt.Sprintf("an independent check found no defect (%.0f s, %s): %s", record.Seconds, record.Model, limit(v.Reason, 600)) + notes)
-		if notes == "" && whole { // finishWork reports the verdict after archiving
+		passed := note(fmt.Sprintf("an independent check found no defect (%.0f s, %s): %s", record.Seconds, record.Model, limit(v.Reason, 600)) + found)
+		if found == "" && whole { // finishWork reports the verdict after archiving
 			return passed, false, nil
 		}
+		passed[extrasKey] = x
 		return report(passed), false, nil
 	case "defect":
 		body, err := json.Marshal(proof{Partial: e.partial != "", File: v.File, Test: v.test, Command: v.Command, Tree: record.Tree})
@@ -56,11 +55,17 @@ func (e session) check(turns []turn, change string, whole bool) (answer map[stri
 		if err != nil {
 			return nil, false, err
 		}
-		return map[string]any{"decision": "block", "reason": v.handoff(), "systemMessage": "StackRudder: an independent check sent the change back with a failing test: " + v.Reason + notes}, true, nil
+		reason := v.handoff()
+		if found != "" {
+			reason += "\n" + found + "\n\n" + x.ask()
+		}
+		return map[string]any{"decision": "block", "reason": reason, "systemMessage": "StackRudder: an independent check sent the change back with a failing test: " + v.Reason + found, extrasKey: x}, true, nil
 	case "unverified":
 		return report(note("the independent check could not look at the code, because none of its commands or file reads succeeded, so this change is not verified: " + limit(v.Reason, 300))), false, nil
 	case "unproven":
-		return report(note("the independent check suspects a problem but could not prove it: " + v.Reason + notes)), false, nil
+		suspected := note("the independent check suspects a problem but could not prove it: " + v.Reason + found)
+		suspected[extrasKey] = x
+		return report(suspected), false, nil
 	}
 	return report(note("the independent check did not finish: " + limit(record.Reason, 200))), false, nil
 }
@@ -118,7 +123,7 @@ const fixPrompt = `An engineer fixed a defect that the test in %s showed. You ar
 Run exactly this command once from the project root. Change no file and install nothing.
 %s
 
-Answer "pass" only if the proof test ran and passed. Otherwise answer "defect", with that file, that command, one sentence with the result and no notes.`
+Answer "pass" only if the proof test ran and passed. Otherwise answer "defect", with that file, that command, one sentence with the result, no notes and an empty decision.`
 
 // tryFix runs the test that showed a defect again, once the agent stops after fixing it.
 // The reviewer runs it in its copy, because this program runs no command a model chose.

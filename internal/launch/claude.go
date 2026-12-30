@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/TheHypnoo/stackrudder/internal/finish"
+	"github.com/TheHypnoo/stackrudder/internal/work"
 	"github.com/TheHypnoo/stackrudder/profiles"
 )
 
@@ -44,6 +45,17 @@ func homeDir(env []string) string {
 	return lookup(env, "HOME")
 }
 
+// readMessages is the rule that lets the agent read the long messages of the final check. The
+// rest of the folder stays closed, because it holds the sessions of every project.
+func readMessages(records string) string {
+	session, _ := work.SessionDir(records, "any") // fails only for an invalid id
+	dir := strings.ReplaceAll(filepath.Dir(session), `\`, "/")
+	if drive, rest, ok := strings.Cut(dir, ":/"); ok { // Claude Code matches C:\ as /c/
+		dir = "/" + strings.ToLower(drive) + "/" + rest
+	}
+	return "Read(/" + dir + "/*/" + finish.AgentFile + ")"
+}
+
 // Claude writes the session files to cache and returns the arguments and
 // environment for the client. userDir is the user's Claude Code directory and
 // binary is this program, which the session calls to check finished changes.
@@ -63,9 +75,9 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	delete(settings, "claudeMdExcludes") // the user's instructions are their personal layer
 	settings["hooks"] = finish.Hooks(binary)
 	// These commands only write StackRudder's own records, outside the project.
-	settings["permissions"].(map[string]any)["allow"] = []string{"Bash(stackrudder work)", "Bash(stackrudder work *)"}
+	settings["permissions"].(map[string]any)["allow"] = []any{"Bash(stackrudder work)", "Bash(stackrudder work *)", readMessages(RecordsDir(env))}
 	// A change through an MCP server is approved each time, even when the user allows stackrudder mcp.
-	settings["permissions"].(map[string]any)["ask"] = []string{"Bash(stackrudder mcp --write *)"}
+	settings["permissions"].(map[string]any)["ask"] = []any{"Bash(stackrudder mcp --write *)"}
 	// Claude asks before the first question to an MCP server, as it does for the server's own tools.
 	// The worker of the other client needs the network and its own sandbox.
 	settings["sandbox"] = map[string]any{"excludedCommands": []string{"stackrudder work *", "stackrudder mcp *", "stackrudder worker *"}}
