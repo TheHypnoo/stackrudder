@@ -8,15 +8,61 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/TheHypnoo/stackrudder/internal/fake"
 )
 
 func buildStackRudder(t *testing.T, dir string) string {
 	t.Helper()
-	binary := filepath.Join(dir, "stackrudder")
+	binary := fake.File(dir, "stackrudder")
 	if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v: %s", err, out)
 	}
 	return binary
+}
+
+// installed builds this program in dir and gives it the name claude in bin, as install does.
+func installed(t *testing.T, dir, bin string) {
+	t.Helper()
+	binary := buildStackRudder(t, dir)
+	for _, name := range []string{"claude", "stackrudder"} {
+		if dir == bin && name == "stackrudder" {
+			continue
+		}
+		if err := place(binary, filepath.Join(bin, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// session is the environment of a program that starts a client.
+func session(home, cache string) []string {
+	return []string{"PATH=" + os.Getenv("PATH"), fake.HomeEntry(home), "XDG_CACHE_HOME=" + cache, "LOCALAPPDATA=" + cache, "TEMP=" + os.TempDir()}
+}
+
+// Hooks run the program under its own name: under a client's they would start that client.
+func TestEveryClientNameLeadsToTheProgram(t *testing.T) {
+	dir := t.TempDir()
+	ours, real := filepath.Join(dir, "ours"), filepath.Join(dir, "real")
+	for _, d := range []string{ours, real} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	binary := buildStackRudder(t, ours)
+	fake.Path(t, ours, real)
+	for _, name := range adapters.Names() {
+		if err := place(binary, filepath.Join(ours, name)); err != nil {
+			t.Fatal(err)
+		}
+		fake.Program(t, real, name, `echo "$STACKRUDDER_SEEN"`)
+		cmd := exec.Command(filepath.Join(ours, name))
+		cmd.Env = append(session(dir, dir), "STACKRUDDER_CLIENT=claude")
+		out, err := cmd.CombinedOutput()
+		if got := filepath.Base(strings.TrimSpace(filepath.ToSlash(string(out)))); err != nil || got != filepath.Base(binary) {
+			t.Errorf("%s: %s, %v", name, out, err)
+		}
+	}
 }
 
 // A program that runs "claude" gets StackRudder through a link with that name, and the
@@ -29,18 +75,14 @@ func TestLinkNamedAfterTheClient(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	binary := buildStackRudder(t, dir)
-	if err := os.Symlink(binary, filepath.Join(ours, "claude")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(real, "claude"), []byte("#!/bin/sh\n[ \"$STACKRUDDER_CLIENT\" = claude ] || exit 1\necho \"$@\"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	installed(t, dir, ours)
+	fake.Program(t, real, "claude", `[ "$STACKRUDDER_CLIENT" = claude ] || exit 1; echo "$@"`)
+	fake.Path(t, ours, real)
 	run := func(env ...string) string {
 		t.Helper()
 		cmd := exec.Command(filepath.Join(ours, "claude"), "-p", "hi")
 		cmd.Dir = dir
-		cmd.Env = append([]string{"PATH=" + ours + ":" + real + ":/usr/bin:/bin", "HOME=" + home, "XDG_CACHE_HOME=" + filepath.Join(dir, "cache")}, env...)
+		cmd.Env = append(session(home, filepath.Join(dir, "cache")), env...)
 		got, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v: %s", err, got)
@@ -56,7 +98,7 @@ func TestLinkNamedAfterTheClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(settings), "stackrudder' hook start") {
+	if !strings.Contains(strings.ReplaceAll(string(settings), ".exe'", "'"), "stackrudder' hook start") {
 		t.Errorf("hooks run through the link: %s", settings)
 	}
 	if got := run("STACKRUDDER_CLIENT=claude"); got != "-p hi" {
@@ -75,19 +117,15 @@ func TestTwoBuildsInPathReachTheRealClient(t *testing.T) {
 		}
 	}
 	for _, d := range []string{ours, other} {
-		binary := buildStackRudder(t, d)
-		if err := os.Symlink(binary, filepath.Join(d, "claude")); err != nil {
-			t.Fatal(err)
-		}
+		installed(t, d, d)
 	}
-	if err := os.WriteFile(filepath.Join(real, "claude"), []byte("#!/bin/sh\necho real \"$@\"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	fake.Program(t, real, "claude", `echo real "$@"`)
+	fake.Path(t, ours, other, real)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, filepath.Join(ours, "claude"), "-p", "hi")
 	cmd.Dir = dir
-	cmd.Env = []string{"PATH=" + ours + ":" + other + ":" + real + ":/usr/bin:/bin", "HOME=" + home, "XDG_CACHE_HOME=" + filepath.Join(dir, "cache")}
+	cmd.Env = session(home, filepath.Join(dir, "cache"))
 	got, err := cmd.CombinedOutput()
 	if err != nil || !strings.HasPrefix(string(got), "real --settings") {
 		t.Fatalf("%v: %q", err, got)
@@ -101,13 +139,11 @@ func TestCodexLaunchMarker(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, ".codex"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	client := filepath.Join(dir, "codex")
-	if err := os.WriteFile(client, []byte("#!/bin/sh\nprintf '%s' \"$STACKRUDDER_CLIENT\"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	fake.Program(t, dir, "codex", `printf '%s' "$STACKRUDDER_CLIENT"`)
+	fake.Path(t, dir)
 	cmd := exec.Command(binary, "codex", "--version")
 	cmd.Dir = dir
-	cmd.Env = []string{"HOME=" + dir, "PATH=" + dir + ":/usr/bin:/bin"}
+	cmd.Env = session(dir, filepath.Join(dir, "cache"))
 	if got, err := cmd.Output(); err != nil || string(got) != "codex" {
 		t.Fatalf("marker: %q, err=%v", got, err)
 	}

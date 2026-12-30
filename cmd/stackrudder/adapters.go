@@ -20,6 +20,7 @@ func init() {
 	if err := validateAdapters(adapters); err != nil {
 		panic(err)
 	}
+	finish.Clients = adapters.Names()
 }
 
 func validateAdapters(c clients.Catalog) error {
