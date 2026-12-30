@@ -79,7 +79,7 @@ func TestOwnInstructionsStayWhereTheyAre(t *testing.T) {
 		if !strings.Contains(s.instructions, "# Working agreement") || len(s.settings.Permissions.Deny) == 0 {
 			t.Errorf("%s: profile missing", name)
 		}
-		if !slices.Equal(s.args[6:], []string{"-p", "hello"}) || !strings.HasSuffix(lookup(s.env, "PATH"), string(os.PathListSeparator)+"/usr/bin:/bin") || lookup(s.env, "HOME") != "/nowhere" {
+		if !slices.Equal(s.args[6:], []string{"-p", "hello"}) || !strings.HasSuffix(lookup(s.env, "PATH"), string(os.PathListSeparator)+"/usr/bin:/bin") || homeDir(s.env) != "/nowhere" {
 			t.Errorf("%s: %v %v", name, s.args, s.env)
 		}
 	}
