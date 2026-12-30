@@ -235,7 +235,7 @@ func TestReviewStatusInStatusLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out strings.Builder
-	if err := Status(p.state, strings.NewReader(`{"session_id":"s1","cwd":"`+p.dir+`"}`), &out); err != nil || !strings.Contains(out.String(), "review running") {
+	if err := Status(p.state, strings.NewReader(`{"session_id":"s1","cwd":"`+filepath.ToSlash(p.dir)+`"}`), &out); err != nil || !strings.Contains(out.String(), "review running") {
 		t.Fatal(out.String(), err)
 	}
 }

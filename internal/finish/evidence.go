@@ -166,6 +166,9 @@ func readCodexReview(stream []byte, project, original string) (verdict, float64,
 		case "command_execution":
 			command := shellScript(e.Item.Command)
 			result := exitResult(command, e.Item.Output, e.Item.Code)
+			if result == runFailed && powerShell.MatchString(e.Item.Command) && startedNothing(e.Item.Output) {
+				result = runUnknown
+			}
 			runs = append(runs, toolRun{command, e.Item.Output, result})
 			looked = looked || e.Item.Code != nil && *e.Item.Code == 0
 		}
@@ -181,10 +184,29 @@ func readCodexReview(stream []byte, project, original string) (verdict, float64,
 	return v.proven(runs, project, original), 0, nil
 }
 
+// powerShell starts a command such as: "C:\\dir\\powershell.exe" -Command 'go test .'
+var powerShell = regexp.MustCompile(`^("[^"\n]*[\\/](?i:powershell|pwsh)\.exe"|(?:[^\s"';&|]*[\\/])?(?i:powershell|pwsh)(?:\.exe)?) -Command `)
+
+var (
+	colors       = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+	notStarted   = regexp.MustCompile(`\+ FullyQualifiedErrorId : (CommandNotFoundException|UnauthorizedAccess|NativeCommandFailed)$`)
+	notStarted7  = regexp.MustCompile(`is not recognized as a name of a cmdlet, function, script file, or executable program\. Check the spelling of the name, or if a path was included, verify that the path is correct and try again\.$`)
+	notAProgram7 = regexp.MustCompile(`^ResourceUnavailable: Program '[^']*' failed to run: `)
+)
+
+// startedNothing reports whether PowerShell could not start the command: its exit code is
+// then 1, as for a failed test. Version 5 translates the message but not the error's name.
+func startedNothing(output string) bool {
+	text := strings.Join(strings.Fields(colors.ReplaceAllString(output, "")), " ") // it wraps lines
+	return notStarted.MatchString(text) || notStarted7.MatchString(text) || notAProgram7.MatchString(text)
+}
+
 // shellScript returns the script in a command such as: /bin/zsh -lc 'go test .'
 func shellScript(command string) string {
 	shell, word, ok := strings.Cut(command, " -lc ")
-	if !ok || strings.ContainsAny(shell, " \t\n;&|") || !slices.Contains([]string{"bash", "sh", "zsh"}, filepath.Base(shell)) {
+	if start := powerShell.FindString(command); start != "" {
+		word = command[len(start):]
+	} else if !ok || strings.ContainsAny(shell, " \t\n;&|") || !slices.Contains([]string{"bash", "sh", "zsh"}, filepath.Base(shell)) {
 		return command
 	}
 	var script strings.Builder

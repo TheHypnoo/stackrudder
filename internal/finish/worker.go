@@ -53,7 +53,7 @@ func Delegate(dir, task string) (string, error) {
 	var stdout, stderr strings.Builder
 	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.WaitDelay = dir, strings.NewReader(task), &stdout, &stderr, 5*time.Second
 	cmd.Env = append(os.Environ(), "STACKRUDDER_CHECK=off") // its change is the session's, checked with it
-	runErr := cmd.Run()
+	runErr := runGroup(cmd, func() {})
 	answer := stdout.String()
 	if client == "codex" {
 		body, _ := os.ReadFile(report)
@@ -72,6 +72,9 @@ func Delegate(dir, task string) (string, error) {
 // servers, able to edit dir and run commands there.
 func workerArgs(client, dir, report, model string) ([]string, error) {
 	if client == "codex" {
+		if !desktop() {
+			return nil, errNoDesktop
+		}
 		args := []string{"exec", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--disable", "hooks",
 			"--sandbox", "workspace-write", "-c", "developer_instructions=" + strconv.Quote(profiles.Worker), "-o", report}
 		if model != "" {
@@ -86,7 +89,7 @@ func workerArgs(client, dir, report, model string) ([]string, error) {
 		if store := authStore(); store != "" {
 			args = append(args, "-c", "cli_auth_credentials_store="+strconv.Quote(store))
 		}
-		return fastCodex(args), nil
+		return fastCodex(append(args, sandboxChoice()...)), nil
 	}
 	settings, err := reviewSettings(dir)
 	if err != nil {

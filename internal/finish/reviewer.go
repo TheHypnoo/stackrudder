@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/TheHypnoo/stackrudder/internal/system"
 	"github.com/TheHypnoo/stackrudder/profiles"
 )
 
@@ -90,8 +92,7 @@ func (e session) reviewer(client, input, model, effort string, deep bool, setup 
 		return verdict{}, 0, err
 	}
 	// The reviewer's own session is not reviewed.
-	cmd.Env = append(os.Environ(), "STACKRUDDER_CHECK=off", "TMPDIR="+temp, "CLAUDE_CODE_TMPDIR="+temp)
-	ownGroup(cmd)
+	cmd.Env = append(os.Environ(), "STACKRUDDER_CHECK=off", "TMPDIR="+temp, "TEMP="+temp, "TMP="+temp, "CLAUDE_CODE_TMPDIR="+temp)
 	cmd.WaitDelay = 5 * time.Second // a child that keeps the output open does not hold the hook
 	var stdout, stderr bytes.Buffer
 	out := &active{w: &stdout}
@@ -113,12 +114,8 @@ func (e session) reviewer(client, input, model, effort string, deep bool, setup 
 			}
 		}
 	}()
-	runErr := cmd.Start()
-	if runErr == nil {
-		// Do not announce a running reviewer until the executable has started.
-		_ = e.progress("running", true)
-		runErr = cmd.Wait()
-	}
+	// Do not announce a running reviewer until the executable has started.
+	runErr := runGroup(cmd, func() { _ = e.progress("running", true) })
 	stream := stdout.Bytes()
 	if exit, ok := runErr.(*exec.ExitError); ok {
 		exit.Stderr = stderr.Bytes()
@@ -176,9 +173,14 @@ func claudeReviewer(scratch, effort string) ([]string, error) {
 		"--disallowedTools", "Agent", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--json-schema", reviewSchema}, os.WriteFile(file, settings, 0o600)
 }
 
+var desktop = system.Desktop // replaced by tests
+
 // codexReviewer leaves out the user's configuration, because of its MCP servers.
 // shortcut: that also drops a custom model provider, and the check then reports that it did not finish; pass the provider on when someone needs it.
 func codexReviewer(scratch, effort string) ([]string, error) {
+	if !desktop() { // it would spend the user's quota and run nothing
+		return nil, errNoDesktop
+	}
 	file := filepath.Join(scratch, "schema.json")
 	args := []string{"exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--disable", "hooks",
 		"--sandbox", "workspace-write", "-c", "model_reasoning_effort=" + strconv.Quote(effort), "--output-schema", file}
@@ -189,7 +191,36 @@ func codexReviewer(scratch, effort string) ([]string, error) {
 	if store := authStore(); store != "" {
 		args = append(args, "-c", "cli_auth_credentials_store="+strconv.Quote(store))
 	}
+	args = append(args, sandboxChoice()...)
 	return fastCodex(args), os.WriteFile(file, []byte(reviewSchema), 0o600)
+}
+
+var (
+	errNoDesktop       = errors.New("Codex's sandbox does not start over SSH on Windows, so it cannot run commands: use a terminal on the PC's desktop")
+	tableLine          = regexp.MustCompile(`^\s*\[+\s*([^\]]*?)\s*\]`)
+	windowsSandboxLine = regexp.MustCompile(`^\s*(windows\s*\.\s*|windows\s*=\s*\{(?:.*,)?\s*)?sandbox\s*=\s*["']([a-z]+)["']`)
+)
+
+// sandboxChoice is needed on Windows, where Codex without this setting has no sandbox and
+// refuses every command.
+func sandboxChoice() []string {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	return []string{"-c", "windows.sandbox=" + strconv.Quote(windowsSandbox(codexConfig()))}
+}
+
+// windowsSandbox is the sandbox the user chose, or the one that needs no administrator.
+func windowsSandbox(config []byte) string {
+	table := ""
+	for line := range strings.Lines(string(config)) {
+		if m := tableLine.FindStringSubmatch(line); m != nil {
+			table = m[1]
+		} else if m := windowsSandboxLine.FindStringSubmatch(line); m != nil && (m[1] == "" && table == "windows" || m[1] != "" && table == "") {
+			return m[2]
+		}
+	}
+	return "unelevated"
 }
 
 var authStoreLine = regexp.MustCompile(`(?m)^\s*cli_auth_credentials_store\s*=\s*"([a-z]+)"`)
@@ -206,16 +237,22 @@ func CodexHome() string {
 	return filepath.Join(user, ".codex")
 }
 
-// authStore reads where the user's Codex keeps its login, from the top of its config.toml.
-func authStore() string {
+// codexConfig reads the user's Codex settings, which may not exist.
+func codexConfig() []byte {
 	home := CodexHome()
 	if home == "" {
-		return ""
+		return nil
 	}
 	config, err := os.ReadFile(filepath.Join(home, "config.toml"))
 	if err != nil {
-		return ""
+		return nil
 	}
+	return config
+}
+
+// authStore reads where the user's Codex keeps its login, from the top of its config.toml.
+func authStore() string {
+	config := codexConfig()
 	if table := bytes.Index(config, []byte("\n[")); table >= 0 { // keys after a table header belong to it
 		config = config[:table]
 	}
