@@ -9,7 +9,7 @@ body:
     id: environment
     attributes:
       label: OS, architecture, StackRudder version or commit, and client version
-      placeholder: macOS arm64, v0.1.0, Claude Code 2.x
+      placeholder: macOS arm64, v0.2.0, Claude Code 2.x
     validations:
       required: true
   - type: textarea

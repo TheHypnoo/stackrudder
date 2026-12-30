@@ -86,7 +86,7 @@ Before tagging, update the release notes in `docs/releases/` and generate the
 formula from the actual archives, e.g.:
 
 ```sh
-sh scripts/formula.sh v0.1.0 dist > Formula/stackrudder.rb
+sh scripts/formula.sh v0.2.0 dist > Formula/stackrudder.rb
 ```
 
 The draft workflow refuses a mismatched formula or missing release notes.
