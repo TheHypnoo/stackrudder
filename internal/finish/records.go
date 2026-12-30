@@ -14,21 +14,22 @@ import (
 
 // Record is one line of checks.jsonl, next to the session states.
 type Record struct {
-	Partial bool      `json:"partial,omitempty"` // does not satisfy the final merge check
-	Session string    `json:"session"`
-	Outcome string    `json:"outcome"` // pass, unverified, defect, unproven or error; fixed or not fixed for a fix tried against the defect's test
-	Reason  string    `json:"reason,omitempty"`
-	Notes   []string  `json:"notes,omitempty"`
-	CostUSD float64   `json:"cost_usd"`
-	Tokens  int       `json:"tokens,omitempty"` // instead of a cost, from Codex, which bills by plan or by its own prices
-	Root    string    `json:"root,omitempty"`
-	Tree    string    `json:"tree,omitempty"` // the files that were checked, as a Git tree
-	Changed bool      `json:"-"`              // the checkout differs from Tree now, for readers that compare them
-	Seconds float64   `json:"seconds"`
-	Model   string    `json:"model,omitempty"` // the reviewer's model and effort
-	File    string    `json:"file,omitempty"`  // the proof test of a defect
-	Command string    `json:"command,omitempty"`
-	At      time.Time `json:"at,omitzero"` // missing in records written before it was added
+	Partial   bool      `json:"partial,omitempty"` // does not satisfy the final merge check
+	Session   string    `json:"session"`
+	Outcome   string    `json:"outcome"` // pass, unverified, defect, unproven or error; fixed or not fixed for a fix tried against the defect's test
+	Reason    string    `json:"reason,omitempty"`
+	Notes     []string  `json:"notes,omitempty"`
+	Decisions []string  `json:"decisions,omitempty"` // design problems for the user to decide on
+	CostUSD   float64   `json:"cost_usd"`
+	Tokens    int       `json:"tokens,omitempty"` // instead of a cost, from Codex, which bills by plan or by its own prices
+	Root      string    `json:"root,omitempty"`
+	Tree      string    `json:"tree,omitempty"` // the files that were checked, as a Git tree
+	Changed   bool      `json:"-"`              // the checkout differs from Tree now, for readers that compare them
+	Seconds   float64   `json:"seconds"`
+	Model     string    `json:"model,omitempty"` // the reviewer's model and effort
+	File      string    `json:"file,omitempty"`  // the proof test of a defect
+	Command   string    `json:"command,omitempty"`
+	At        time.Time `json:"at,omitzero"` // missing in records written before it was added
 }
 
 // Last returns the newest record, or an empty one when nothing was checked.

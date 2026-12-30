@@ -135,6 +135,7 @@ func (e session) reviewer(client, input, model, effort string, deep bool, setup 
 		return verdict{}, 0, fmt.Errorf("stopped after %s", limit)
 	}
 	v, cost, err = read(stream, project, e.tree.Root)
+	v = v.decided(project)
 	v.tree = tree
 	if err != nil {
 		if why := cause(stream, runErr); why != "" {

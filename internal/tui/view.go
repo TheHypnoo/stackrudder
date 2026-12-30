@@ -232,6 +232,12 @@ func (m Model) checkDetail(r finish.Record) []string {
 	if r.File != "" {
 		lines = append(lines, "", heading.Render("Proof"), "  "+r.File, "  "+dim.Render("$ ")+r.Command)
 	}
+	if len(r.Decisions) > 0 {
+		lines = append(lines, "", heading.Render("Design decisions"))
+		for _, d := range r.Decisions {
+			lines = append(lines, strings.Split(wrap.PaddingLeft(2).Render("• "+d), "\n")...)
+		}
+	}
 	if len(r.Notes) > 0 {
 		lines = append(lines, "", heading.Render("Notes"))
 		for _, n := range r.Notes {

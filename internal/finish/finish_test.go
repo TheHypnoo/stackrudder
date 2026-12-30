@@ -1678,7 +1678,9 @@ func TestReviewerIsChosenByTheChange(t *testing.T) {
 
 // The user wants the notes on their change fixed, not only reported.
 func TestAgentFixesTheNotes(t *testing.T) {
-	got := told(report(note("an independent check found no defect (3 s): ran it." + notesHeader + "\n- b.go: unclear name")))
+	noted := report(note("an independent check found no defect (3 s): ran it."))
+	noted[extrasKey] = extras{notes: []string{"b.go: unclear name"}}
+	got := told(noted)
 	if got["decision"] != "block" || !strings.HasSuffix(got["reason"].(string), fixNotes) || strings.Contains(got["reason"].(string), "change nothing") {
 		t.Fatalf("got %v", got)
 	}

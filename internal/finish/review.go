@@ -27,6 +27,8 @@ Answer with the verdict. For "defect", leave only failing tests in the file, the
 
 Separately, list up to three maintainability notes that a careful reviewer would raise on this change in a pull request, such as an unclear name, duplicated logic or a fragile design, each in one sentence with its file. They never reject the change, so leave the list empty unless a note is worth the user's time. When a note is about code the change did not touch, start it with "Pre-existing:".
 
+Last, "decision" holds at most one design problem of this change that the user should decide on. The code can be right today and still have one: the same rule or state is kept in two places, every later change has to remember a step, what is stored or published will be hard to change, or it breaks with the way the project is deployed. Write such a problem here and not in the notes; a problem your failing test already shows is not repeated here. It never rejects the change. Give the files that would change, from the project root and without line numbers, the problem in one sentence, a concrete case and what changing it now would cost. The case is a situation in which this design fails or becomes expensive, and it follows from the request, the code, its documents or its deployment. An invented requirement, a scale or speed that nothing in the project mentions, a preference and a limit that the user chose or accepted are not cases. It interrupts the user, so the case must do real harm, such as wrong amounts, lost or unreadable data, access that should have ended or work that silently does not happen; a small cleanup belongs in the notes. Most changes have none: then leave its texts and list empty.
+
 <conversation>
 %s</conversation>
 
@@ -35,17 +37,50 @@ Separately, list up to three maintainability notes that a careful reviewer would
 </delivered_change>
 `
 
-const reviewSchema = `{"type":"object","additionalProperties":false,"required":["verdict","reason","file","command","notes"],"properties":{"verdict":{"enum":["pass","defect"]},"reason":{"type":"string"},"file":{"type":"string"},"command":{"type":"string"},"notes":{"type":"array","items":{"type":"string"}}}}`
+const reviewSchema = `{"type":"object","additionalProperties":false,"required":["verdict","reason","file","command","notes","decision"],"properties":{"verdict":{"enum":["pass","defect"]},"reason":{"type":"string"},"file":{"type":"string"},"command":{"type":"string"},"notes":{"type":"array","items":{"type":"string"}},"decision":{"type":"object","additionalProperties":false,"required":["files","problem","case","cost"],"properties":{"files":{"type":"array","items":{"type":"string"}},"problem":{"type":"string"},"case":{"type":"string"},"cost":{"type":"string"}}}}}`
 
 type verdict struct {
 	Verdict, Reason, File, Command string
 	Notes                          []string
+	Decision                       decision
+	decisions                      []string  // the reviewers' decisions that name a real file and a case
 	test, output                   string    // read by this program, not reported by the reviewer
 	ran                            []toolRun // the reviewer's commands
 	tokens                         int       // read and written, where the client reports no cost
 	looked                         bool      // a command or a file read of the reviewer succeeded
 	left                           error     // why a copy of the project stayed on disk
 	tree                           string    // the files the reviewer got, taken just before the copy
+}
+
+// decision is a design problem that no test can show, which the user decides on.
+type decision struct {
+	Files               []string
+	Problem, Case, Cost string
+}
+
+// decided keeps the reviewer's decision when it names files of the project and a concrete
+// case, which stand in for the failing test. Without them it is an opinion: a note.
+func (v verdict) decided(project string) verdict {
+	d := v.Decision
+	line := func(s string) string { return sentences(strings.Join(strings.Fields(s), " "), 500) }
+	problem, when, cost := line(d.Problem), line(d.Case), line(d.Cost)
+	if problem == "" || !v.looked && v.Verdict != "defect" { // a proven defect shows it ran the code
+		return v
+	}
+	real := len(d.Files) > 0
+	for _, f := range d.Files {
+		info, err := os.Stat(filepath.Join(project, f))
+		real = real && filepath.IsLocal(f) && err == nil && !info.IsDir()
+	}
+	if len(d.Files) > 0 {
+		problem = line(strings.Join(d.Files, ", ")) + ": " + problem
+	}
+	if !real || when == "" || cost == "" {
+		v.Notes = append([]string{strings.TrimSpace(problem + " " + when)}, v.Notes...)
+		return v
+	}
+	v.decisions = []string{problem + " Case: " + when + " Cost of changing it: " + cost}
+	return v
 }
 
 func (v verdict) handoff() string {
@@ -136,6 +171,9 @@ func (e session) reviewAll(turns []turn, change string, whole bool) (verdict, fl
 	}
 	wg.Wait()
 	chosen := slices.IndexFunc(results, func(r result) bool { return r.err == nil && r.v.Verdict == "defect" })
+	if chosen < 0 { // one that could not read the code says nothing about it
+		chosen = slices.IndexFunc(results, func(r result) bool { return r.err == nil && r.v.looked })
+	}
 	if chosen < 0 {
 		chosen = max(slices.IndexFunc(results, func(r result) bool { return r.err == nil }), 0)
 	}
@@ -151,6 +189,7 @@ func (e session) reviewAll(turns []turn, change string, whole bool) (verdict, fl
 		r.cost += other.cost
 		r.v.tokens += other.v.tokens
 		r.v.left = errors.Join(r.v.left, other.v.left)
+		r.v.decisions = append(r.v.decisions, other.v.decisions...)
 		for _, n := range other.v.Notes {
 			if !slices.Contains(r.v.Notes, n) {
 				r.v.Notes = append(r.v.Notes, n)

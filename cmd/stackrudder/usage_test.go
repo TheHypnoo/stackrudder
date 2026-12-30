@@ -24,13 +24,13 @@ func TestUsageCommand(t *testing.T) {
 		`{"session":"old","client":"claude","requests":9,"interrupted":9,"seconds":900,"at":"` + old + `"}`,
 	}
 	os.WriteFile(filepath.Join(checks, "usage.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600)
-	os.WriteFile(filepath.Join(checks, "checks.jsonl"), []byte(`{"session":"a","outcome":"pass","cost_usd":0.5,"seconds":40,"notes":["x","y"]}`+"\n"+`{"session":"old","outcome":"defect","cost_usd":9,"seconds":9}`+"\n"), 0o600)
+	os.WriteFile(filepath.Join(checks, "checks.jsonl"), []byte(`{"session":"a","outcome":"pass","cost_usd":0.5,"seconds":40,"notes":["x","y"],"decisions":["z"]}`+"\n"+`{"session":"old","outcome":"defect","cost_usd":9,"seconds":9}`+"\n"), 0o600)
 	var out, stderr bytes.Buffer
 	if code := run([]string{"usage"}, nil, &out, &stderr); code != 0 {
 		t.Fatal(stderr.String())
 	}
 	got := out.String()
-	for _, want := range []string{"2 sessions, 4 requests", "Interrupted: 1 request (25%)", "1.5 min per request", "$3.00 in Claude Code", "Checks: 1 (1 pass), $0.50", "2 notes"} {
+	for _, want := range []string{"2 sessions, 4 requests", "Interrupted: 1 request (25%)", "1.5 min per request", "$3.00 in Claude Code", "Checks: 1 (1 pass), $0.50", "2 notes, 1 design decision"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
