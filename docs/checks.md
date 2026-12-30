@@ -46,6 +46,13 @@ run a test to demonstrate a defect. The agent decides whether that test
 matches your request. Up to three maintenance notes can accompany the result;
 they don't reject a change.
 
+A design problem often can't be shown by one test. The reviewer can raise
+one as a **design decision**, if it names the files, a concrete case in which
+the design fails and the cost of changing it. If a file doesn't exist or the
+case is missing, it stays a note. A decision doesn't reject the change: the
+agent is told to explain it and ask you, not to fix or drop it. When two
+clients review, each can raise one.
+
 | Outcome | Meaning |
 | --- | --- |
 | `pass` | No demonstrated defect. The reviewer may have inspected code without running a test. |
