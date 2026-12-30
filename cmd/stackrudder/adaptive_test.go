@@ -5,8 +5,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/TheHypnoo/stackrudder/internal/fake"
 )
 
 func TestAdaptiveRouteExplainsAndRedactsEvidence(t *testing.T) {
@@ -48,21 +51,19 @@ func TestSessionBudgetRemovesOnlyOptionalExploration(t *testing.T) {
 	}
 	sql, err := exec.LookPath("sqlite3")
 	if err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skip("needs sqlite3")
+		}
 		t.Fatal(err)
 	}
-	if err := os.Symlink(sql, base+"/sqlite3"); err != nil {
-		t.Fatal(err)
-	}
+	fake.Link(t, sql, base+"/sqlite3")
 	t.Setenv("PATH", base)
-	script := `#!/bin/sh
-echo "$@" >> calls
+	script := `echo "$@" >> calls
 echo '{"type":"turn.started"}'
 printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{\"kind\":\"pass\",\"reason\":\"none\",\"evidence\":\"verified\"}"}}'
 echo '{"type":"turn.completed"}'
 `
-	if err := os.WriteFile(base+"/codex", []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	fake.Program(t, base, "codex", script)
 	raw, err := os.ReadFile("../../examples/terminal/workflow.json")
 	if err != nil {
 		t.Fatal(err)

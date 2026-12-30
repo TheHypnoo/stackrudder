@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/TheHypnoo/stackrudder/internal/fake"
 )
 
 func TestSessionCommands(t *testing.T) {
@@ -27,17 +30,14 @@ func TestLiveRunUsesSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", base)
-	script := `#!/bin/sh
-echo "$@" >> calls
+	script := `echo "$@" >> calls
 /bin/cat > prompt
 echo '{"type":"turn.started"}'
 echo '{"type":"turn.completed","usage":{"input_tokens":11,"cached_input_tokens":3}}'
 echo private >&2
 exit "${FAKE_EXIT:-0}"
 `
-	if err := os.WriteFile(filepath.Join(base, "codex"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	fake.Program(t, base, "codex", script)
 	t.Setenv("FAKE_EXIT", "0")
 	request, err := os.ReadFile("../../examples/terminal/lookup.json")
 	if err != nil {
@@ -84,24 +84,22 @@ exit "${FAKE_EXIT:-0}"
 }
 
 func TestLiveSymlinkParent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows takes link/.. as the folder that holds the link")
+	}
 	base := t.TempDir()
 	for _, dir := range []string{"/work/.git", "/target/work/.git", "/target/child"} {
 		if err := os.MkdirAll(base+dir, 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Symlink("target/child", base+"/link"); err != nil {
-		t.Fatal(err)
-	}
+	fake.Link(t, "target/child", base+"/link")
 	t.Setenv("PATH", base)
-	script := `#!/bin/sh
-pwd -P > launched
+	script := `pwd -P > launched
 echo '{"type":"turn.started"}'
 echo '{"type":"turn.completed"}'
 `
-	if err := os.WriteFile(base+"/codex", []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	fake.Program(t, base, "codex", script)
 	request, err := os.ReadFile("../../examples/terminal/lookup.json")
 	if err != nil {
 		t.Fatal(err)
@@ -162,12 +160,8 @@ func TestLiveRejectsOverlapThroughSymlinkPWD(t *testing.T) {
 				nested = state
 				args = []string{"run", "--live", ".", work}
 			}
-			if err := os.Symlink(nested, alias); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(base+"/codex", []byte("#!/bin/sh\necho called > launched\n"), 0700); err != nil {
-				t.Fatal(err)
-			}
+			fake.Link(t, nested, alias)
+			fake.Program(t, base, "codex", "echo called > launched")
 			t.Setenv("PATH", base)
 			t.Chdir(alias)
 			t.Setenv("PWD", alias)

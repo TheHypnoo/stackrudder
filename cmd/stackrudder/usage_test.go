@@ -18,8 +18,8 @@ func TestUsageCommand(t *testing.T) {
 	os.WriteFile(transcript, []byte(`{"type":"cost-state","totalCostUSD":3}`+"\n"), 0o600)
 	now, old := time.Now().UTC().Format(time.RFC3339), time.Now().Add(-30*24*time.Hour).UTC().Format(time.RFC3339)
 	lines := []string{
-		`{"session":"a","client":"claude","transcript":"` + transcript + `","requests":1,"interrupted":0,"seconds":60,"at":"` + now + `"}`,
-		`{"session":"a","client":"claude","transcript":"` + transcript + `","requests":3,"interrupted":1,"seconds":240,"at":"` + now + `"}`,
+		`{"session":"a","client":"claude","transcript":"` + filepath.ToSlash(transcript) + `","requests":1,"interrupted":0,"seconds":60,"at":"` + now + `"}`,
+		`{"session":"a","client":"claude","transcript":"` + filepath.ToSlash(transcript) + `","requests":3,"interrupted":1,"seconds":240,"at":"` + now + `"}`,
 		`{"session":"b","client":"codex","requests":1,"interrupted":0,"seconds":120,"at":"` + now + `"}`,
 		`{"session":"old","client":"claude","requests":9,"interrupted":9,"seconds":900,"at":"` + old + `"}`,
 	}
