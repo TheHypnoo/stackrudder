@@ -19,7 +19,7 @@ type session struct {
 	settings     struct {
 		Excludes    []string `json:"claudeMdExcludes"`
 		OutputStyle string
-		Permissions struct{ Deny []string }
+		Permissions struct{ Allow, Ask, Deny []string }
 		Hooks       map[string][]struct {
 			Hooks []struct{ Command string }
 		}
@@ -36,7 +36,7 @@ func start(t *testing.T, files map[string]string, args ...string) (session, erro
 	}
 	var s session
 	var err error
-	s.args, s.env, err = Claude(user, cache, "/opt/it's/stackrudder", args, []string{"PATH=/usr/bin:/bin", "HOME=/nowhere"})
+	s.args, s.env, err = Claude(user, cache, "/opt/it's/stackrudder", args, []string{"PATH=/usr/bin:/bin", fake.HomeEntry("/nowhere")})
 	for name, body := range files { // whatever happened, the user's files are intact
 		if got, readErr := os.ReadFile(filepath.Join(user, name)); readErr != nil || string(got) != body {
 			t.Fatalf("%s was changed", name)
@@ -377,13 +377,32 @@ func TestAnySystemCanBeDescribed(t *testing.T) {
 	}
 }
 
+// A long message for the agent is a file outside the project, which Claude would ask to read.
+func TestAgentCanReadItsMessage(t *testing.T) {
+	s, err := start(t, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Read(//nowhere/.stackrudder/checks/*/for-agent.md)"; !slices.Contains(s.settings.Permissions.Allow, want) {
+		t.Errorf("%s is missing: %q", want, s.settings.Permissions.Allow)
+	}
+	for dir, want := range map[string]string{
+		"/own/records":              "Read(//own/records/checks/*/for-agent.md)",
+		`C:\Users\Ana\.stackrudder`: "Read(//c/Users/Ana/.stackrudder/checks/*/for-agent.md)",
+	} {
+		if got := readMessages(dir); got != want {
+			t.Errorf("%s: %s, want %s", dir, got, want)
+		}
+	}
+}
+
 // Programs that drive Claude, such as Orca or the Agent SDK, pass these options themselves.
 func TestCallerOptionsAreMerged(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "extra.md")
 	if err := os.WriteFile(file, []byte("FROM FILE"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := start(t, nil, "--settings", `{"fastMode":false,"permissions":{"deny":["Bash(x)"]},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"theirs"}]}]}}`,
+	s, err := start(t, nil, "--settings", `{"fastMode":false,"permissions":{"allow":["Bash(y)"],"ask":["Bash(z)"],"deny":["Bash(x)"]},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"theirs"}]}]}}`,
 		"--append-system-prompt", "EXTRA", "--append-system-prompt-file="+file, "--agents", `{"helper":{"description":"d","prompt":"p"}}`, "-p", "hi")
 	if err != nil {
 		t.Fatal(err)
@@ -398,6 +417,10 @@ func TestCallerOptionsAreMerged(t *testing.T) {
 	}
 	if !slices.Contains(s.settings.Permissions.Deny, "Bash(x)") || !slices.Contains(s.settings.Permissions.Deny, "Read(.env)") {
 		t.Errorf("deny rules: %v", s.settings.Permissions.Deny)
+	}
+	if allow, ask := s.settings.Permissions.Allow, s.settings.Permissions.Ask; !slices.Contains(allow, "Bash(y)") || !slices.Contains(allow, "Bash(stackrudder work)") ||
+		!slices.Contains(ask, "Bash(z)") || !slices.Contains(ask, "Bash(stackrudder mcp --write *)") {
+		t.Errorf("allow rules: %q, ask rules: %q", allow, ask)
 	}
 	var commands []string
 	for _, g := range s.settings.Hooks["Stop"] {
