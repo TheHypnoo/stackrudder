@@ -56,7 +56,7 @@ update. Do not mix package managers.
 first. From the repository run `sh scripts/get.sh`, or without a checkout:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/TheHypnoo/stackrudder/v0.1.0/scripts/get.sh | sh
+curl -fsSL https://raw.githubusercontent.com/TheHypnoo/stackrudder/v0.2.0/scripts/get.sh | sh
 ```
 
 It downloads the latest archive and its manifest over HTTPS and checks the
@@ -69,8 +69,8 @@ You need [Git for Windows](https://git-scm.com/download/win) and the clients as 
 (`claude.exe`, `codex.exe`). StackRudder doesn't start the `.cmd` files that npm creates:
 they lose arguments with line breaks.
 
-Windows archives start with the release after v0.1.0. Download `stackrudder-windows-amd64.tar.gz` (or `arm64`) and `SHA256SUMS` from the same
-release into a new folder. In PowerShell, from that folder:
+Download `stackrudder-windows-amd64.tar.gz` (or `arm64`) and `SHA256SUMS` from the same
+release, v0.2.0 or later, into a new folder. In PowerShell, from that folder:
 
 ```powershell
 $name = "stackrudder-windows-amd64"
