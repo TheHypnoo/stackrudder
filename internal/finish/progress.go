@@ -7,9 +7,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
 
+	"github.com/TheHypnoo/stackrudder/internal/system"
 	"github.com/TheHypnoo/stackrudder/internal/work"
 )
 
@@ -42,17 +42,7 @@ func (p reviewProgress) active() bool {
 	if p.PID <= 0 || time.Since(p.At) > 2*workerLimit+time.Minute {
 		return false
 	}
-	process, err := os.FindProcess(p.PID)
-	if err != nil {
-		return false
-	}
-	defer process.Release()
-	return processExists(process.Signal(syscall.Signal(0)))
-}
-
-// Signal zero can find a process even when the caller may not signal it.
-func processExists(err error) bool {
-	return err == nil || errors.Is(err, syscall.EPERM)
+	return system.Alive(p.PID)
 }
 
 func readProgress(dir string) (reviewProgress, error) {

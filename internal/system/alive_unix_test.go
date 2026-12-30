@@ -1,4 +1,6 @@
-package finish
+//go:build !windows
+
+package system
 
 import (
 	"os"
@@ -6,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestReviewStatusProcessProbe(t *testing.T) {
+func TestSignalZeroProbe(t *testing.T) {
 	for _, tc := range []struct {
 		err   error
 		alive bool
@@ -17,7 +19,7 @@ func TestReviewStatusProcessProbe(t *testing.T) {
 		{syscall.ESRCH, false},
 		{os.ErrProcessDone, false},
 	} {
-		if got := processExists(tc.err); got != tc.alive {
+		if got := exists(tc.err); got != tc.alive {
 			t.Errorf("signal zero: %v, got alive=%t, want %t", tc.err, got, tc.alive)
 		}
 	}
