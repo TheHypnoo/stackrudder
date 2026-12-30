@@ -9,12 +9,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/TheHypnoo/stackrudder/internal/fake"
 	"github.com/TheHypnoo/stackrudder/internal/snapshot"
 	"github.com/TheHypnoo/stackrudder/internal/work"
 )
@@ -43,19 +45,18 @@ func setup(t *testing.T, reviewer string) project {
 	t.Setenv("ORCA_TERMINAL_HANDLE", "") // the tests may run inside an Orca worker
 	bin := t.TempDir()
 	p.seen = filepath.Join(bin, "seen")
-	script := "#!/bin/sh\ncat > '" + p.seen + "'\n" + reviewer + "\n"
+	script := "cat > '" + p.seen + "'\n" + reviewer
 	for _, client := range []string{"claude", "codex"} {
-		if err := os.WriteFile(filepath.Join(bin, client), []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		fake.Program(t, bin, client, script)
 	}
+	desktop = func() bool { return true } // the tests may run over SSH
 	t.Setenv("STACKRUDDER_CLIENT", "")
 	t.Setenv("STACKRUDDER_REVIEWER", "")
 	t.Setenv(Models, "") // the user's own choice of models would change what the tests expect
 	t.Setenv(OtherModel, "")
 	t.Setenv(Fast, "")
 	t.Setenv(OtherEffort, "")
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("STACKRUDDER_CHECK", "always")
 	p.write("a.go", "package a\n")
 	run(t, p.dir, "git", "init", "-q")
@@ -286,7 +287,9 @@ func TestChangeIsMeasuredFromTheRequest(t *testing.T) {
 }
 
 func TestLinkedWorktreeStaysOutOfReach(t *testing.T) {
-	p := setup(t, "ls -a .. . >> \"$0.seen\"; "+answer("pass", "false", "ok"))
+	p := setup(t, "ls -a .. . >> \"$LISTED\"; "+answer("pass", "false", "ok"))
+	list := filepath.Join(t.TempDir(), "listed")
+	t.Setenv("LISTED", list)
 	tree := filepath.Join(t.TempDir(), "linked")
 	run(t, p.dir, "git", "worktree", "add", "-q", tree)
 	p.dir = tree
@@ -295,7 +298,7 @@ func TestLinkedWorktreeStaysOutOfReach(t *testing.T) {
 	if got := p.hook("stop", nil); !strings.Contains(got["systemMessage"], "no defect") {
 		t.Fatalf("got %v", got)
 	}
-	listed, _ := os.ReadFile(filepath.Join(filepath.Dir(p.seen), "claude.seen"))
+	listed, _ := os.ReadFile(list)
 	if !strings.Contains(string(listed), "b.go") || strings.Contains(string(listed), ".git\n") {
 		t.Errorf("the reviewer works in:\n%s", listed)
 	}
@@ -675,7 +678,7 @@ func TestCodeNamedLikeASecretCounts(t *testing.T) {
 		func() { p.write("internal/secrets/[store].go", "package secrets\n") },
 		func() { p.write("credentials.go", "package a\n") },
 		func() { p.write("credentials.go", "package a // edited\n") },
-		func() { run(t, p.dir, "rm", "credentials.go") },
+		func() { os.Remove(filepath.Join(p.dir, "credentials.go")) },
 	} {
 		p.ran("go test ./...", false)
 		if left() != 0 {
@@ -750,6 +753,39 @@ func TestCodexVerdicts(t *testing.T) {
 	}
 }
 
+// PowerShell ends with 1 both when the test fails and when it could not start it.
+func TestPowerShellThatStartedNothingProvesNothing(t *testing.T) {
+	const notFound = "judge : El término 'judge' no se reconoce como nombre de un cmdlet.\r\nEn línea: 1 Carácter: 1\r\n+ judge b.go\r\n+ ~~~~~\r\n" +
+		"    + CategoryInfo          : ObjectNotFound: (judge:String) [], CommandNotFoundException\r\n    + FullyQualifiedErrorId : CommandNotFoundException\r\n \r\n"
+	for name, c := range map[string]struct {
+		output string
+		want   runResult
+	}{
+		"not found":      {notFound, runUnknown},
+		"blocked script": {"    + CategoryInfo          : SecurityError: (:) [], PSSecurityException\r\n    + FullyQualifiedErrorId : UnauthorizedAccess\r\n", runUnknown},
+		"not a program":  {"    + CategoryInfo          : ResourceUnavailable: (:) [], ApplicationFailedException\r\n    + FullyQualifiedErrorId : NativeCommandFailed\r\n \r\n", runUnknown},
+		"not found in 7": {"\x1b[31;1mjudge: \x1b[31;1mThe term 'judge' is not recognized as a name of a cmdlet, function, script file, or executable program.\x1b[0m\n" +
+			"\x1b[31;1m\x1b[31;1mCheck the spelling of the name, or if a path was included, verify that the path is correct and try again.\x1b[0m\n", runUnknown},
+		"not a program in 7":       {"\x1b[31;1mResourceUnavailable: \x1b[31;1mProgram 'judge' failed to run: Exec format errorAt line:1 char:1\x1b[0m\n", runUnknown},
+		"failed":                   {"want 2, got 1\r\n", runFailed},
+		"failed without output":    {"", runFailed},
+		"failed showing the error": {notFound + "--- FAIL: TestMissingTool (0.01s)\r\n", runFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			line, err := json.Marshal(map[string]any{"type": "item.completed", "item": map[string]any{
+				"type": "command_execution", "command": `"C:\\Windows\\powershell.exe" -Command 'judge b.go'`, "aggregated_output": c.output, "exit_code": 1}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			stream := string(line) + "\n" + `{"type":"item.completed","item":{"type":"agent_message","text":"{\"verdict\":\"pass\"}"}}`
+			v, _, err := readCodexReview([]byte(stream), "", "")
+			if err != nil || len(v.ran) != 1 || v.ran[0].result != c.want {
+				t.Errorf("got %+v, %v", v.ran, err)
+			}
+		})
+	}
+}
+
 func TestShellScript(t *testing.T) {
 	const guarded = "exit 0; /bin/zsh -lc 'check it'"
 	if shellScript(guarded) != guarded {
@@ -757,8 +793,9 @@ func TestShellScript(t *testing.T) {
 	}
 	for command, want := range map[string]string{
 		`/bin/zsh -lc 'go test .'`: "go test .", `/bin/zsh -lc pwd`: "pwd", `go test`: "go test",
-		`/bin/zsh -lc "printf \"a\\n\" && echo \$HOME 'x'"`: `printf "a\n" && echo $HOME 'x'`,
-		`/bin/bash -lc 'echo '"'"'a'"'"''`:                  `echo 'a'`,
+		`/bin/zsh -lc "printf \"a\\n\" && echo \$HOME 'x'"`:  `printf "a\n" && echo $HOME 'x'`,
+		`"C:\\Windows\\powershell.exe" -Command 'go test .'`: `go test .`,
+		`/bin/bash -lc 'echo '"'"'a'"'"''`:                   `echo 'a'`,
 	} {
 		if got := shellScript(command); got != want {
 			t.Errorf("%s: %s", command, got)
@@ -771,7 +808,10 @@ func TestCodexRunsTheChecksItself(t *testing.T) {
 	t.Setenv("STACKRUDDER_CLIENT", "codex")
 	t.Setenv("STACKRUDDER_CHECK", "auto")
 	p.hook("prompt", map[string]any{"prompt": "Add B"})
-	s := p.begin(work.Plan{Goal: "B", Check: "echo suite >> ../ran && grep -q good b.go", Tasks: []work.Task{{Title: "B", Check: "echo task >> ../ran && grep good b.go"}}})
+	bin := t.TempDir()
+	fake.Program(t, bin, "judge", `echo "$1" >> ../ran && grep -q good b.go`) // a plain command, as PowerShell runs it on Windows
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	s := p.begin(work.Plan{Goal: "B", Check: "judge suite", Tasks: []work.Task{{Title: "B", Check: "judge task"}}})
 	t.Cleanup(func() { _ = os.Remove(filepath.Join(p.dir, "..", "ran")) })
 	p.write("b.go", "bad\n")
 	if _, err := s.Done(1, ""); err == nil || !strings.Contains(err.Error(), "the check failed") {
@@ -1287,7 +1327,11 @@ func TestSilentReviewerIsStopped(t *testing.T) {
 	idle := idleLimit
 	idleLimit = 500 * time.Millisecond
 	t.Cleanup(func() { idleLimit = idle })
-	working := "for i in 1 2 3 4 5 6 7 8; do echo '{\"type\":\"system\"}'; sleep 0.2; done\n" + answer("pass", "false", "ok")
+	pause := "0.2"
+	if runtime.GOOS == "windows" { // starting a program takes longer there
+		idleLimit, pause = 2*time.Second, "0.5"
+	}
+	working := "for i in 1 2 3 4 5 6 7 8; do echo '{\"type\":\"system\"}'; sleep " + pause + "; done\n" + answer("pass", "false", "ok")
 	for name, c := range map[string]struct{ reviewer, want string }{
 		"silent":  {"echo '{\"type\":\"system\"}'\nsleep 30", "silent for"},
 		"working": {working, "found no defect"},
@@ -1340,7 +1384,7 @@ func TestReviewerChildrenDie(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(200 * time.Millisecond)
-	if exec.Command("kill", "-0", strings.TrimSpace(string(body))).Run() == nil {
+	if fake.Shell("kill -0 "+strings.TrimSpace(string(body))).Run() == nil {
 		t.Error("the reviewer's child outlived the limit")
 	}
 }
@@ -1379,6 +1423,40 @@ func TestCodexReviewerArgs(t *testing.T) {
 	for _, want := range []string{`cli_auth_credentials_store="keyring"`, "--model sol-2", `model_reasoning_effort="high"`} {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("missing %s in %s", want, got)
+		}
+	}
+}
+
+func TestCodexReviewerNeedsADesktop(t *testing.T) {
+	p := setup(t, codexAnswer("pass", "0"))
+	desktop = func() bool { return false }
+	t.Setenv("STACKRUDDER_CLIENT", "codex")
+	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	p.write("b.go", "package a // new\n")
+	got := p.hook("stop", map[string]any{"last_assistant_message": "Added B"})
+	if !strings.Contains(got["systemMessage"], "over SSH") {
+		t.Errorf("got %v", got)
+	}
+	if _, err := os.Stat(p.seen); err == nil {
+		t.Error("the reviewer was started, which spends quota")
+	}
+}
+
+func TestReviewerKeepsTheUsersWindowsSandbox(t *testing.T) {
+	for config, want := range map[string]string{
+		"": "unelevated",
+		"[windows]\r\nsandbox = \"elevated\"\r\n":             "elevated",
+		"a = 1\n[windows]\n# mine\nsandbox = \"elevated\"\n":  "elevated",
+		"[windows]\n# see [docs]\nsandbox = 'elevated'\n":     "elevated",
+		"windows.sandbox = \"elevated\"\n[a]\n":               "elevated",
+		"windows = { x = 1, sandbox = \"elevated\" }\n":       "elevated",
+		"sandbox = \"elevated\"\n":                            "unelevated",
+		"[a]\nwindows.sandbox = \"elevated\"\n":               "unelevated",
+		"[windows]\n# sandbox = \"elevated\"\n":               "unelevated",
+		"[windows]\nx = 1\n[other]\nsandbox = \"elevated\"\n": "unelevated",
+	} {
+		if got := windowsSandbox([]byte(config)); got != want {
+			t.Errorf("%q: %s, want %s", config, got, want)
 		}
 	}
 }
@@ -1729,9 +1807,9 @@ codex) `+codexAnswer("pass", "0")+`
 esac`)
 			if c.missing {
 				for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
-					if _, err := os.Stat(filepath.Join(dir, "claude")); err == nil {
-						t.Setenv("PATH", dir+":/usr/bin:/bin") // only the fakes' folder has claude, and it loses codex
-						if err := os.Remove(filepath.Join(dir, "codex")); err != nil {
+					if _, err := os.Stat(fake.File(dir, "claude")); err == nil {
+						fake.Path(t, dir) // only the fakes' folder has claude, and it loses codex
+						if err := os.Remove(fake.File(dir, "codex")); err != nil {
 							t.Fatal(err)
 						}
 						break

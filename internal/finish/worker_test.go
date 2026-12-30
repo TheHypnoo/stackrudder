@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/TheHypnoo/stackrudder/internal/fake"
 )
 
 func TestTheOtherClientDoesTheWork(t *testing.T) {
@@ -14,23 +16,20 @@ func TestTheOtherClientDoesTheWork(t *testing.T) {
 			bin, dir, codexHome := t.TempDir(), t.TempDir(), t.TempDir()
 			seen := filepath.Join(t.TempDir(), "seen")
 			// Each fake writes what it got; Codex answers in the -o file, Claude on stdout.
-			script := `#!/bin/sh
-{ echo "$(basename "$0") $* check=$STACKRUDDER_CHECK dir=$(pwd)"; cat; } > '` + seen + `'
+			script := `{ echo "$(basename "$0") $* check=$STACKRUDDER_CHECK dir=$(pwd -W 2>/dev/null || pwd)"; cat; } > '` + seen + `'
 while [ $# -gt 0 ]; do [ "$1" = -o ] && echo "done by $(basename "$0")" > "$2"; shift; done
 [ "$(basename "$0")" = claude ] && echo "done by claude"
-exit 0
-`
+exit 0`
 			for _, name := range []string{"claude", "codex"} {
-				if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				fake.Program(t, bin, name, script)
 			}
 			cache := `{"models":[{"slug":"gpt-9-astra","visibility":"list"},{"slug":"gpt-9-sol","visibility":"list"}]}`
 			if err := os.WriteFile(filepath.Join(codexHome, "models_cache.json"), []byte(cache), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			t.Setenv("PATH", bin+":/usr/bin:/bin")
+			fake.Path(t, bin)
 			t.Setenv("CODEX_HOME", codexHome)
+			desktop = func() bool { return true } // the tests may run over SSH
 			t.Setenv("STACKRUDDER_CLIENT", session)
 			t.Setenv(Models, "")
 			t.Setenv(OtherModel, "")
@@ -43,7 +42,8 @@ exit 0
 			body, _ := os.ReadFile(seen)
 			ran := string(body)
 			real, _ := filepath.EvalSymlinks(dir)
-			for _, part := range []string{want + " ", "check=off", "dir=" + real, "Rename Foo to Bar in a.go"} {
+			for _, part := range []string{want + " ", "check=off", "dir=" + filepath.ToSlash(real), // pwd -W is C:/dir in Git for Windows
+				"Rename Foo to Bar in a.go"} {
 				if !strings.Contains(ran, part) {
 					t.Errorf("missing %q in:\n%s", part, ran)
 				}
@@ -58,17 +58,15 @@ exit 0
 func TestTheOtherClientWorksOnTheChosenModel(t *testing.T) {
 	bin, codexHome := t.TempDir(), t.TempDir()
 	seen := filepath.Join(t.TempDir(), "seen")
-	script := "#!/bin/sh\necho \"$*\" > '" + seen + "'\nexit 0\n"
+	script := "echo \"$*\" > '" + seen + "'\nexit 0"
 	for _, name := range []string{"claude", "codex"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		fake.Program(t, bin, name, script)
 	}
 	cache := `{"models":[{"slug":"gpt-9-astra","visibility":"list"},{"slug":"gpt-9-sol","visibility":"list"}]}`
 	if err := os.WriteFile(filepath.Join(codexHome, "models_cache.json"), []byte(cache), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	fake.Path(t, bin)
 	t.Setenv("CODEX_HOME", codexHome)
 	for name, c := range map[string]struct{ session, models, other, want string }{
 		"best Codex":   {"claude", "best", "", "--model gpt-9-astra"},
@@ -90,13 +88,9 @@ func TestTheOtherClientWorksOnTheChosenModel(t *testing.T) {
 func TestTheOtherClientRunsFastAtTheChosenEffort(t *testing.T) {
 	bin := t.TempDir()
 	seen := filepath.Join(t.TempDir(), "seen")
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho \"$*\" > '"+seen+"'\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\necho \"$*\" > '"+seen+"'\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	fake.Program(t, bin, "codex", "echo \"$*\" > '"+seen+"'")
+	fake.Program(t, bin, "claude", "echo \"$*\" > '"+seen+"'")
+	fake.Path(t, bin)
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv(Models, "")
 	t.Setenv(OtherModel, "")

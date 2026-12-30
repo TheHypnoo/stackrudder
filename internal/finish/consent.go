@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -143,7 +144,11 @@ func (e session) hold(base, change string, turns []turn) (map[string]any, error)
 	if err := e.progress("waiting for approval", false); err != nil {
 		return nil, err
 	}
-	return note("the independent check did not run. To check this change, ask the agent for it: it takes about two or three minutes."),
+	text := "the independent check did not run. To check this change, ask the agent for it: it takes about two or three minutes."
+	if runtime.GOOS == "windows" && slices.Contains(reviewers(true), "claude") {
+		text += " Claude Code has no sandbox on Windows, so what the reviewer runs could change files outside its copy of the project."
+	}
+	return note(text),
 		os.WriteFile(filepath.Join(e.dir, heldFile), body, 0o600)
 }
 

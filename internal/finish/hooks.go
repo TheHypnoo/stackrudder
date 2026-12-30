@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -69,11 +70,18 @@ func (h hook) codex(binary string) (string, error) {
 	if h.name == "passed" || h.name == "end" {
 		return "", nil
 	}
-	command, err := json.Marshal(h.command(binary)) // a JSON string is also a TOML string
+	text := h.command(binary)
+	if runtime.GOOS == "windows" { // Codex runs hooks with PowerShell there, and Claude Code with Git's shell
+		text = fmt.Sprintf("& '%s' hook %s", strings.ReplaceAll(binary, "'", "''"), h.name)
+	}
+	var command strings.Builder // a JSON string is also a TOML string, but TOML has no need to escape &
+	encoder := json.NewEncoder(&command)
+	encoder.SetEscapeHTML(false)
+	err := encoder.Encode(text)
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf(`hooks.%s=[{hooks=[{type="command",command=%s,timeout=%d,statusMessage=%q}]}]`, h.client, command, int(h.timeout.Seconds()), h.status), nil
+	return fmt.Sprintf(`hooks.%s=[{hooks=[{type="command",command=%s,timeout=%d,statusMessage=%q}]}]`, h.client, strings.TrimSpace(command.String()), int(h.timeout.Seconds()), h.status), nil
 }
 
 // HooksGiven names the variable with the digest of the hooks a Codex session started with.
@@ -102,14 +110,18 @@ func CodexTrusts(home string, hooks []string) bool {
 	return !slices.ContainsFunc(hooks, func(h string) bool { return !slices.Contains(ran, h) })
 }
 
-// Self is this program's file. Through a link named after a client it would be that client,
-// so hooks and Codex's trust use the file the link points to.
+// Clients are the names that install gives to copies of this program. The CLI sets them.
+var Clients []string
+
+// Self is this program's file. Through a link or a copy named after a client it would be that
+// client, so hooks and Codex's trust use the file under its own name.
 func Self() (string, error) {
 	binary, err := os.Executable()
 	if err != nil {
 		return "", err
 	}
-	return filepath.EvalSymlinks(binary)
+	binary, err = filepath.EvalSymlinks(binary)
+	return named(binary), err
 }
 
 // rememberTrust records that the hook for this event ran, so Codex trusts it as it is now.
