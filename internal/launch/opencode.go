@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -45,7 +44,7 @@ func OpenCode(s clients.Session) ([]string, []string, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		u := url.URL{Scheme: "file", Path: plugin}
+		u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(plugin), "/")} // C:/dir needs the slash
 		if err := add("plugin", u.String()); err != nil {
 			return nil, nil, err
 		}
@@ -59,13 +58,14 @@ func OpenCode(s clients.Session) ([]string, []string, error) {
 		return nil, nil, err
 	}
 	bin := filepath.Join(s.Cache, "bin")
-	if err := write(filepath.Join(bin, "stackrudder"), []byte(Command(s.Binary)), 0o700); err != nil {
+	path, err := findable(bin, s.Binary, s.Env)
+	if err != nil {
 		return nil, nil, err
 	}
 	body, err := json.Marshal(config)
 	if err != nil {
 		return nil, nil, err
 	}
-	env := append(s.Env, "OPENCODE_CONFIG_CONTENT="+string(body), "PATH="+bin+string(os.PathListSeparator)+lookup(s.Env, "PATH"))
+	env := append(s.Env, "OPENCODE_CONFIG_CONTENT="+string(body), path)
 	return s.Args, env, nil
 }

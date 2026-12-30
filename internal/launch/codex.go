@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -38,10 +39,11 @@ func Codex(userHome, ownHome, records, cache, binary string, args, env []string)
 		return nil, nil, err
 	}
 	bin := filepath.Join(cache, "bin")
-	if err := errors.Join(os.MkdirAll(records, 0o700), write(filepath.Join(bin, "stackrudder"), []byte(Command(binary)), 0o700)); err != nil {
+	path, err := findable(bin, binary, env)
+	if err := errors.Join(os.MkdirAll(records, 0o700), err); err != nil {
 		return nil, nil, err
 	}
-	env = append(env, "PATH="+bin+string(os.PathListSeparator)+lookup(env, "PATH"), finish.HooksGiven+"="+finish.HooksDigest(hooks))
+	env = append(env, path, finish.HooksGiven+"="+finish.HooksDigest(hooks))
 	own := []string{"--add-dir", records}
 	for _, hook := range hooks {
 		own = append(own, "-c", hook)
@@ -76,12 +78,16 @@ func Codex(userHome, ownHome, records, cache, binary string, args, env []string)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", file, err)
 	}
-	if err := silence(bin, all, installed); err != nil {
+	ext := ""
+	if runtime.GOOS == "windows" { // Codex runs hooks with PowerShell there, and Claude with Git's shell
+		ext = ".cmd"
+	}
+	if err := silence(bin, ext, all, installed); err != nil {
 		return nil, nil, err
 	}
 	var off []string
 	for _, s := range installed {
-		for _, name := range s.skills(lookup(env, "HOME")) {
+		for _, name := range s.skills(homeDir(env)) {
 			off = append(off, fmt.Sprintf("{name=%q,enabled=false}", name))
 		}
 	}
@@ -148,6 +154,9 @@ func linkHome(user, own string) error {
 			}
 		}
 		if err := os.Symlink(from, to); err != nil && !errors.Is(err, fs.ErrExist) { // two sessions can start together
+			if runtime.GOOS == "windows" {
+				return fmt.Errorf("%w (Windows allows links with Developer Mode on, in Settings)", err)
+			}
 			return err
 		}
 	}

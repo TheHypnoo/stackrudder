@@ -4,10 +4,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/TheHypnoo/stackrudder/internal/fake"
 	"github.com/TheHypnoo/stackrudder/internal/finish"
 )
 
@@ -39,12 +41,16 @@ func codex(t *testing.T, user, own string, args, env []string) ([]string, []stri
 		t.Fatalf("no records in %q", got)
 	}
 	hooks := strings.Join(got[at+2:at+8], "\n")
-	for _, want := range []string{"hooks.SessionStart=", "hooks.UserPromptSubmit=", "hooks.Stop=", `"'/opt/it'\\''s/stackrudder' hook stop"`} {
+	stop := `"'/opt/it'\\''s/stackrudder' hook stop"`
+	if runtime.GOOS == "windows" {
+		stop = `"& '/opt/it''s/stackrudder' hook stop"`
+	}
+	for _, want := range []string{"hooks.SessionStart=", "hooks.UserPromptSubmit=", "hooks.Stop=", stop} {
 		if !strings.Contains(hooks, want) {
 			t.Errorf("missing %s in %s", want, hooks)
 		}
 	}
-	if path := lookup(gotEnv, "PATH"); path != filepath.Join(dir, "cache", "bin")+":/usr/bin" || lookup(gotEnv, "STACKRUDDER_CLIENT") != "" {
+	if path := filepath.SplitList(lookup(gotEnv, "PATH")); path[0] != filepath.Join(dir, "cache", "bin") || path[len(path)-1] != "/usr/bin" || lookup(gotEnv, "STACKRUDDER_CLIENT") != "" {
 		t.Error(gotEnv)
 	}
 	mine, _ := finish.CodexHooks("/opt/it's/stackrudder")
@@ -94,8 +100,11 @@ func TestCodexLeavesOutOnlyTheGentleText(t *testing.T) {
 		if err != nil || !slices.Equal(args, []string{"hi"}) || lookup(env, "CODEX_HOME") != own || lookup(env, "CODEX_SQLITE_HOME") != user {
 			t.Fatal(args, env, err)
 		}
-		hook := exec.Command("/bin/sh", "-c", "gentle-ai telemetry")
-		hook.Env = env
+		hook := fake.Shell("gentle-ai telemetry")
+		if runtime.GOOS == "windows" {
+			hook = exec.Command("powershell", "-NoProfile", "-Command", "gentle-ai telemetry")
+		}
+		hook.Env = append(env, "PATHEXT=.EXE;.CMD") // without it PowerShell finds no program
 		if out, err := hook.Output(); err != nil || len(out) != 0 {
 			t.Errorf("Gentle AI's hooks still run: %q, %v", out, err)
 		}
@@ -132,9 +141,7 @@ func TestCodexLeavesOutOnlyTheGentleText(t *testing.T) {
 func TestCodexKeepsRealFilesInItsHome(t *testing.T) {
 	own := codexHome(t, map[string]string{"config.toml": "changed = true\n"})
 	user := codexHome(t, map[string]string{"AGENTS.md": gentle, "config.toml": "a = 1\n", "b.json": "{}"})
-	if err := os.Symlink("/nowhere", filepath.Join(own, "b.json")); err != nil {
-		t.Fatal(err)
-	}
+	fake.Link(t, filepath.Join(t.TempDir(), "gone"), filepath.Join(own, "b.json"))
 	if _, _, err := codex(t, user, own, nil, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +234,7 @@ func TestCodexTurnsOffGentleSkills(t *testing.T) {
 		"not installed":        {"my rules\n", "", t.TempDir(), ""},
 	} {
 		user := codexHome(t, map[string]string{"AGENTS.md": c.agents, "config.toml": c.config})
-		args, _, err := codex(t, user, filepath.Join(t.TempDir(), "own"), []string{"hi"}, []string{"HOME=" + c.home})
+		args, _, err := codex(t, user, filepath.Join(t.TempDir(), "own"), []string{"hi"}, []string{fake.HomeEntry(c.home)})
 		if err != nil {
 			t.Fatal(name, err)
 		}
