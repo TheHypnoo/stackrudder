@@ -33,6 +33,7 @@ var ErrHome = errors.New("the home directory is not a project, even in Git: run 
 
 func Root(dir string) (string, error) {
 	root, err := Repository{Root: dir}.git("rev-parse", "--show-toplevel")
+	root = filepath.FromSlash(root) // Git writes / on Windows too
 	if err == nil && home(root) {
 		return "", ErrHome
 	}
@@ -245,7 +246,7 @@ func (r Repository) nested() ([]string, error) {
 		return nil, err
 	}
 	for _, line := range names(worktrees) {
-		path, ok := strings.CutPrefix(line, "worktree "+r.Root+"/")
+		path, ok := strings.CutPrefix(line, "worktree "+filepath.ToSlash(r.Root)+"/")
 		if ok && !slices.Contains(found, path) {
 			found = append(found, path)
 		}
@@ -265,31 +266,46 @@ func (r Repository) CopyTo(ctx context.Context, dir string) error {
 	for _, path := range nested {
 		leave = append(leave, filepath.Join(r.Root, path))
 	}
-	var link []string
+	var linked []string
 	if !cheapClone {
 		ignored, err := r.git("ls-files", "-z", "-o", "-i", "--exclude-standard", "--directory")
 		if err != nil {
 			return err
 		}
 		for _, path := range names(ignored) {
-			if path = strings.TrimSuffix(path, "/"); slices.Contains(dependencies, filepath.Base(path)) {
-				link = append(link, filepath.Join(r.Root, path))
+			path = filepath.Join(r.Root, path)
+			if slices.Contains(dependencies, filepath.Base(path)) {
+				linked = append(linked, path)
+			} else if leaveCaches && buildCache(path) {
+				leave = append(leave, path)
 			}
 		}
 	}
-	if err := copyTree(ctx, r.Root, dir, leave, link); err != nil {
+	if err := copyTree(ctx, r.Root, dir, leave, linked); err != nil {
 		return fmt.Errorf("copy the project: %w", err)
 	}
 	return nil
 }
 
 // cheapClone is true where the copy shares the files' blocks; elsewhere installed
-// dependencies are linked instead, and the reviewer can read them but not change them.
+// dependencies are linked instead. The reviewer's sandbox lets it read them but not change
+// them, except Claude's on Windows, which has no sandbox.
 var cheapClone = runtime.GOOS == "darwin"
+
+// leaveCaches is true where a copy never shares blocks by default: the target directory of a
+// Rust project can hold 100 GB. The reviewer builds again.
+var leaveCaches = runtime.GOOS == "windows"
+
+// buildCache looks for the standard mark, which Cargo leaves out when a script made the directory first.
+func buildCache(path string) bool {
+	_, marked := os.Stat(filepath.Join(path, "CACHEDIR.TAG"))
+	_, cargo := os.Stat(filepath.Join(filepath.Dir(path), "Cargo.toml"))
+	return marked == nil || filepath.Base(path) == "target" && cargo == nil
+}
 
 var dependencies = []string{"node_modules", ".venv", "venv", "vendor"}
 
-func copyTree(ctx context.Context, from, to string, leave, link []string) error {
+func copyTree(ctx context.Context, from, to string, leave, linked []string) error {
 	entries, err := os.ReadDir(from)
 	if err != nil {
 		return err
@@ -305,12 +321,12 @@ func copyTree(ctx context.Context, from, to string, leave, link []string) error 
 		path, target := filepath.Join(from, entry.Name()), filepath.Join(to, entry.Name())
 		switch {
 		case slices.Contains(leave, path):
-		case slices.Contains(link, path):
-			if err := os.Symlink(path, target); err != nil {
+		case slices.Contains(linked, path):
+			if err := link(path, target); err != nil {
 				return err
 			}
-		case slices.ContainsFunc(slices.Concat(leave, link), func(l string) bool { return strings.HasPrefix(l, path+"/") }):
-			if err := copyTree(ctx, path, target, leave, link); err != nil {
+		case slices.ContainsFunc(slices.Concat(leave, linked), func(l string) bool { return strings.HasPrefix(l, path+string(filepath.Separator)) }):
+			if err := copyTree(ctx, path, target, leave, linked); err != nil {
 				return err
 			}
 		case clone(path, target) != nil:
@@ -320,16 +336,7 @@ func copyTree(ctx context.Context, from, to string, leave, link []string) error 
 			rest = append(rest, path)
 		}
 	}
-	args := []string{"-a", "--reflink=auto"}
-	if runtime.GOOS == "darwin" {
-		args = []string{"-cRp"}
-	}
-	for some := range slices.Chunk(rest, 500) {
-		if out, err := exec.CommandContext(ctx, "cp", slices.Concat(args, some, []string{to})...).CombinedOutput(); err != nil {
-			return fmt.Errorf("%w: %s", err, out)
-		}
-	}
-	return nil
+	return copyInto(ctx, rest, to)
 }
 
 // Branch is empty when no branch is checked out.

@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -42,9 +43,22 @@ func (s Store) Check() error {
 	return s.run(w, w.Check)
 }
 
+var drive = regexp.MustCompile(`^/[a-zA-Z](/|$)`)
+
+// native turns a path as Git's shell writes it on Windows, /c/dir, into the system's.
+func native(path string) string {
+	if runtime.GOOS != "windows" || !drive.MatchString(path) {
+		return path
+	}
+	return strings.ToUpper(path[1:2]) + ":/" + path[2:]
+}
+
 func (s Store) run(w *Work, check string) error {
 	s.at = filepath.Join(s.Tree.Root, w.Dir)
 	cmd := exec.Command("sh", "-c", check)
+	if runtime.GOOS == "windows" { // Git's shell cannot start in Codex's sandbox, and only Codex sessions get here
+		cmd = exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", check)
+	}
 	cmd.Dir = s.at
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -150,7 +164,7 @@ func endsIn(script, at, want string) bool {
 		if m == nil {
 			return false // too hard to tell: the check has to run again on its own
 		}
-		to := filepath.Clean(m[1] + m[2] + m[3])
+		to := filepath.Clean(native(m[1] + m[2] + m[3]))
 		if filepath.IsAbs(to) {
 			at = to
 			if real, err := filepath.EvalSymlinks(to); err == nil {

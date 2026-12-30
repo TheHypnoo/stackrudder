@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -14,6 +15,14 @@ import (
 	"github.com/TheHypnoo/stackrudder/internal/orchestration"
 	"github.com/TheHypnoo/stackrudder/internal/policy"
 )
+
+func TestMain(m *testing.M) {
+	if _, err := exec.LookPath("sqlite3"); err != nil && runtime.GOOS == "windows" {
+		fmt.Println("skipped: needs sqlite3, which Windows does not bring")
+		return
+	}
+	os.Exit(m.Run())
+}
 
 func TestReopenPreservesBudgetAndEvidence(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
