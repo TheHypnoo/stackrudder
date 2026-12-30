@@ -13,7 +13,11 @@ import (
 func TestTheOtherClientDoesTheWork(t *testing.T) {
 	for session, want := range map[string]string{"claude": "codex", "codex": "claude"} {
 		t.Run(session, func(t *testing.T) {
-			bin, dir, codexHome := t.TempDir(), t.TempDir(), t.TempDir()
+			bin, codexHome := t.TempDir(), t.TempDir()
+			dir, err := filepath.EvalSymlinks(t.TempDir()) // the shell reports the real one, and a short name such as RUNNER~1 as it is
+			if err != nil {
+				t.Fatal(err)
+			}
 			seen := filepath.Join(t.TempDir(), "seen")
 			// Each fake writes what it got; Codex answers in the -o file, Claude on stdout.
 			script := `{ echo "$(basename "$0") $* check=$STACKRUDDER_CHECK dir=$(pwd -W 2>/dev/null || pwd)"; cat; } > '` + seen + `'
@@ -41,8 +45,7 @@ exit 0`
 			}
 			body, _ := os.ReadFile(seen)
 			ran := string(body)
-			real, _ := filepath.EvalSymlinks(dir)
-			for _, part := range []string{want + " ", "check=off", "dir=" + filepath.ToSlash(real), // pwd -W is C:/dir in Git for Windows
+			for _, part := range []string{want + " ", "check=off", "dir=" + filepath.ToSlash(dir), // pwd -W is C:/dir in Git for Windows
 				"Rename Foo to Bar in a.go"} {
 				if !strings.Contains(ran, part) {
 					t.Errorf("missing %q in:\n%s", part, ran)
