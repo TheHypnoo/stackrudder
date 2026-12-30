@@ -11,7 +11,7 @@ import (
 func main() {
 	// Under the name of a client, through a link, this program is that client for programs
 	// that run it by name.
-	if name := filepath.Base(os.Args[0]); adapters.Has(name) {
+	if name := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe"); adapters.Has(name) {
 		os.Exit(run(append([]string{name}, os.Args[1:]...), os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) == 1 && interactive() {

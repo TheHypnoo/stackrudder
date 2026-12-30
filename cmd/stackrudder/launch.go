@@ -6,9 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/TheHypnoo/stackrudder/internal/clients"
 	"github.com/TheHypnoo/stackrudder/internal/finish"
@@ -17,12 +17,11 @@ import (
 	"github.com/TheHypnoo/stackrudder/internal/work"
 )
 
-// start replaces this process, so the terminal belongs to the client alone.
-// shortcut: Windows has no equivalent call and reports an error; add a child process there when it is supported.
 // seen lists the StackRudder programs a launch passed through. With two of them in PATH, an
 // installed one and a new build, each would otherwise take the other for the client.
 const seen = "STACKRUDDER_SEEN"
 
+// start gives the terminal to the client, and returns only when that fails.
 func start(client string, args []string) error {
 	self, err := finish.Self()
 	if err != nil {
@@ -37,7 +36,7 @@ func start(client string, args []string) error {
 	}
 	// The reviewer and other clients that a session starts run as they are.
 	if os.Getenv(work.Client) != "" {
-		return syscall.Exec(path, append([]string{path}, args...), os.Environ())
+		return replace(path, args, os.Environ())
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -73,7 +72,7 @@ func start(client string, args []string) error {
 		return err
 	}
 	env = append(env, work.Client+"="+client)
-	return syscall.Exec(path, append([]string{path}, args...), lastWins(env))
+	return replace(path, args, lastWins(env))
 }
 
 // lastWins keeps only the last value of each variable. The client reads the first one, so
@@ -83,6 +82,9 @@ func lastWins(env []string) []string {
 	var kept []string
 	for _, e := range slices.Backward(env) {
 		name, _, _ := strings.Cut(e, "=")
+		if runtime.GOOS == "windows" {
+			name = strings.ToUpper(name) // Path and PATH are the same there
+		}
 		if !seen[name] {
 			seen[name] = true
 			kept = append(kept, e)
@@ -98,15 +100,22 @@ func realClient(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ours := append(filepath.SplitList(os.Getenv(seen)), self)
+	passed, script := append(filepath.SplitList(os.Getenv(seen)), self), ""
 	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
 		path, err := exec.LookPath(filepath.Join(dir, name))
 		if err != nil {
 			continue
 		}
-		if target, err := filepath.EvalSymlinks(path); err == nil && !slices.Contains(ours, target) {
+		if target, err := filepath.EvalSymlinks(path); err == nil && !slices.Contains(passed, target) && !ours(target) {
+			if isScript(path) {
+				script = path
+				continue
+			}
 			return path, nil
 		}
+	}
+	if script != "" {
+		return "", fmt.Errorf("%s is a script, which loses arguments with line breaks on Windows; install the %s.exe that its maker offers", script, name)
 	}
 	return "", fmt.Errorf("%s is not in PATH, apart from links to StackRudder", name)
 }
