@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/TheHypnoo/stackrudder/internal/fake"
 	"github.com/TheHypnoo/stackrudder/internal/finish"
 )
 
@@ -26,7 +28,7 @@ func TestDoctorReportsBrokenSettings(t *testing.T) {
 func TestDoctorDirectLaunch(t *testing.T) {
 	dir, home, _, _ := fakeClients(t)
 	bin := filepath.Join(dir, "clients")
-	if err := os.Remove(filepath.Join(bin, "codex")); err != nil {
+	if err := os.Remove(fake.File(bin, "codex")); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
@@ -36,11 +38,15 @@ func TestDoctorDirectLaunch(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(home, "bin"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink("elsewhere", filepath.Join(home, "bin", "claude")); err != nil {
+	if runtime.GOOS == "windows" {
+		if err := os.WriteFile(filepath.Join(home, "bin", "claude.exe"), []byte("elsewhere"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := os.Symlink("elsewhere", filepath.Join(home, "bin", "claude")); err != nil {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if code := runDoctor(&out); code != 1 || !strings.Contains(out.String(), "elsewhere") {
+	if code := runDoctor(&out); code != 1 || !strings.Contains(out.String(), "✗ claude") {
 		t.Fatalf("wrong link: %d %s", code, out.String())
 	}
 	t.Setenv("PATH", dir)
@@ -54,11 +60,11 @@ func TestDoctorDirectLaunch(t *testing.T) {
 func TestDoctorOnlyCodex(t *testing.T) {
 	dir, home, _, cmd := fakeClients(t)
 	t.Setenv("CODEX_HOME", t.TempDir())
-	if err := os.Remove(filepath.Join(dir, "clients", "claude")); err != nil {
+	if err := os.Remove(fake.File(filepath.Join(dir, "clients"), "claude")); err != nil {
 		t.Fatal(err)
 	}
 	cmd("install")
-	t.Setenv("PATH", filepath.Join(home, "bin")+":"+os.Getenv("PATH"))
+	t.Setenv("PATH", filepath.Join(home, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
 	var out bytes.Buffer
 	if code := runDoctor(&out); code != 1 || !strings.Contains(out.String(), "accept them") {
 		t.Fatalf("hooks not yet trusted: %d %s", code, out.String())

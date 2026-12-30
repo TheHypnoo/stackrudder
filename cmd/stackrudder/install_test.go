@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/TheHypnoo/stackrudder/internal/fake"
 	"github.com/TheHypnoo/stackrudder/internal/finish"
 )
 
@@ -23,7 +25,7 @@ func fakeClients(t *testing.T) (dir, home, calls string, cmd func(args ...string
 	for _, name := range []string{"claude", "codex", "engram", "codegraph"} {
 		state := filepath.Join(dir, name+".servers")
 		missing := "No MCP server named \\\"$3\\\". Run \\`claude mcp add\\` to add one."
-		script := "#!/bin/sh\necho " + name + " \"$@\" >> '" + calls + "'\n" +
+		script := "echo " + name + " \"$@\" >> '" + calls + "'\n" +
 			"for last; do :; done\n" +
 			`if [ "$1 $2 $3" = "mcp list --json" ]; then
     printf '[{"name":"codegraph"}'
@@ -36,13 +38,11 @@ fi
 ` +
 			"[ \"$1 $2\" = 'mcp add' ] && printf '%s\\n' \"$@\" >> '" + state + "'\n" +
 			"[ \"$1 $2\" = 'mcp remove' ] && { grep -vx \"$last\" '" + state + "' > '" + state + ".new'; mv '" + state + ".new' '" + state + "'; }\n" +
-			"[ \"$1 $2\" = 'mcp get' ] && [ \"$3\" != codegraph ] && { grep -qx \"$3\" '" + state + "' 2>/dev/null && exit 0; echo \"" + missing + "\" >&2; exit 1; }\nexit 0\n"
-		if err := os.WriteFile(filepath.Join(clients, name), []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
+			"[ \"$1 $2\" = 'mcp get' ] && [ \"$3\" != codegraph ] && { grep -qx \"$3\" '" + state + "' 2>/dev/null && exit 0; echo \"" + missing + "\" >&2; exit 1; }\nexit 0"
+		fake.Program(t, clients, name, script)
 	}
 	t.Setenv("STACKRUDDER_HOME", home)
-	t.Setenv("PATH", clients+":/usr/bin:/bin")
+	fake.Path(t, clients)
 	cmd = func(args ...string) string {
 		t.Helper()
 		var out, stderr bytes.Buffer
@@ -65,8 +65,8 @@ func TestInstallAndUninstall(t *testing.T) {
 
 	said := cmd("install", "--servers")
 	for _, name := range []string{"claude", "codex", "opencode", "stackrudder"} {
-		if target, err := os.Readlink(filepath.Join(home, "bin", name)); err != nil || target != self {
-			t.Errorf("%s link: %q %v", name, target, err)
+		if ok, err := placed(self, filepath.Join(home, "bin", name)); err != nil || !ok {
+			t.Errorf("%s link: %v %v", name, ok, err)
 		}
 	}
 	if !strings.Contains(said, filepath.Join(home, "bin")) || !strings.Contains(said, "PATH") {
@@ -91,23 +91,38 @@ func TestInstallAndUninstall(t *testing.T) {
 	}
 
 	// A file of the user's under a link's name is left alone.
-	other := filepath.Join(dir, "mine")
-	if err := os.WriteFile(other, nil, 0o600); err != nil {
+	mine := fake.File(filepath.Join(home, "bin"), "codex")
+	os.Remove(mine)
+	if err := os.WriteFile(mine, []byte("mine"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	os.Remove(filepath.Join(home, "bin", "codex"))
-	if err := os.Symlink(other, filepath.Join(home, "bin", "codex")); err != nil {
-		t.Fatal(err)
+	var refused bytes.Buffer
+	if code := run([]string{"install"}, nil, &refused, &refused); code == 0 || !strings.Contains(refused.String(), "remove it first") {
+		t.Errorf("a file of the user's was replaced: %d %s", code, refused.String())
+	}
+	if runtime.GOOS != "windows" { // so is another program's link
+		os.Remove(mine)
+		other := filepath.Join(dir, "mine")
+		if err := os.WriteFile(other, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(other, mine); err != nil {
+			t.Fatal(err)
+		}
+		refused.Reset()
+		if code := run([]string{"install"}, nil, &refused, &refused); code == 0 || !strings.Contains(refused.String(), "points to") {
+			t.Errorf("another program's link was replaced: %d %s", code, refused.String())
+		}
 	}
 
 	os.Remove(calls)
 	cmd("uninstall")
 	for _, name := range []string{"claude", "opencode", "stackrudder"} {
-		if _, err := os.Lstat(filepath.Join(home, "bin", name)); err == nil {
+		if _, err := os.Lstat(fake.File(filepath.Join(home, "bin"), name)); err == nil {
 			t.Errorf("the %s link is still there", name)
 		}
 	}
-	if _, err := os.Lstat(filepath.Join(home, "bin", "codex")); err != nil {
+	if _, err := os.Lstat(mine); err != nil {
 		t.Error("a link that is not StackRudder's was removed")
 	}
 	log, _ = os.ReadFile(calls)
@@ -146,7 +161,7 @@ func TestComponentsOneByOne(t *testing.T) {
 	if on := state(); !on["link claude"] || on["link codex"] || !on["server engram"] || on["server context7"] {
 		t.Errorf("after: %v", on)
 	}
-	if _, err := os.Lstat(filepath.Join(home, "bin", "stackrudder")); err != nil {
+	if _, err := os.Lstat(fake.File(filepath.Join(home, "bin"), "stackrudder")); err != nil {
 		t.Error("a client's link comes with StackRudder's own")
 	}
 	if err := toggle("server codegraph", false, &out); err == nil || !strings.Contains(err.Error(), "not by StackRudder") {
@@ -169,10 +184,7 @@ func TestComponentsOneByOne(t *testing.T) {
 
 func TestPartialInstall(t *testing.T) {
 	dir, home, calls, cmd := fakeClients(t)
-	client := filepath.Join(dir, "clients", "codex")
-	if err := os.WriteFile(client, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	fake.Program(t, filepath.Join(dir, "clients"), "codex", "exit 1")
 	if err := install(true, &bytes.Buffer{}); err == nil {
 		t.Fatal("expected second client to fail")
 	}
@@ -189,7 +201,7 @@ func TestPartialInstall(t *testing.T) {
 func TestPartialUninstall(t *testing.T) {
 	dir, home, _, cmd := fakeClients(t)
 	cmd("install", "--servers")
-	client := filepath.Join(dir, "clients", "codex")
+	client := fake.File(filepath.Join(dir, "clients"), "codex")
 	if err := os.Rename(client, client+".away"); err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +229,7 @@ func TestPartialToggleFromExistingRecord(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "installed.json"), []byte(`[{"Client":"codex","Server":"engram"},{"Client":"claude","Server":"context7"}]`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(filepath.Join(dir, "clients", "codex")); err != nil {
+	if err := os.Remove(fake.File(filepath.Join(dir, "clients"), "codex")); err != nil {
 		t.Fatal(err)
 	}
 	if err := toggle("server engram", false, &bytes.Buffer{}); err == nil {
@@ -232,10 +244,7 @@ func TestPartialToggleFromExistingRecord(t *testing.T) {
 func TestPartialCleanupAfterLookupError(t *testing.T) {
 	dir, home, _, cmd := fakeClients(t)
 	cmd("install", "--servers")
-	client := filepath.Join(dir, "clients", "codex")
-	if err := os.WriteFile(client, []byte("#!/bin/sh\necho 'config unreadable' >&2\nexit 1\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	fake.Program(t, filepath.Join(dir, "clients"), "codex", "echo 'config unreadable' >&2\nexit 1")
 	if err := uninstall(&bytes.Buffer{}); err == nil {
 		t.Error("expected a lookup error")
 	}
@@ -247,11 +256,7 @@ func TestPartialCleanupAfterLookupError(t *testing.T) {
 
 func TestPartialInstallLookupError(t *testing.T) {
 	dir, _, _, _ := fakeClients(t)
-	client := filepath.Join(dir, "clients", "claude")
-	script := "#!/bin/sh\nif [ \"$2\" = get ]; then echo 'invalid config' >&2; exit 1; fi\nexit 0\n"
-	if err := os.WriteFile(client, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	fake.Program(t, filepath.Join(dir, "clients"), "claude", "if [ \"$2\" = get ]; then echo 'invalid config' >&2; exit 1; fi\nexit 0")
 	if err := install(true, &bytes.Buffer{}); err == nil {
 		t.Fatal("lookup error treated as permission to add a server")
 	}
@@ -283,10 +288,7 @@ func TestMissingServerDiagnostic(t *testing.T) {
 		{"codex", "Error: No MCP server named 'engram' found in malformed config.", false},
 	} {
 		client := filepath.Join(dir, "clients", tc.client)
-		script := "#!/bin/sh\ncat >&2 <<'END'\n" + tc.message + "\nEND\nexit 1\n"
-		if err := os.WriteFile(client, []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		fake.Program(t, filepath.Join(dir, "clients"), tc.client, "cat >&2 <<'END'\n"+tc.message+"\nEND\nexit 1")
 		present, err := serverPresent(client, added{tc.client, "engram"})
 		if present || (err == nil) != tc.absent || err != nil && !strings.Contains(err.Error(), tc.message) {
 			t.Errorf("%s: present=%v err=%v", tc.message, present, err)
@@ -296,9 +298,7 @@ func TestMissingServerDiagnostic(t *testing.T) {
 
 func TestUnknownComponentLookup(t *testing.T) {
 	dir, _, _, _ := fakeClients(t)
-	if err := os.WriteFile(filepath.Join(dir, "clients", "codex"), []byte("#!/bin/sh\necho 'config unreadable' >&2\nexit 1\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	fake.Program(t, filepath.Join(dir, "clients"), "codex", "echo 'config unreadable' >&2\nexit 1")
 	for _, c := range components() {
 		if c.Name == "server codegraph" {
 			if !strings.Contains(c.Help, "? codex") || !strings.Contains(c.Help, "✓ claude") {
@@ -324,10 +324,7 @@ func TestMissingServerDiagnosticUsesCodexJSON(t *testing.T) {
 		{`[{"unrecognized":"value"}]`, false, true},
 		{`not-json`, false, true},
 	} {
-		script := "#!/bin/sh\n[ \"$*\" = 'mcp list --json' ] || exit 2\necho '" + tc.list + "'\n"
-		if err := os.WriteFile(client, []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		fake.Program(t, filepath.Join(dir, "clients"), "codex", "[ \"$*\" = 'mcp list --json' ] || exit 2\necho '"+tc.list+"'")
 		present, err := serverPresent(client, added{"codex", "engram"})
 		if present != tc.present || (err != nil) != tc.invalid {
 			t.Errorf("%s: present=%v err=%v", tc.list, present, err)

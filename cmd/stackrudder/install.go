@@ -59,7 +59,7 @@ func install(withServers bool, out io.Writer) error {
 	}
 	bin := filepath.Join(home, "bin")
 	for _, name := range adapters.Links() {
-		if err := link(bin, self, name); err != nil {
+		if err := place(self, filepath.Join(bin, name)); err != nil {
 			return err
 		}
 	}
@@ -70,26 +70,8 @@ func install(withServers bool, out io.Writer) error {
 			}
 		}
 	}
-	fmt.Fprintf(out, "Installed links in %s: %s.\nTo route clients through StackRudder, put this directory first in PATH:\n  export PATH=\"%s:$PATH\"\nUndo with: stackrudder uninstall\n", bin, strings.Join(adapters.Links(), ", "), bin)
+	fmt.Fprintf(out, "Installed in %s: %s.\nTo route clients through StackRudder, put this directory first in PATH:\n%s\nUndo with: stackrudder uninstall\n", bin, strings.Join(adapters.Links(), ", "), inPath(bin))
 	return nil
-}
-
-// link points bin/name at this program, unless something else already has that name.
-func link(bin, self, name string) error {
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		return err
-	}
-	path := filepath.Join(bin, name)
-	target, err := os.Readlink(path)
-	switch {
-	case err == nil && target == self:
-		return nil
-	case err == nil:
-		return fmt.Errorf("%s points to %s, not to StackRudder; remove it first if it is not needed", path, target)
-	case !errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("%s exists and is not a link; remove it first if it is not needed", path)
-	}
-	return os.Symlink(self, path)
 }
 
 // installedRecord lists the servers that StackRudder added, the only ones it removes.
@@ -157,6 +139,11 @@ func addServer(home string, s clients.Server, out io.Writer) error {
 			continue // the user has it already
 		}
 		adapter, _ := adapters.Lookup(client)
+		if s.Command != nil {
+			if program, err := exec.LookPath(s.Command[0]); err == nil && isScript(program) {
+				s.Command = append([]string{"cmd", "/c"}, s.Command...)
+			}
+		}
 		args := adapter.MCP.Add(s)
 		if body, err := exec.Command(path, args...).CombinedOutput(); err != nil {
 			return fmt.Errorf("%s %v: %w: %s", client, args, err, body)
@@ -183,12 +170,11 @@ func uninstall(out io.Writer) error {
 	}
 	for _, name := range adapters.Links() {
 		link := filepath.Join(home, "bin", name)
-		if target, err := os.Readlink(link); err == nil && target == self {
-			if err := os.Remove(link); err != nil {
-				return err
-			}
-			fmt.Fprintf(out, "Removed %s.\n", link)
+		said, err := withdraw(self, link)
+		if err != nil {
+			return err
 		}
+		fmt.Fprint(out, said)
 	}
 	if err := removeServers(home, "", out); err != nil {
 		return err
@@ -256,8 +242,8 @@ func components() []tui.Component {
 	self, _ := finish.Self()
 	var all []tui.Component
 	for _, client := range adapters.Names() {
-		target, err := os.Readlink(filepath.Join(home, "bin", client))
-		all = append(all, tui.Component{Name: "link " + client, On: err == nil && target == self,
+		on, _ := placed(self, filepath.Join(home, "bin", client))
+		all = append(all, tui.Component{Name: "link " + client, On: on,
 			Help: client + " started by name, in a shell or by another program, runs through StackRudder"})
 	}
 	for _, s := range servers {
@@ -301,16 +287,14 @@ func toggle(name string, on bool, out io.Writer) error {
 	switch {
 	case kind == "link" && adapters.Has(what) && on:
 		bin := filepath.Join(home, "bin")
-		if err := link(bin, self, "stackrudder"); err != nil {
+		if err := place(self, filepath.Join(bin, "stackrudder")); err != nil {
 			return err
 		}
-		return link(bin, self, what)
+		return place(self, filepath.Join(bin, what))
 	case kind == "link" && adapters.Has(what):
-		path := filepath.Join(home, "bin", what)
-		if target, err := os.Readlink(path); err != nil || target != self {
-			return nil // not StackRudder's
-		}
-		return os.Remove(path)
+		said, err := withdraw(self, filepath.Join(home, "bin", what))
+		fmt.Fprint(out, said)
+		return err
 	case kind == "server":
 		i := slices.IndexFunc(servers, func(s clients.Server) bool { return s.Name == what })
 		if i < 0 {
