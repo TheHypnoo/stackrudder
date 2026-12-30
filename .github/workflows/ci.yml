@@ -10,7 +10,11 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -18,8 +22,12 @@ jobs:
         with:
           go-version-file: go.mod
       - run: test -z "$(gofmt -l .)"
+        shell: bash
       - run: go vet ./...
       - run: go test ./...
-      - run: sh scripts/test-install.sh
-      - run: sh scripts/test-download.sh
-      - run: python3 scripts/review-pilot.py --report docs/research/review-pilot.jsonl
+      - if: runner.os != 'Windows'
+        run: sh scripts/test-install.sh
+      - if: runner.os != 'Windows'
+        run: sh scripts/test-download.sh
+      - if: runner.os != 'Windows'
+        run: python3 scripts/review-pilot.py --report docs/research/review-pilot.jsonl

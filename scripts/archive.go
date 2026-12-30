@@ -24,13 +24,18 @@ func main() {
 func archive(out io.Writer, dir string) error {
 	gz := gzip.NewWriter(out)
 	tw := tar.NewWriter(gz)
-	for _, name := range []string{"LICENSE", "PLATFORM", "SHA256SUMS", "install.sh", "stackrudder"} {
+	files, err := os.ReadDir(dir) // sorted by name
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		name := file.Name()
 		body, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			return err
 		}
 		h := tar.Header{Name: filepath.Base(dir) + "/" + name, Size: int64(len(body)), Mode: 0o644, Format: tar.FormatUSTAR}
-		if name == "stackrudder" || name == "install.sh" {
+		if name == "stackrudder" || name == "stackrudder.exe" || name == "install.sh" {
 			h.Mode = 0o755
 		}
 		if err := tw.WriteHeader(&h); err != nil {

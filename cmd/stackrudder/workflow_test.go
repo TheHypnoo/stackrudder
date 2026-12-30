@@ -6,10 +6,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/TheHypnoo/stackrudder/internal/fake"
 	"github.com/TheHypnoo/stackrudder/internal/history"
 	"github.com/TheHypnoo/stackrudder/internal/orchestration"
 	"github.com/TheHypnoo/stackrudder/internal/policy"
@@ -23,15 +25,15 @@ func TestWorkflowCLI(t *testing.T) {
 	}
 	sqlite, err := exec.LookPath("sqlite3")
 	if err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skip("needs sqlite3")
+		}
 		t.Fatal(err)
 	}
-	if err := os.Symlink(sqlite, filepath.Join(base, "sqlite3")); err != nil {
-		t.Fatal(err)
-	}
+	fake.Link(t, sqlite, filepath.Join(base, "sqlite3"))
 	t.Setenv("PATH", base)
 	t.Setenv("TEST_REVIEW_REPLY", strconv.Quote(`{"kind":"pass","reason":"none","evidence":"verified"}`))
-	script := `#!/bin/sh
-echo "$@" >> calls
+	script := `echo "$@" >> calls
 prompt=$(/bin/cat)
 case "$prompt" in
  *"Independently verify"*) [ "$4" = "--output-schema" ] && [ -f "$5" ] || exit 6
@@ -45,9 +47,7 @@ echo '{"type":"turn.started"}'
 printf '{"type":"item.completed","item":{"type":"agent_message","text":%s}}\n' "$msg"
 echo '{"type":"turn.completed","usage":{"input_tokens":5,"cached_input_tokens":1,"output_tokens":2}}'
 `
-	if err := os.WriteFile(filepath.Join(base, "codex"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	fake.Program(t, base, "codex", script)
 	data, err := os.ReadFile("../../examples/terminal/workflow.json")
 	if err != nil {
 		t.Fatal(err)

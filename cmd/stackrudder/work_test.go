@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/TheHypnoo/stackrudder/internal/fake"
 )
 
 func TestWorkCommands(t *testing.T) {
@@ -93,7 +95,7 @@ func TestSetForOneCheckout(t *testing.T) {
 	if code := run([]string{"set", "--project", "STACKRUDDER_CHECK"}, nil, &out, &stderr); code != 1 {
 		t.Error("a name without a value was accepted")
 	}
-	t.Setenv("HOME", dir) // a home kept in Git is left out on purpose, and the answer says so
+	fake.Home(t, dir) // a home kept in Git is left out on purpose, and the answer says so
 	stderr.Reset()
 	if code := run([]string{"set", "--project", "STACKRUDDER_CHECK", "auto"}, nil, &out, &stderr); code == 0 || !strings.Contains(stderr.String(), "home directory") {
 		t.Errorf("%d %s", code, stderr.String())

@@ -131,7 +131,8 @@ END`
 func TestReviewerHasItsOwnTemporaryFolder(t *testing.T) {
 	for _, client := range []string{"claude", "codex"} {
 		dirs := filepath.Join(t.TempDir(), "dirs")
-		p := setup(t, `for d in "$TMPDIR" "$CLAUDE_CODE_TMPDIR"; do test -d "$d" && echo "$d"; done > '`+dirs+`'`+"\n"+answer("pass", "false", "ok"))
+		// Git's shell on Windows can show the folder in TEMP as /tmp; pwd -W tells which one it is.
+		p := setup(t, `for d in "$TMPDIR" "$CLAUDE_CODE_TMPDIR"; do (cd "$d" && { pwd -W 2>/dev/null || pwd; }); done > '`+dirs+`'`+"\n"+answer("pass", "false", "ok"))
 		t.Setenv("STACKRUDDER_CLIENT", client)
 		p.hook("start", nil)
 		p.hook("prompt", map[string]any{"prompt": "Add B"})

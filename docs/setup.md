@@ -63,6 +63,46 @@ It downloads the latest archive and its manifest over HTTPS and checks the
 archive before extraction. A checksum detects corruption, not a compromised
 release account.
 
+## Windows
+
+You need [Git for Windows](https://git-scm.com/download/win) and the clients as programs
+(`claude.exe`, `codex.exe`). StackRudder doesn't start the `.cmd` files that npm creates:
+they lose arguments with line breaks.
+
+Windows archives start with the release after v0.1.0. Download `stackrudder-windows-amd64.tar.gz` (or `arm64`) and `SHA256SUMS` from the same
+release into a new folder. In PowerShell, from that folder:
+
+```powershell
+$name = "stackrudder-windows-amd64"
+$want = ((Select-String "$name.tar.gz" SHA256SUMS).Line -split " ")[0]
+if ((Get-FileHash "$name.tar.gz").Hash -ne $want) { throw "Checksum mismatch: download it again" }
+tar -xzf "$name.tar.gz"
+New-Item -ItemType Directory -Force "$HOME\.local\bin" | Out-Null
+Copy-Item "$name\stackrudder.exe" "$HOME\.local\bin"
+$env:Path = "$HOME\.local\bin;$env:Path"
+stackrudder doctor
+```
+
+The last `Path` line only affects that terminal. Add the folder to your user `Path` to keep
+it. The program isn't signed. To update, close your sessions and repeat the steps. If you use
+`stackrudder install`, run it again too: it makes copies here instead of links.
+
+What differs on Windows:
+
+- **Claude's reviewer isn't confined.** Claude Code has no sandbox there, so what the
+  reviewer runs can change files outside its copy. The copy also links to your real
+  `node_modules`, `.venv`, `venv` and `vendor` when Git ignores them. StackRudder says so
+  before you approve a review. Set `STACKRUDDER_REVIEWER=codex` to use Codex's sandbox instead.
+- **Codex's reviewer and worker need a desktop session.** Codex's sandbox doesn't start over
+  SSH, so they stop with that message before spending quota. They use the sandbox set under
+  `[windows]` in your `config.toml`, or `unelevated`.
+- In Codex, task checks run in PowerShell. In Claude Code they run in Git's shell.
+- The reviewer's copy leaves out build caches such as Cargo's `target`, because copies take
+  the full space. The reviewer builds again.
+- With Gentle AI's instructions in Codex, StackRudder rebuilds the Codex home with links,
+  which need Developer Mode.
+- OpenCode hasn't been tested on Windows.
+
 ## Update or remove
 
 Use `sh scripts/get.sh --update` or run `sh install.sh --update` inside a

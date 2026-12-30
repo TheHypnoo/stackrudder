@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/TheHypnoo/stackrudder/internal/clients"
+	"github.com/TheHypnoo/stackrudder/internal/fake"
 )
 
 // A client without MCP still gets dispatch, links, help and session identity.
@@ -26,11 +27,9 @@ func TestAdditionalClient(t *testing.T) {
 	}
 	dir, home, calls, cmd := fakeClients(t)
 	bin := filepath.Join(dir, "clients")
-	if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho \"$STACKRUDDER_CLIENT $*\"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	fake.Program(t, bin, name, `echo "$STACKRUDDER_CLIENT $*"`)
 	t.Setenv("STACKRUDDER_CLIENT", "")
-	t.Setenv("HOME", dir)
+	fake.Home(t, dir)
 	t.Setenv("SR_CHILD", "yes")
 	t.Chdir(dir)
 	child := exec.Command(os.Args[0], "-test.run=^TestAdditionalClient$")
@@ -41,7 +40,7 @@ func TestAdditionalClient(t *testing.T) {
 		t.Fatal("missing client")
 	}
 	cmd("install", "--servers")
-	if _, err := os.Readlink(filepath.Join(home, "bin", name)); err != nil {
+	if _, err := os.Lstat(fake.File(filepath.Join(home, "bin"), name)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(calls); !os.IsNotExist(err) {
@@ -59,7 +58,7 @@ func TestAdditionalClient(t *testing.T) {
 		t.Fatal("wrong session")
 	}
 	cmd("uninstall")
-	if _, err := os.Lstat(filepath.Join(home, "bin", name)); !os.IsNotExist(err) {
+	if _, err := os.Lstat(fake.File(filepath.Join(home, "bin"), name)); !os.IsNotExist(err) {
 		t.Fatal("link remains")
 	}
 	if code := run([]string{"unknown"}, nil, &bytes.Buffer{}, &bytes.Buffer{}); code != 2 {
