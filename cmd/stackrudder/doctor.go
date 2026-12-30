@@ -1,10 +1,8 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -49,13 +47,9 @@ func inspectSetup(full bool) diagnostics {
 	available := false
 	for _, name := range adapters.Links() {
 		link := filepath.Join(home, "bin", name)
-		target, err := os.Readlink(link)
-		switch {
-		case errors.Is(err, os.ErrNotExist): // optional
-		case err != nil:
+		linked, err := placed(self, link) // optional
+		if err != nil {
 			d.fail(err.Error())
-		case target != self:
-			d.fail(name + " points to " + target + ", not to this program")
 		}
 		if name == "stackrudder" {
 			continue
@@ -66,8 +60,8 @@ func inspectSetup(full bool) diagnostics {
 		}
 		available = true
 		d.lines = append(d.lines, "✓ stackrudder "+name+" uses "+path)
-		if target == self {
-			if found, err := exec.LookPath(name); err == nil && found == link {
+		if linked {
+			if found, err := exec.LookPath(name); err == nil && strings.TrimSuffix(found, ".exe") == link {
 				d.lines = append(d.lines, "✓ "+name+" starts through StackRudder")
 			} else {
 				d.lines = append(d.lines, "· "+link+" is not first in PATH")
