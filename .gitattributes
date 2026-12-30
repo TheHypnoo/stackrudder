@@ -1,0 +1,2 @@
+# Tests compare file contents, so Windows checks them out unchanged.
+* -text

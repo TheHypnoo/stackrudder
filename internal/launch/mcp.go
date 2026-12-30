@@ -95,7 +95,7 @@ func servers(userDir string, env []string) []string {
 			dir = real // Claude keys projects by their real path, /private/var and not /var
 		}
 		for {
-			add(config.Projects[dir])
+			add(config.Projects[filepath.ToSlash(dir)]) // as Claude writes them on Windows too
 			var project list
 			read(filepath.Join(dir, ".mcp.json"), &project)
 			add(project)

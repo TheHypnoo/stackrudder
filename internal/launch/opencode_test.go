@@ -6,11 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/TheHypnoo/stackrudder/internal/clients"
+	"github.com/TheHypnoo/stackrudder/internal/fake"
 )
 
 func TestOpenCodeKeepsCallerOptions(t *testing.T) {
@@ -43,14 +45,18 @@ func TestOpenCodeKeepsCallerOptions(t *testing.T) {
 	if err != nil || u.Scheme != "file" {
 		t.Fatal(address, err)
 	}
-	code, err := os.ReadFile(u.Path)
-	if err != nil || !strings.Contains(string(code), s.Binary) || strings.Contains(string(code), "__BINARY__") {
+	file := u.Path
+	if runtime.GOOS == "windows" {
+		file = strings.TrimPrefix(file, "/")
+	}
+	code, err := os.ReadFile(file)
+	if err != nil || !strings.Contains(string(code), strings.ReplaceAll(s.Binary, `\`, `\\`)) || strings.Contains(string(code), "__BINARY__") {
 		t.Fatal("missing or unsafe plugin path", err)
 	}
 	if text, err := os.ReadFile(config.Instructions[1]); err != nil || !strings.Contains(string(text), "stackrudder work") {
 		t.Fatal("missing instructions", err)
 	}
-	if !strings.HasPrefix(lookup(env, "PATH"), filepath.Join(cache, "bin")+":") {
+	if !strings.HasPrefix(lookup(env, "PATH"), filepath.Join(cache, "bin")+string(os.PathListSeparator)) {
 		t.Fatal("missing command shim")
 	}
 }
@@ -73,23 +79,18 @@ func TestOpenCodeEventBridge(t *testing.T) {
 		t.Skip("node is needed to exercise the JavaScript plugin")
 	}
 	dir := t.TempDir()
-	fake := filepath.Join(dir, "stackrudder")
-	script := `#!/bin/sh
-printf '["%s",%s]\n' "$2" "$(cat)" >> calls
+	script := `printf '["%s",%s]\n' "$2" "$(cat)" >> calls
 case "$2" in
     start) echo '{"hookSpecificOutput":{"additionalContext":"resume plan"}}' ;;
     prompt) echo '{"hookSpecificOutput":{"additionalContext":"previous work finished"}}' ;;
     stop) echo '{"systemMessage":"check result"}' ;;
-esac
-`
-	if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+esac`
+	fake.Program(t, dir, "stackrudder", script)
 	test, err := os.ReadFile("opencode_test.mjs")
 	if err != nil {
 		t.Fatal(err)
 	}
-	plugin := strings.Replace(openCodePlugin, "__BINARY__", strconv.Quote(fake), 1)
+	plugin := strings.Replace(openCodePlugin, "__BINARY__", strconv.Quote(fake.File(dir, "stackrudder")), 1)
 	for file, body := range map[string][]byte{"plugin.mjs": []byte(plugin), "test.mjs": test} {
 		if err := os.WriteFile(filepath.Join(dir, file), body, 0o600); err != nil {
 			t.Fatal(err)

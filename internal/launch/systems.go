@@ -39,7 +39,7 @@ func systems(env []string) ([]system, error) {
 	}
 	dir := lookup(env, "STACKRUDDER_HOME")
 	if dir == "" {
-		dir = filepath.Join(lookup(env, "HOME"), ".stackrudder")
+		dir = filepath.Join(homeDir(env), ".stackrudder")
 	}
 	file := filepath.Join(dir, "systems.json")
 	body, err := os.ReadFile(file)
@@ -128,15 +128,19 @@ func ownText(body string, installed []system) (string, bool, error) {
 }
 
 // silence puts a program that does nothing in bin for each installed system's command,
-// and removes the ones of systems that are gone.
-func silence(bin string, all, installed []system) error {
+// and removes the ones of systems that are gone. ext is ".cmd" for a client that does not
+// run hooks with sh.
+func silence(bin, ext string, all, installed []system) error {
 	for _, s := range all {
 		if s.Command == "" {
 			continue
 		}
-		file := filepath.Join(bin, s.Command)
+		file := filepath.Join(bin, s.Command+ext)
 		if slices.ContainsFunc(installed, func(i system) bool { return i.Command == s.Command }) {
 			body := "#!/bin/sh\necho '" + s.Command + " is off in StackRudder sessions' >&2\nexit 0\n"
+			if ext == ".cmd" {
+				body = "@echo " + s.Command + " is off in StackRudder sessions 1>&2\r\n@exit /b 0\r\n"
+			}
 			if err := write(file, []byte(body), 0o700); err != nil {
 				return err
 			}
@@ -152,7 +156,7 @@ func installedSystems(env []string, text string) (all, installed []system, err e
 	if all, err = systems(env); err != nil {
 		return nil, nil, err
 	}
-	home := lookup(env, "HOME")
+	home := homeDir(env)
 	for _, s := range all {
 		if s.installed(home, text) {
 			installed = append(installed, s)

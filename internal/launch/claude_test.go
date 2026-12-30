@@ -5,9 +5,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/TheHypnoo/stackrudder/internal/fake"
 )
 
 type session struct {
@@ -76,7 +79,7 @@ func TestOwnInstructionsStayWhereTheyAre(t *testing.T) {
 		if !strings.Contains(s.instructions, "# Working agreement") || len(s.settings.Permissions.Deny) == 0 {
 			t.Errorf("%s: profile missing", name)
 		}
-		if !slices.Equal(s.args[6:], []string{"-p", "hello"}) || !strings.HasSuffix(lookup(s.env, "PATH"), ":/usr/bin:/bin") || lookup(s.env, "HOME") != "/nowhere" {
+		if !slices.Equal(s.args[6:], []string{"-p", "hello"}) || !strings.HasSuffix(lookup(s.env, "PATH"), string(os.PathListSeparator)+"/usr/bin:/bin") || lookup(s.env, "HOME") != "/nowhere" {
 			t.Errorf("%s: %v %v", name, s.args, s.env)
 		}
 	}
@@ -98,7 +101,7 @@ func TestGentleIsReplacedForTheSession(t *testing.T) {
 	if len(s.settings.Excludes) != 1 || filepath.Base(s.settings.Excludes[0]) != "CLAUDE.md" || s.settings.OutputStyle != "default" {
 		t.Errorf("%+v", s.settings)
 	}
-	hook := exec.Command("/bin/sh", "-c", "gentle-ai review stop-hook")
+	hook := fake.Shell("gentle-ai review stop-hook")
 	hook.Env = s.env
 	if out, err := hook.Output(); err != nil || len(out) != 0 {
 		t.Errorf("hook printed %q, %v", out, err)
@@ -144,17 +147,30 @@ func TestFinishedChangesAreChecked(t *testing.T) {
 
 func TestSessionFindsTheseCommands(t *testing.T) {
 	user, cache := t.TempDir(), t.TempDir()
-	_, env, err := Claude(user, cache, "/bin/echo", nil, []string{"PATH=/usr/bin:/bin"})
+	binary := "/bin/echo"
+	if runtime.GOOS == "windows" {
+		dir := t.TempDir()
+		fake.Program(t, dir, "stackrudder", `echo "$@"`)
+		binary = filepath.Join(dir, "stackrudder.exe")
+	}
+	_, env, err := Claude(user, cache, binary, nil, []string{"PATH=/usr/bin:/bin"})
 	if lookup(env, "STACKRUDDER_CLIENT") != "" {
 		t.Error("the launcher owns the client marker")
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := exec.Command("/bin/sh", "-c", "stackrudder work note 'two words'")
+	command := fake.Shell("stackrudder work note 'two words'")
 	command.Env = env
 	if out, err := command.Output(); err != nil || string(out) != "work note two words\n" {
 		t.Errorf("%q, %v", out, err)
+	}
+	if runtime.GOOS == "windows" {
+		command = exec.Command("powershell", "-NoProfile", "-Command", "stackrudder work note 'two words'")
+		command.Env = append(env, "PATHEXT=.EXE;.CMD") // without it PowerShell finds no program
+		if out, err := command.Output(); err != nil || string(out) != "work note two words\n" {
+			t.Errorf("PowerShell: %q, %v", out, err)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(cache, "bin", "gentle-ai")); err == nil {
 		t.Error("gentle-ai is replaced only when it manages the instructions")
@@ -272,7 +288,7 @@ func TestGentleAgentsAndSkillsAreHidden(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(user, "CLAUDE.md"), []byte(claudeMD), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		args, _, err := Claude(user, t.TempDir(), "/bin/stackrudder", nil, []string{"PATH=/usr/bin", "HOME=" + home})
+		args, _, err := Claude(user, t.TempDir(), "/bin/stackrudder", nil, []string{"PATH=/usr/bin", fake.HomeEntry(home)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -324,7 +340,7 @@ func TestAnySystemCanBeDescribed(t *testing.T) {
 	write(filepath.Join(user, "settings.json"), `{"outputStyle":"Loud"}`)
 	write(filepath.Join(user, "CLAUDE.md"), "mine\n<!-- other:rules -->\nTHEIRS\n<!-- /other:rules -->\n")
 	cache := t.TempDir()
-	args, env, err := Claude(user, cache, "/bin/stackrudder", nil, []string{"PATH=/usr/bin", "HOME=" + home})
+	args, env, err := Claude(user, cache, "/bin/stackrudder", nil, []string{"PATH=/usr/bin", fake.HomeEntry(home)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,14 +365,14 @@ func TestAnySystemCanBeDescribed(t *testing.T) {
 	if text := string(instructions); !strings.Contains(text, "mine") || strings.Contains(text, "THEIRS") {
 		t.Error("the system's text is still there, or the user's is gone")
 	}
-	hook := exec.Command("/bin/sh", "-c", "other-cli --anything")
+	hook := fake.Shell("other-cli --anything")
 	hook.Env = env
 	if out, err := hook.Output(); err != nil || len(out) != 0 {
 		t.Errorf("its hooks still run: %q, %v", out, err)
 	}
 
 	write(filepath.Join(home, ".stackrudder", "systems.json"), `[{"name":"Bad","command":"../../bin/sh"}]`)
-	if _, _, err := Claude(user, cache, "/bin/stackrudder", nil, []string{"PATH=/usr/bin", "HOME=" + home}); err == nil {
+	if _, _, err := Claude(user, cache, "/bin/stackrudder", nil, []string{"PATH=/usr/bin", fake.HomeEntry(home)}); err == nil {
 		t.Error("a command outside the session's directory was accepted")
 	}
 }
@@ -424,7 +440,7 @@ func TestStatusLineKeepsTheUsersOwn(t *testing.T) {
 	if !strings.HasSuffix(command, `'/opt/it'\''s/stackrudder' status`) {
 		t.Fatalf("ours is missing: %s", command)
 	}
-	cmd := exec.Command("/bin/sh", "-c", command)
+	cmd := fake.Shell(command)
 	cmd.Stdin = strings.NewReader(`{"session_id":"s"}`)
 	out, _ := cmd.Output() // ours does not exist here
 	if string(out) != `{"session_id":"s"}` {

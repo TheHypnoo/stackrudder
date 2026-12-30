@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/TheHypnoo/stackrudder/internal/fake"
 )
 
 // install writes a Claude configuration with servers of every kind and returns its user directory.
@@ -26,7 +28,7 @@ func install(t *testing.T, instructions string) string {
 		filepath.Join(home, ".claude", "CLAUDE.md"): instructions,
 		filepath.Join(home, ".claude.json"): `{"mcpServers":{"rea":{"env":{"TOKEN":"s3cret"}},"posthog":{}},
 			"claudeAiMcpEverConnected":["claude.ai Sentry","claude.ai PostHog"],
-			"projects":{"` + project + `":{"mcpServers":{"local":{}},"disabledMcpServers":["unused"]},"/other":{"mcpServers":{"elsewhere":{}}}}}`,
+			"projects":{"` + filepath.ToSlash(project) + `":{"mcpServers":{"local":{}},"disabledMcpServers":["unused"]},"/other":{"mcpServers":{"elsewhere":{}}}}}`,
 		filepath.Join(project, ".mcp.json"): `{"mcpServers":{"shared":{},"unused":{}}}`,
 	} {
 		if err := write(path, []byte(body), 0o600); err != nil {
@@ -198,9 +200,7 @@ func TestProjectServersAreFoundThroughALink(t *testing.T) {
 		t.Fatal(err)
 	}
 	link := filepath.Join(t.TempDir(), "link")
-	if err := os.Symlink(filepath.Dir(inside), link); err != nil {
-		t.Fatal(err)
-	}
+	fake.Link(t, filepath.Dir(inside), link)
 	t.Chdir(filepath.Join(link, "sub"))
 	t.Setenv("PWD", filepath.Join(link, "sub")) // the shell's path, which Getwd returns
 	if got := servers(user, nil); !slices.Contains(got, "local") {

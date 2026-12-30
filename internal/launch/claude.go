@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -22,6 +23,25 @@ const workerUse = "Carries out a change or a long command that is already decide
 // Command is a script that runs this program, for the session's PATH.
 func Command(binary string) string {
 	return "#!/bin/sh\nexec '" + strings.ReplaceAll(binary, "'", `'\''`) + "' \"$@\"\n"
+}
+
+// findable makes "stackrudder" a command of the session, and returns the PATH that starts at bin.
+func findable(bin, binary string, env []string) (string, error) {
+	path := []string{bin}
+	if runtime.GOOS == "windows" { // PowerShell would open a script without extension as a document
+		path = append(path, filepath.Dir(binary))
+	} else if err := write(filepath.Join(bin, "stackrudder"), []byte(Command(binary)), 0o700); err != nil {
+		return "", err
+	}
+	return "PATH=" + strings.Join(append(path, lookup(env, "PATH")), string(os.PathListSeparator)), nil
+}
+
+// homeDir is the user's home directory, as os.UserHomeDir finds it.
+func homeDir(env []string) string {
+	if runtime.GOOS == "windows" {
+		return lookup(env, "USERPROFILE")
+	}
+	return lookup(env, "HOME")
 }
 
 // Claude writes the session files to cache and returns the arguments and
@@ -50,10 +70,11 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	// The worker of the other client needs the network and its own sandbox.
 	settings["sandbox"] = map[string]any{"excludedCommands": []string{"stackrudder work *", "stackrudder mcp *", "stackrudder worker *"}}
 	bin := filepath.Join(cache, "bin")
-	if err := write(filepath.Join(bin, "stackrudder"), []byte(Command(binary)), 0o700); err != nil {
+	path, err := findable(bin, binary, env)
+	if err != nil {
 		return nil, nil, err
 	}
-	env = append(env, "PATH="+bin+string(os.PathListSeparator)+lookup(env, "PATH"))
+	env = append(env, path)
 	// Claude spends 1% of the window on skill descriptions, 10k tokens of a million. With less
 	// it keeps every name and drops the descriptions of the skills used least. In 18 trials
 	// each, 12,000 characters found the right skill as often as the default, 13 times.
@@ -107,13 +128,13 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	} else {
 		own = string(body)
 	}
-	if err := silence(bin, all, installed); err != nil {
+	if err := silence(bin, "", all, installed); err != nil {
 		return nil, nil, err
 	}
 	// Their agents and skills would be listed every turn and could start a second review.
 	// A denied skill stays listed, so skills are turned off instead.
 	skills, deny := map[string]string{}, settings["permissions"].(map[string]any)["deny"].([]any)
-	home := lookup(env, "HOME")
+	home := homeDir(env)
 	for _, s := range installed {
 		if slices.Contains(s.Styles, mine.OutputStyle) {
 			settings["outputStyle"] = "default"
@@ -361,7 +382,8 @@ func Trusted(server string, env []string) bool {
 func lookup(env []string, name string) string {
 	value := ""
 	for _, e := range env { // the last one wins, as in exec
-		if v, ok := strings.CutPrefix(e, name+"="); ok {
+		key, v, _ := strings.Cut(e, "=")
+		if key == name || runtime.GOOS == "windows" && strings.EqualFold(key, name) {
 			value = v
 		}
 	}
