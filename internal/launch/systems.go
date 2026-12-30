@@ -31,8 +31,8 @@ type system struct {
 
 var commandName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
 
-// recordsDir is where StackRudder keeps its own files.
-func recordsDir(env []string) string {
+// RecordsDir is where StackRudder keeps its own files.
+func RecordsDir(env []string) string {
 	if own := lookup(env, "STACKRUDDER_HOME"); own != "" {
 		return own
 	}
@@ -45,7 +45,7 @@ func systems(env []string) ([]system, error) {
 	if err := json.Unmarshal(profiles.Systems, &all); err != nil {
 		return nil, err
 	}
-	file := filepath.Join(recordsDir(env), "systems.json")
+	file := filepath.Join(RecordsDir(env), "systems.json")
 	body, err := os.ReadFile(file)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
