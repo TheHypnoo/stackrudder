@@ -5,7 +5,7 @@ bug report, a clearer example or a regression test is a good first contribution.
 
 ## Run locally
 
-Use macOS or Linux with Git, Go 1.27.5+ and the `sqlite3` CLI. From the
+Use macOS, Linux or Windows with Git, Go 1.27.5+ and the `sqlite3` CLI. From the
 repository root, try an offline example:
 
 ```sh
