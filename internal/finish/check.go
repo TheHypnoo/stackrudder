@@ -1,15 +1,20 @@
 package finish
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/TheHypnoo/stackrudder/internal/snapshot"
 )
 
 // check runs the reviewer and turns its verdict into the hook's answer.
@@ -48,7 +53,7 @@ func (e session) check(turns []turn, change string, whole bool) (answer map[stri
 		passed[extrasKey] = x
 		return report(passed), false, nil
 	case "defect":
-		body, err := json.Marshal(proof{Partial: e.partial != "", File: v.File, Test: v.test, Command: v.Command, Tree: record.Tree})
+		body, err := json.Marshal(proof{Partial: e.partial != "", File: v.File, Test: v.test, Command: v.Command, Tree: record.Tree, Head: e.tree.Head(), Branch: e.tree.Branch()})
 		if err == nil {
 			err = os.WriteFile(filepath.Join(e.dir, proofFile), body, 0o600)
 		}
@@ -110,17 +115,49 @@ func (e session) sessionModel() string {
 }
 
 // proof is the test that showed a defect, kept until the agent's fix is tried against it.
-// Tree is the code it failed on.
+// Tree is the code it failed on, and Head and Branch what was checked out then.
 type proof struct {
 	File, Test, Command, Tree string
+	Head, Branch              string
 	Partial                   bool
+}
+
+// missed tells why the test, run again, may not have tried the fix, or is empty. found is
+// when the defect was found.
+func (p proof) missed(tree snapshot.Repository, found time.Time) string {
+	for _, word := range strings.Fields(p.Command) {
+		name, program, ok := strings.Cut(word, "=")
+		if !ok || strings.ContainsAny(name, `/-"'`) {
+			if word == "env" {
+				continue
+			}
+			break // only what is set for the command: a runner such as node_modules/.bin/vitest is older too
+		}
+		path := program
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(tree.Root, path)
+		}
+		// A settings file is not a program, though on Windows LookPath takes any extension.
+		path, err := exec.LookPath(path)
+		if err != nil || runtime.GOOS == "windows" && !strings.EqualFold(filepath.Ext(path), ".exe") {
+			continue
+		}
+		if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.ModTime().Before(found) && tree.Ignored(path) {
+			return "its command runs " + program + ", which has not been built again since the defect was found"
+		}
+	}
+	// A rebase leaves the commit behind too, but stays on the branch.
+	if branch := tree.Branch(); p.Head != "" && (branch == "" || branch != p.Branch) && !tree.Contains(p.Head) {
+		return fmt.Sprintf("the checkout is now on %s, without the commit %.10s where the defect was found", cmp.Or(branch, "another commit"), p.Head)
+	}
+	return ""
 }
 
 const proofFile = "proof.json"
 
 const fixPrompt = `An engineer fixed a defect that the test in %s showed. You are in a disposable copy of the project with the fixed code and that test.
 
-Run exactly this command once from the project root. Change no file and install nothing.
+Run exactly this command once from the project root, in the foreground and with the longest timeout your tool allows. Change no file and install nothing.
 %s
 
 Answer "pass" only if the proof test ran and passed. Otherwise answer "defect", with that file, that command, one sentence with the result, no notes and an empty decision.`
@@ -133,6 +170,10 @@ func (e session) tryFix() (answer map[string]any, err error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	written, err := os.Stat(path)
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +211,10 @@ func (e session) tryFix() (answer map[string]any, err error) {
 	})
 	defer func() { answer, err = v.withLeft(answer, err) }()
 	record := Record{Session: e.Session, Tree: v.tree, CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds(), Model: strings.TrimSpace(model + " " + effort)}
-	run := lastRun(v.ran, p.Command)
+	run, missed := lastRun(v.ran, p.Command), ""
+	if run.result == runFailed {
+		missed = p.missed(e.tree, written.ModTime())
+	}
 	switch {
 	case err != nil:
 		record.Outcome, record.Reason = "error", err.Error()
@@ -178,6 +222,8 @@ func (e session) tryFix() (answer map[string]any, err error) {
 		record.Outcome, record.Reason = "error", "the test command was not run on its own"
 	case v.Verdict == "pass" && run.confirmsPass():
 		record.Outcome, record.Reason = "fixed", "the test that showed the defect passes"
+	case missed != "":
+		record.Outcome, record.Reason = "unverified", "the test failed again, but may not have tried the fix: "+missed
 	case run.result == runFailed:
 		record.Outcome, record.Reason = "not fixed", "the test that showed the defect still fails"
 	default:
@@ -192,6 +238,12 @@ func (e session) tryFix() (answer map[string]any, err error) {
 	switch record.Outcome {
 	case "fixed":
 		return report(note("the test that showed the defect passes on the fixed code.")), nil
+	case "unverified":
+		return map[string]any{"decision": "block", "systemMessage": "StackRudder: the test that showed the defect may not have tried the fix: " + missed + ".",
+			"reason": fmt.Sprintf("The test that showed the defect, %s, was run again and fails, but it may not have tried your fix: %s.\n\nCommand: %s\nOutput:\n%s\n\n"+
+				"If you fixed it, run the test yourself on the code or build that has the fix, if this task allows it, and tell the user the result, or that the fix is not confirmed. "+
+				"If you did not fix it, tell the user that in one sentence. This reminder comes once.",
+				p.File, missed, p.Command, limit(run.output, 3_000))}, nil
 	case "not fixed":
 		return map[string]any{"decision": "block", "systemMessage": "StackRudder: the test that showed the defect still fails after the fix.",
 			"reason": fmt.Sprintf("The test that showed the defect, %s, still fails on your code.\n\nCommand: %s\nOutput:\n%s\n\n"+

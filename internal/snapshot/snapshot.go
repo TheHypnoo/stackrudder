@@ -347,3 +347,24 @@ func (r Repository) Branch() string {
 	}
 	return name
 }
+
+// Head is the commit checked out, and empty before the first one.
+func (r Repository) Head() string {
+	commit, err := r.git("rev-parse", "-q", "--verify", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return commit
+}
+
+// Contains reports whether the commit checked out is commit or comes after it.
+func (r Repository) Contains(commit string) bool {
+	_, err := r.git("merge-base", "--is-ancestor", commit, "HEAD")
+	return err == nil
+}
+
+// Ignored reports whether path is a file of the checkout that Git ignores, as builds are.
+func (r Repository) Ignored(path string) bool {
+	_, err := r.git("check-ignore", "-q", "--", path)
+	return err == nil
+}
