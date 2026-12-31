@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/TheHypnoo/stackrudder/internal/system"
 )
 
 type hook struct {
@@ -103,7 +105,7 @@ func CodexTrusts(home string, hooks []string) bool {
 	var ran []string
 	files, _ := os.ReadDir(trusted(home))
 	for _, f := range files {
-		if body, err := os.ReadFile(filepath.Join(trusted(home), f.Name())); err == nil {
+		if body, err := system.ReadFile(filepath.Join(trusted(home), f.Name())); err == nil {
 			ran = append(ran, string(body))
 		}
 	}
@@ -156,7 +158,7 @@ func rememberTrust(home, event string) error {
 	}
 	_, err = f.WriteString(line)
 	if err = errors.Join(err, f.Close()); err == nil {
-		err = os.Rename(f.Name(), filepath.Join(dir, event)) // whole, even with hooks running together
+		err = system.Rename(f.Name(), filepath.Join(dir, event)) // whole, even with hooks running together
 	}
 	if err != nil {
 		_ = os.Remove(f.Name())

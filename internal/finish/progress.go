@@ -35,7 +35,7 @@ func (e session) progress(status string, active bool) error {
 	if err := errors.Join(json.NewEncoder(f).Encode(p), f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), filepath.Join(e.dir, progressFile))
+	return system.Rename(f.Name(), filepath.Join(e.dir, progressFile))
 }
 
 func (p reviewProgress) active() bool {
@@ -47,7 +47,7 @@ func (p reviewProgress) active() bool {
 
 func readProgress(dir string) (reviewProgress, error) {
 	var p reviewProgress
-	data, err := os.ReadFile(filepath.Join(dir, progressFile))
+	data, err := system.ReadFile(filepath.Join(dir, progressFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return p, nil
 	}

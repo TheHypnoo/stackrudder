@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"time"
+
+	"github.com/TheHypnoo/stackrudder/internal/system"
 )
 
 // Only clean up the ignore file marked for this work. A plain wildcard may
@@ -79,7 +81,7 @@ func (s Store) publishPreview(body []byte) error {
 	if err := errors.Join(err, f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), s.shown())
+	return system.Rename(f.Name(), s.shown())
 }
 
 func (s Store) removePreview(w *Work) error {

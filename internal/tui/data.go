@@ -13,6 +13,7 @@ import (
 
 	"github.com/TheHypnoo/stackrudder/internal/finish"
 	"github.com/TheHypnoo/stackrudder/internal/snapshot"
+	"github.com/TheHypnoo/stackrudder/internal/system"
 	"github.com/TheHypnoo/stackrudder/internal/work"
 )
 
@@ -42,7 +43,7 @@ func Works(home string) ([]Project, error) {
 	var all []Project
 	for _, f := range files {
 		var p Project
-		if body, err := os.ReadFile(f); err != nil || json.Unmarshal(body, &p.Work) != nil {
+		if body, err := system.ReadFile(f); err != nil || json.Unmarshal(body, &p.Work) != nil {
 			continue
 		}
 		name := filepath.Base(filepath.Dir(f))
