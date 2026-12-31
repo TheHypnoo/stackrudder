@@ -57,6 +57,9 @@ func start(client string, args []string) error {
 	if err := settings.Apply(records, root); err != nil {
 		return err
 	}
+	if interactive() {
+		announceUpdate(records, self, os.Stderr)
+	}
 	if err := finish.Prune(records); err != nil {
 		return err
 	}

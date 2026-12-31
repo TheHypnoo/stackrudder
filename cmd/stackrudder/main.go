@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"os"
@@ -40,6 +41,7 @@ var commands = map[string]func(invocation) int{
 	"set":     func(c invocation) int { return runSet(c.args[1:], c.out, c.stderr) },
 	"usage":   func(c invocation) int { return runUsage(c.args[1:], c.out, c.stderr) },
 	"checked": func(c invocation) int { return runChecked(c.args[1:], c.out, c.stderr) },
+	"update":  func(c invocation) int { return runUpdate(c.args[1:], c.out, c.stderr) },
 	"merge":   func(c invocation) int { return runMerge(c.args[1:], c.out, c.stderr) },
 	"doctor": func(c invocation) int {
 		if len(c.args) != 1 {
@@ -83,7 +85,8 @@ var commands = map[string]func(invocation) int{
 		}
 		return c.invalid()
 	},
-	"help": invocation.help, "--help": invocation.help, "-h": invocation.help,
+	"--version": invocation.version,
+	"help":      invocation.help, "--help": invocation.help, "-h": invocation.help,
 	"bench":    func(c invocation) int { return runBench(c.args[1:], c.in, c.out, c.stderr) },
 	"pilot":    invocation.pilot,
 	"session":  func(c invocation) int { return c.result(sessionCommand(c.args, c.out)) },
@@ -96,6 +99,11 @@ var commands = map[string]func(invocation) int{
 	"run":      live(terminal),
 	"compare":  offline(0, func(_ []string, in io.Reader, out io.Writer) error { return compare(in, out) }),
 	"replay":   invocation.replay,
+}
+
+func (c invocation) version() int {
+	fmt.Fprintln(c.out, "stackrudder", cmp.Or(version, "built from source"))
+	return 0
 }
 
 func (c invocation) help() int {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 )
 
@@ -25,6 +26,22 @@ func place(self, link string) error {
 		return fmt.Errorf("%s exists and is not a link; remove it first if it is not needed", link)
 	}
 	return os.Symlink(self, link)
+}
+
+// putRelease runs the release's own installer, which replaces only a program it installed.
+func putRelease(dir, self string) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	installed, err := filepath.EvalSymlinks(filepath.Join(home, ".local", "bin", "stackrudder"))
+	if err != nil || installed != self {
+		return fmt.Errorf("%s was not installed by the release's installer: update it the way it was installed", self)
+	}
+	if out, err := exec.Command("/bin/sh", filepath.Join(dir, "install.sh"), "--update").CombinedOutput(); err != nil {
+		return fmt.Errorf("%w: %s", err, out)
+	}
+	return nil
 }
 
 // placed reports whether link is one of place, with an error when it is something else.

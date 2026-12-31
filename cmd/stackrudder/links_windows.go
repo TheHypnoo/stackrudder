@@ -48,6 +48,30 @@ func place(self, name string) error {
 	return os.Rename(to.Name(), file)
 }
 
+// putRelease puts the new program in the place of this one and of the copies that install made.
+func putRelease(dir, self string) error {
+	home, err := stackrudderHome()
+	if err != nil {
+		return err
+	}
+	fresh := filepath.Join(dir, "stackrudder.exe")
+	if !ours(fresh) {
+		return errors.New("the release does not hold this program")
+	}
+	names := []string{strings.TrimSuffix(self, ".exe")}
+	for _, name := range adapters.Links() {
+		if copied, _ := placed(self, filepath.Join(home, "bin", name)); copied {
+			names = append(names, filepath.Join(home, "bin", name))
+		}
+	}
+	for _, name := range names {
+		if err := place(fresh, name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // placed reports whether name is one of place, with an error when it is something else.
 func placed(_, name string) (bool, error) {
 	file := name + ".exe"
