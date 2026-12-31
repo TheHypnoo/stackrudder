@@ -2,7 +2,10 @@
 # Build the release archives into a new directory. No upload or tagging.
 set -eu
 unset CDPATH
-out=${1:?usage: sh scripts/package.sh NEW_DIRECTORY}
+usage='usage: sh scripts/package.sh NEW_DIRECTORY vX.Y.Z'
+out=${1:?$usage}
+version=${2:?$usage}
+printf '%s\n' "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "$usage" >&2; exit 2; }
 mkdir "$out"
 out=$(cd "$out" && pwd)
 cd "$(dirname "$0")/.."
@@ -27,7 +30,7 @@ for os in darwin linux windows; do
         echo "Building $name"
         dir="$tmp/$name"
         mkdir "$dir"
-        GOOS=$os GOARCH=$arch go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "$dir/$program" ./cmd/stackrudder
+        GOOS=$os GOARCH=$arch go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X main.version=$version" -o "$dir/$program" ./cmd/stackrudder
         cp LICENSE "$dir/"
         if [ "$os" != windows ]; then # there the user copies the program, without a script
             cp scripts/install.sh "$dir/"

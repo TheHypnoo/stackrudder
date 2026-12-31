@@ -18,6 +18,7 @@ Set up
   stackrudder set [--project] [NAME VALUE]
   stackrudder doctor                  Check clients, settings and hooks
   stackrudder install [--servers]     Optional client links and server setup
+  stackrudder update                  Install the newest release
   stackrudder uninstall               Remove links and servers added by StackRudder
 
 More: stackrudder help session | stackrudder help research`

@@ -93,6 +93,7 @@ var Known = []Setting{
 		Choices: []string{"authority", "changes", "delegation", "risk and review", "memory", "long work"}, Means: map[string]string{
 			"risk and review": "no Risk line, so only the changed paths make a change risky", "long work": "no tracked work: long requests are not kept across sessions"}},
 	{Name: "STACKRUDDER_SKILLS_OFF", Label: "Skills left out", Group: "Instructions", Help: "Your own skills that Claude sessions do not load", Default: "none: all your skills load", List: true, Skills: true},
+	{Name: "STACKRUDDER_UPDATE_CHECK", Label: "Look for new versions", Group: "Records", Help: "Whether a launch looks for a new release on GitHub, once a day", Default: "it looks and tells you; nothing is installed", Choices: []string{"off"}, Means: map[string]string{"off": "never look"}},
 	{Name: "STACKRUDDER_WORK_DAYS", Label: "Ended work kept", Group: "Records", Help: "Days that ended tracked work is kept as a backup of the agent's memory", Default: "30 days", Examples: []string{"7", "90"}, Max: 3650},
 	{Name: "STACKRUDDER_SESSION_DAYS", Label: "Idle sessions kept", Group: "Records", Help: "Days that the state of an idle session is kept", Default: "7 days", Examples: []string{"3", "30"}, Max: 365},
 	{Name: "STACKRUDDER_REVIEW_MINUTES", Label: "Longest check", Group: "Final check", Help: "Longest a final check may run, in minutes", Default: "20 minutes; 40 for Claude on a risky or large change; 60 in an Orca worker", Examples: []string{"10", "40"}, Max: 60},

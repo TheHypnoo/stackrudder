@@ -23,7 +23,7 @@ jobs:
       - run: go test ./...
       - run: sh scripts/test-install.sh
       - run: sh scripts/test-download.sh
-      - run: sh scripts/package.sh dist
+      - run: sh scripts/package.sh dist "$GITHUB_REF_NAME"
       - name: Verify the reviewed formula and release notes
         run: |
           sh scripts/formula.sh "$GITHUB_REF_NAME" dist > "$RUNNER_TEMP/stackrudder.rb"
