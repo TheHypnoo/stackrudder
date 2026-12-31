@@ -70,6 +70,11 @@ tests in the output of pytest, unittest, Vitest, Jest, Mocha, Bun, Cargo, Node
 (TAP or spec) and `go test -v`. Skips or unfamiliar summaries can leave a fix
 unconfirmed. **Confirming one fix is not another full review.**
 
+A test that fails again counts as `unverified`, not `not fixed`, when it may
+not have tried the fix: its command sets a program that was built before the
+defect was found, such as `APP=target/app`, or the checkout moved to a branch
+without that commit.
+
 Use `stackrudder checked HEAD` to query the latest local result matching the
 commit's Git tree. Exit 0 requires a non-partial `pass` or `fixed`; 1 means
 a partial check, no match, another
