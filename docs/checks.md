@@ -65,9 +65,9 @@ For pytest, a defect requires exit 1 and a reported test failure. A
 [selection with no tests](https://docs.pytest.org/en/stable/reference/exit-codes.html)
 is inconclusive, not a defect.
 
-A zero exit status alone cannot confirm a fix. Recognized evidence includes
-a positive pytest-style count, Node TAP or spec counters, and individual Go
-passes with `go test -v`. Skips or unfamiliar summaries can leave a fix
+A zero exit status alone cannot confirm a fix. StackRudder looks for passed
+tests in the output of pytest, unittest, Vitest, Jest, Mocha, Bun, Cargo, Node
+(TAP or spec) and `go test -v`. Skips or unfamiliar summaries can leave a fix
 unconfirmed. **Confirming one fix is not another full review.**
 
 Use `stackrudder checked HEAD` to query the latest local result matching the
