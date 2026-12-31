@@ -5,12 +5,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/TheHypnoo/stackrudder/internal/fake"
 )
 
 // A test that fails again may have run a program from before the fix, or the code of
 // another branch. That is not a fix that failed.
 func TestRerunTellsWhetherItRanTheFix(t *testing.T) {
-	const program = "target/app"
+	program := filepath.ToSlash(fake.File("target", "app"))
 	for name, tc := range map[string]struct {
 		command string
 		fix     func(t *testing.T, p project, git func(...string))
@@ -23,6 +25,7 @@ func TestRerunTellsWhetherItRanTheFix(t *testing.T) {
 		}, "not fixed", ""},
 		"tracked script": {"APP=a.go check it", nil, "not fixed", ""},
 		"no program":     {"MODE=fast check it", nil, "not fixed", ""},
+		"settings file":  {"ENV_FILE=target/env.test check it", nil, "not fixed", ""},
 		"other branch": {"check it", func(_ *testing.T, _ project, git func(...string)) {
 			git("commit", "-qam", "fix")
 			git("switch", "-q", "-c", "other", "first")
@@ -54,6 +57,10 @@ func TestRerunTellsWhetherItRanTheFix(t *testing.T) {
 			git("add", "-A")
 			git("commit", "-qm", "work")
 			p.write(program, "old build")
+			if err := os.Chmod(filepath.Join(p.dir, program), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			p.write("target/env.test", "MODE=test")
 
 			p.hook("prompt", map[string]any{"prompt": "Add B"})
 			p.write("b.go", "package a // new\n")

@@ -16,7 +16,7 @@ import (
 type Record struct {
 	Partial   bool      `json:"partial,omitempty"` // does not satisfy the final merge check
 	Session   string    `json:"session"`
-	Outcome   string    `json:"outcome"` // pass, unverified, defect, unproven or error; fixed or not fixed for a fix tried against the defect's test
+	Outcome   string    `json:"outcome"` // pass, unverified, defect, unproven or error; fixed, not fixed or unverified for a fix tried against the defect's test
 	Reason    string    `json:"reason,omitempty"`
 	Notes     []string  `json:"notes,omitempty"`
 	Decisions []string  `json:"decisions,omitempty"` // design problems for the user to decide on

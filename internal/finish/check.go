@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -134,6 +135,10 @@ func (p proof) missed(tree snapshot.Repository, found time.Time) string {
 		path := program
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(tree.Root, path)
+		}
+		path, err := exec.LookPath(path) // a settings file is not a program
+		if err != nil {
+			continue
 		}
 		if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.ModTime().Before(found) && tree.Ignored(path) {
 			return "its command runs " + program + ", which has not been built again since the defect was found"
