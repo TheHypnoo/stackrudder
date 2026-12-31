@@ -2084,7 +2084,11 @@ func TestProofSummary(t *testing.T) {
 		"unittest expected": {"Ran 1 test in 0.000s\n\nOK (expected failures=1)", false},
 		"unittest empty":    {"Ran 0 tests in 0.000s\n\nNO TESTS RAN", false},
 		"counters":          {"[1/1] PASS  language/class/stackrudder_proof\n\npass=1\nsnapshot matches", true},
-		"counters mixed":    {"pass=1, skipped=1", false},
+		"counters skipped":  {"pass=1\nskipped=1", false},
+		"counters skip":     {"pass=1\nskip=1", false},
+		"counters failed":   {"pass=1\nfail=1", false},
+		"counters named":    {"pass=1\nparity_fail=1", false},
+		"counters at zero":  {"pass=1\nskip=0\nfail=0", true},
 		"prose":             {"1 pass through the loop\nTests are fine", false},
 	} {
 		t.Run(name, func(t *testing.T) {

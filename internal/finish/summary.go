@@ -51,5 +51,5 @@ var (
 
 	incomplete = regexp.MustCompile(`(?im)\b[1-9][0-9]* (skip|skipped|todo|xfailed|xpassed|ignored|pending|failed|errors?)\b|` +
 		`^\s*[#ℹ] (skipped|todo|cancelled|fail) [1-9]|# (SKIP|TODO)\b|` +
-		`^\s*--- (SKIP|FAIL):|\bno (tests (ran|collected|to run)|test files)\b|\bran 0 tests\b|\bskipped=[1-9]`)
+		`^\s*--- (SKIP|FAIL):|\bno (tests (ran|collected|to run)|test files)\b|\bran 0 tests\b|\b(skip|skipped|todo|pending|ignored|errors?|\w*fail\w*)=[1-9]`)
 )
