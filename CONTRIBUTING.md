@@ -79,8 +79,8 @@ alone doesn't enable interactive sessions.
 ## Package a release
 
 From a clean source checkout, run `sh scripts/test-install.sh` and then
-`sh scripts/package.sh dist` with a **new** output directory. This builds
-all four archives and their SHA-256 manifest locally, without publishing.
+`sh scripts/package.sh dist v0.3.0` with a **new** output directory. This builds
+the archives and their SHA-256 manifest locally, without publishing.
 
 Before tagging, update the release notes in `docs/releases/` and generate the
 formula from the actual archives, e.g.:

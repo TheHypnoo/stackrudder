@@ -57,6 +57,9 @@ var commands = map[string]func(invocation) int{
 		if len(c.args) == 2 && (c.args[1] == "--session" || c.args[1] == "status") {
 			return runReview(c.args[1], c.out, c.stderr)
 		}
+		if len(c.args) == 2 && !strings.HasPrefix(c.args[1], "-") {
+			return runReviewPull(c.args[1], c.out, c.stderr)
+		}
 		return c.invalid()
 	},
 	"hook": func(c invocation) int {

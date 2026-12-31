@@ -33,6 +33,19 @@ review work in progress without closing it. Ask for the status with
 A failing test goes back to the agent. A passing review means no defect
 was demonstrated, not that every test ran. [Read the outcomes](checks.md).
 
+## Merge with one approval
+
+Once you approve merging a pull request, the agent can run
+`stackrudder merge PR COMMIT` and finish. StackRudder waits for the CI in the
+background, even after the session closes, and merges only that commit. If a
+check fails, no check runs or someone pushes again, it doesn't merge. A desktop
+notification tells you the result.
+
+`stackrudder merge` lists what waits and `--cancel PR` stops it. Add `--squash`
+or `--rebase` for another method. The wait ends after 3 hours or if the
+computer restarts. Permission rules you wrote for `gh pr merge` don't cover
+this command: add `Bash(stackrudder merge *)` to them.
+
 ## Resume or inspect
 
 - **Resume:** start a supported client through StackRudder in the same checkout.
@@ -42,7 +55,8 @@ was demonstrated, not that every test ran. [Read the outcomes](checks.md).
   In first-run setup, `n` continues and Esc skips the rest.
 - **Inspect usage:** `stackrudder usage 14` shows recent activity. Omit the
   number for seven days. Costs and tokens from transcripts cover entire
-  sessions; older checks without dates are flagged separately.
+  sessions; older checks without dates are flagged separately. It also shows
+  what each reviewer found and cost, for reviews from v0.3.0 on.
 
 [Client setup and troubleshooting](setup.md) · [Settings](settings.md) ·
 [Contributing](../CONTRIBUTING.md)

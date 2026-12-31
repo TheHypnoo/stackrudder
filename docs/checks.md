@@ -81,6 +81,26 @@ a partial check, no match, another
 outcome or a read error; 2 means invalid arguments or revision. Uncommitted
 edits aren't part of HEAD.
 
+## Problems you decide to leave
+
+When you tell the agent to leave a real defect or design decision, it can keep
+your choice with `stackrudder accept 'the problem and why it stays'`. Later
+reviews of that project, in any of its worktrees, are told not to raise it
+again unless a change makes it worse. `stackrudder accept` lists them and
+`--forget N` removes one. The list is local and isn't shared with your team.
+
+## Review a pull request
+
+`stackrudder review 123` reviews a GitHub pull request, including one from
+somebody else, and prints the result with the failing test. It needs `gh`.
+The code goes to a temporary clone: your checkout and branches don't change
+and nothing is published. The command exits with 0 only for a `pass`.
+
+The pull request's own hooks, client settings and instructions aren't loaded,
+and its tests run in the client's sandbox. Claude has no sandbox on Windows,
+so use Codex there. Dependencies that Git ignores, such as `node_modules`,
+aren't in the clone: without them the reviewer may only be able to read.
+
 ## What stays on disk
 
 StackRudder keeps requests, task records and snapshots under

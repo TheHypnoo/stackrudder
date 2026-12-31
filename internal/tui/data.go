@@ -81,13 +81,13 @@ func Checks(home string) ([]finish.Record, error) {
 }
 
 // MarkChanged returns the records with Changed set on the newest check of each checkout
-// whose code differs since. Reading a large checkout takes seconds, so they run together.
+// whose code differs since; a pull request was reviewed in none. Reading a large checkout takes seconds, so they run together.
 func MarkChanged(records []finish.Record) []finish.Record {
 	all := slices.Clone(records)
 	var wg sync.WaitGroup
 	seen := map[string]bool{}
 	for i, r := range all {
-		if r.Tree == "" || seen[r.Root] {
+		if r.Tree == "" || r.Root == "" || seen[r.Root] {
 			continue
 		}
 		seen[r.Root] = true

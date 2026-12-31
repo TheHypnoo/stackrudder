@@ -36,6 +36,15 @@ binary, writes only to `~/.local/bin` and never edits shell startup files.
 No Go, network connection or administrator privileges are needed after
 download. The macOS binaries aren't notarized.
 
+## Update
+
+From v0.3.0, `stackrudder update` downloads the newest release, verifies its
+checksum and replaces the installed program. Homebrew installs and source
+builds are told how to update instead. Once a day a launch asks GitHub which
+release is the newest and tells you if yours is older; it sends nothing about
+you and installs nothing. Turn it off with
+`stackrudder set STACKRUDDER_UPDATE_CHECK off`.
+
 ## Homebrew and Linux
 
 These online paths require a published release accessible to the downloader.
@@ -84,8 +93,9 @@ stackrudder doctor
 ```
 
 The last `Path` line only affects that terminal. Add the folder to your user `Path` to keep
-it. The program isn't signed. To update, close your sessions and repeat the steps. If you use
-`stackrudder install`, run it again too: it makes copies here instead of links.
+it. The program isn't signed. To update, run `stackrudder
+update`, which also replaces the copies that `stackrudder install` makes here instead of links.
+From v0.2.0, repeat the steps above instead, and run `stackrudder install` again if you use it.
 
 What differs on Windows:
 

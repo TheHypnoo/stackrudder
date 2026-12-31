@@ -97,9 +97,10 @@ func runMerge(args []string, out, stderr io.Writer) int {
 }
 
 type pull struct {
-	URL, State string
-	Commit     string `json:"headRefOid"`
-	Draft      bool   `json:"isDraft"`
+	URL, State, Title, Body string
+	Commit                  string `json:"headRefOid"`
+	Base                    string `json:"baseRefOid"`
+	Draft                   bool   `json:"isDraft"`
 }
 
 func gh(args ...string) ([]byte, error) {
@@ -115,7 +116,7 @@ func viewPull(pr string) (p pull, err error) {
 	if strings.HasPrefix(pr, "-") {
 		return p, fmt.Errorf("%q is not a pull request", pr)
 	}
-	body, err := gh("pr", "view", pr, "--json", "url,state,headRefOid,isDraft")
+	body, err := gh("pr", "view", pr, "--json", "url,state,title,body,headRefOid,baseRefOid,isDraft")
 	if err != nil {
 		return p, err
 	}

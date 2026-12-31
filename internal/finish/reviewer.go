@@ -81,6 +81,11 @@ func (e session) reviewer(client, input, model, effort string, deep bool, setup 
 	if err != nil {
 		return verdict{}, 0, err
 	}
+	if e.foreign {
+		if args, err = foreignArgs(client, args); err != nil {
+			return verdict{}, 0, err
+		}
+	}
 	if model != "" {
 		args = append(args, "--model", model)
 	}

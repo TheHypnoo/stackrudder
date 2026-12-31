@@ -13,6 +13,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/TheHypnoo/stackrudder/internal/finish"
 	"github.com/TheHypnoo/stackrudder/internal/settings"
 	"github.com/TheHypnoo/stackrudder/internal/snapshot"
 )
@@ -214,6 +215,10 @@ func TestChecksTellWhenTheCodeChanged(t *testing.T) {
 	put(t, filepath.Join(repo, "a.go"), "package a // later\n")
 	if !MarkChanged(checks)[0].Changed {
 		t.Fatalf("a later change went unseen: %+v", checks)
+	}
+	t.Chdir(repo) // a reviewed pull request is not this checkout
+	if MarkChanged([]finish.Record{{Tree: tree, Session: "pull-x"}})[0].Changed {
+		t.Error("a pull request reads as changed")
 	}
 	// The interface shows the checks at once and marks them when the trees are read.
 	m := press(New(home, Actions{}), "2").(Model)

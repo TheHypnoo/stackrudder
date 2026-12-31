@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
@@ -220,7 +221,7 @@ func (m Model) checkDetail(r finish.Record) []string {
 	if !r.At.IsZero() {
 		when = r.At.Local().Format("2006-01-02 15:04")
 	}
-	lines := []string{outcome[r.Outcome].Render(r.Outcome) + dim.Render(fmt.Sprintf("  %s · %s · %.0f s · $%.3f", when, base(r.Root), r.Seconds, r.CostUSD))}
+	lines := []string{outcome[r.Outcome].Render(r.Outcome) + dim.Render(fmt.Sprintf("  %s · %s · %.0f s · $%.3f", when, base(cmp.Or(r.Root, r.Session)), r.Seconds, r.CostUSD))}
 	if r.Partial {
 		lines = append(lines, dim.Render("Partial review · work still open at review time"))
 	}
