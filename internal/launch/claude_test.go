@@ -101,8 +101,7 @@ func TestGentleIsReplacedForTheSession(t *testing.T) {
 	if len(s.settings.Excludes) != 1 || filepath.Base(s.settings.Excludes[0]) != "CLAUDE.md" || s.settings.OutputStyle != "default" {
 		t.Errorf("%+v", s.settings)
 	}
-	hook := fake.Shell("gentle-ai review stop-hook")
-	hook.Env = s.env
+	hook := fake.Shell("gentle-ai review stop-hook", s.env...)
 	if out, err := hook.Output(); err != nil || len(out) != 0 {
 		t.Errorf("hook printed %q, %v", out, err)
 	}
@@ -160,8 +159,7 @@ func TestSessionFindsTheseCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := fake.Shell("stackrudder work note 'two words'")
-	command.Env = env
+	command := fake.Shell("stackrudder work note 'two words'", env...)
 	if out, err := command.Output(); err != nil || string(out) != "work note two words\n" {
 		t.Errorf("%q, %v", out, err)
 	}
@@ -365,8 +363,7 @@ func TestAnySystemCanBeDescribed(t *testing.T) {
 	if text := string(instructions); !strings.Contains(text, "mine") || strings.Contains(text, "THEIRS") {
 		t.Error("the system's text is still there, or the user's is gone")
 	}
-	hook := fake.Shell("other-cli --anything")
-	hook.Env = env
+	hook := fake.Shell("other-cli --anything", env...)
 	if out, err := hook.Output(); err != nil || len(out) != 0 {
 		t.Errorf("its hooks still run: %q, %v", out, err)
 	}

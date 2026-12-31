@@ -38,13 +38,13 @@ func run() (int, error) {
 		args += " '" + strings.ReplaceAll(a, "'", `'\''`) + "'"
 	}
 	// Git's shells share one /tmp, the TEMP of the first that starts, and a test may remove its
-	// own. So they start with a folder that stays, and the script gets the test's.
+	// own or give none. So they start with a folder that stays, and the script gets the test's.
 	env := os.Environ()
 	for _, name := range []string{"TEMP", "TMP"} {
 		if own := os.Getenv(name); own != "" {
 			args += "\nexport " + name + "='" + strings.ReplaceAll(filepath.ToSlash(own), "'", `'\''`) + "'"
-			env = append(env, name+"="+filepath.Join(os.Getenv("SystemRoot"), "Temp"))
 		}
+		env = append(env, name+"="+filepath.Join(os.Getenv("SystemRoot"), "Temp"))
 	}
 	whole := fmt.Sprint(self, ".", os.Getpid(), ".sh")
 	defer os.Remove(whole)
