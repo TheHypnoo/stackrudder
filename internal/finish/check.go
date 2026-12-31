@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -136,8 +137,9 @@ func (p proof) missed(tree snapshot.Repository, found time.Time) string {
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(tree.Root, path)
 		}
-		path, err := exec.LookPath(path) // a settings file is not a program
-		if err != nil {
+		// A settings file is not a program, though on Windows LookPath takes any extension.
+		path, err := exec.LookPath(path)
+		if err != nil || runtime.GOOS == "windows" && !strings.EqualFold(filepath.Ext(path), ".exe") {
 			continue
 		}
 		if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.ModTime().Before(found) && tree.Ignored(path) {
