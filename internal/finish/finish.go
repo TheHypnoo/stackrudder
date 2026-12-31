@@ -143,6 +143,7 @@ type session struct {
 	tree    snapshot.Repository
 	work    work.Store
 	partial string // instructions only for an explicitly requested review of unfinished work
+	foreign bool   // the code comes from a pull request, whose settings must not run
 	known   string // what the user decided to leave, for the reviewer
 }
 

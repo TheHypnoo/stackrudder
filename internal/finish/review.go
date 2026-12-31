@@ -110,6 +110,9 @@ func (e session) review(client string, turns []turn, change, model, effort strin
 	if scope == "" {
 		scope = "Another engineer worked on the request below and reports it as finished."
 	}
+	if e.foreign {
+		scope = pullScope
+	}
 	return e.reviewer(client, fmt.Sprintf(reviewPrompt, scope, conversation.String(), change)+focus(change)+e.known, model, effort, deep, nil)
 }
 

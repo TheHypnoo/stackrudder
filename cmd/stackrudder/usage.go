@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/TheHypnoo/stackrudder/internal/finish"
@@ -42,7 +43,6 @@ func usageReport(home string, days int, out io.Writer) error {
 	}
 	if len(sessions) == 0 {
 		fmt.Fprintf(out, "No StackRudder session in the last %d %s.\n", days, plural(days, "day"))
-		return nil
 	}
 	in := map[string]bool{}
 	var requests, interrupted, tokens int
@@ -60,9 +60,11 @@ func usageReport(home string, days int, out io.Writer) error {
 			costs = append(costs, u.CostUSD)
 		}
 	}
-	fmt.Fprintf(out, "StackRudder in the last %d %s: %d %s, %d %s\n", days, plural(days, "day"), len(sessions), plural(len(sessions), "session"), requests, plural(requests, "request"))
-	fmt.Fprintf(out, "Interrupted: %d %s (%.0f%%), when a new request came before the previous one ended\n", interrupted, plural(interrupted, "request"), 100*float64(interrupted)/float64(max(requests, 1)))
-	fmt.Fprintf(out, "Agent working time: %.1f min per request, %.0f min per session (median)\n", seconds/60/float64(max(requests, 1)), median(perSession))
+	if len(sessions) > 0 {
+		fmt.Fprintf(out, "StackRudder in the last %d %s: %d %s, %d %s\n", days, plural(days, "day"), len(sessions), plural(len(sessions), "session"), requests, plural(requests, "request"))
+		fmt.Fprintf(out, "Interrupted: %d %s (%.0f%%), when a new request came before the previous one ended\n", interrupted, plural(interrupted, "request"), 100*float64(interrupted)/float64(max(requests, 1)))
+		fmt.Fprintf(out, "Agent working time: %.1f min per request, %.0f min per session (median)\n", seconds/60/float64(max(requests, 1)), median(perSession))
+	}
 	if len(costs) > 0 {
 		fmt.Fprintf(out, "Cost: $%.2f in Claude Code at API prices (full sessions), $%.2f per session (median)\n", cost, median(costs))
 	}
@@ -78,7 +80,7 @@ func usageReport(home string, days int, out io.Writer) error {
 	var checkCost float64
 	var times []float64
 	for _, r := range records {
-		if !in[r.Session] || !r.At.IsZero() && r.At.Before(since) {
+		if !in[r.Session] && !strings.HasPrefix(r.Session, finish.PullSession) || !r.At.IsZero() && r.At.Before(since) {
 			continue
 		}
 		if r.At.IsZero() {
@@ -98,6 +100,9 @@ func usageReport(home string, days int, out io.Writer) error {
 			t.add(one, slices.Concat(r.Reviewers[:i:i], r.Reviewers[i+1:]))
 		}
 		times = append(times, r.Seconds)
+	}
+	if checks == 0 && len(sessions) == 0 {
+		return nil
 	}
 	if checks == 0 {
 		fmt.Fprintln(out, "Checks: none")

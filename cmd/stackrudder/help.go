@@ -13,6 +13,7 @@ Inspect
   stackrudder usage [DAYS]            Recent activity (default: 7 days)
   stackrudder checked REV             Did the last check of this Git tree pass?
   stackrudder merge [PR COMMIT]       Merge that commit once its CI passes, or list
+  stackrudder review PR               Review a pull request without checking it out
 
 Set up
   stackrudder set [--project] [NAME VALUE]
