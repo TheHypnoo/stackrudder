@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/TheHypnoo/stackrudder/internal/finish"
+	platform "github.com/TheHypnoo/stackrudder/internal/system"
 	"github.com/TheHypnoo/stackrudder/internal/work"
 	"github.com/TheHypnoo/stackrudder/profiles"
 )
@@ -428,5 +429,5 @@ func write(path string, body []byte, mode fs.FileMode) error {
 	if err := errors.Join(err, f.Chmod(mode), f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), path)
+	return platform.Rename(f.Name(), path)
 }

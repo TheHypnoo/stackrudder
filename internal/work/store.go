@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/TheHypnoo/stackrudder/internal/snapshot"
+	"github.com/TheHypnoo/stackrudder/internal/system"
 )
 
 // Store holds the work of one checkout, as one session sees it.
@@ -82,7 +83,7 @@ func (s Store) Active() (*Work, error) {
 }
 
 func read(path string, into any) (bool, error) {
-	body, err := os.ReadFile(path)
+	body, err := system.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
@@ -104,7 +105,7 @@ func write(path string, v any) error {
 	if err := os.WriteFile(path+".new", body, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(path+".new", path)
+	return system.Rename(path+".new", path)
 }
 
 // locked runs fn alone: hooks and commands of one session can overlap.
@@ -192,7 +193,7 @@ func (s Store) Archive(outcome string) error {
 		if err := write(s.file(), w); err != nil {
 			return err
 		}
-		if err := os.Rename(s.file(), filepath.Join(s.dir, "ended-"+time.Now().UTC().Format("20060102-150405.000")+".json")); err != nil {
+		if err := system.Rename(s.file(), filepath.Join(s.dir, "ended-"+time.Now().UTC().Format("20060102-150405.000")+".json")); err != nil {
 			return err
 		}
 		return s.removePreview(w)
