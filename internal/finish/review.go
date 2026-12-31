@@ -93,7 +93,7 @@ Command: %s
 Output:
 %s
 
-Judge it against the user's request. If it shows something the request asks for, or that existing users rely on, add the test to the project in its usual place and style, under a name of its own, fix the cause and run the affected tests. If it asks for more than that, leave the code as it is and tell the user in one sentence. When you stop, StackRudder puts its file back beside yours and runs it again on your code, so the two must not clash.`,
+Judge it against the user's request. If it shows something the request asks for, or that existing users rely on, add the test to the project in its usual place and style, under a name of its own, fix the cause and run the affected tests. If it asks for more than that, leave the code as it is and tell the user in one sentence. Only if the user then decides to leave a real problem, run stackrudder accept 'the problem and why it stays', so that later reviews do not raise it again. When you stop, StackRudder puts its file back beside yours and runs it again on your code, so the two must not clash.`,
 		v.Reason, v.File, "```\n"+v.test+"\n```", v.Command, limit(v.output, 3_000))
 }
 
@@ -109,7 +109,7 @@ func (e session) review(client string, turns []turn, change, model, effort strin
 	if scope == "" {
 		scope = "Another engineer worked on the request below and reports it as finished."
 	}
-	return e.reviewer(client, fmt.Sprintf(reviewPrompt, scope, conversation.String(), change)+focus(change), model, effort, deep, nil)
+	return e.reviewer(client, fmt.Sprintf(reviewPrompt, scope, conversation.String(), change)+focus(change)+e.known, model, effort, deep, nil)
 }
 
 // ownClient is the client the session runs in.

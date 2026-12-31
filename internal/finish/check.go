@@ -24,6 +24,7 @@ func (e session) check(turns []turn, change string, whole bool) (answer map[stri
 	if err := e.progress("preparing", true); err != nil {
 		return nil, false, err
 	}
+	e.known, _ = known(filepath.Dir(e.logs), e.tree.Root) // without it a review only repeats what the user knows
 	started := time.Now()
 	v, cost, model, err := e.reviewAll(turns, change, whole)
 	defer func() { answer, err = v.withLeft(answer, err) }()
