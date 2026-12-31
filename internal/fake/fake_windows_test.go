@@ -44,3 +44,27 @@ func TestProgramsDoNotShareTheirTemp(t *testing.T) {
 		t.Errorf("%q %v", got, err)
 	}
 }
+
+// The same goes for a shell whose environment names no folder at all.
+func TestShellWithoutTempKeepsTheirs(t *testing.T) {
+	first := Shell("echo up; read -r end", "USERPROFILE=/nowhere")
+	in, err := first.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := first.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer first.Wait()
+	defer in.Close()
+	if _, err := bufio.NewReader(out).ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Shell("echo hello").CombinedOutput(); err != nil || string(got) != "hello\n" {
+		t.Errorf("%q %v", got, err)
+	}
+}

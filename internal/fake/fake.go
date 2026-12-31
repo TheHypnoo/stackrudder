@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -106,8 +107,15 @@ func HomeEntry(dir string) string {
 	return "HOME=" + dir
 }
 
-// Shell runs an sh script.
-func Shell(script string) *exec.Cmd { return exec.Command(shell, "-c", script) }
+// Shell runs an sh script, with env if there is one.
+func Shell(script string, env ...string) *exec.Cmd {
+	cmd := exec.Command(shell, "-c", script)
+	if cmd.Env = env; len(env) > 0 && runtime.GOOS == "windows" { // the stub tells why
+		temp := filepath.Join(os.Getenv("SystemRoot"), "Temp")
+		cmd.Env = append(slices.Clone(env), "TEMP="+temp, "TMP="+temp)
+	}
+	return cmd
+}
 
 // Link makes a symbolic link, or skips the test where the user may not.
 func Link(t testing.TB, from, to string) {
