@@ -40,6 +40,7 @@ var commands = map[string]func(invocation) int{
 	"set":     func(c invocation) int { return runSet(c.args[1:], c.out, c.stderr) },
 	"usage":   func(c invocation) int { return runUsage(c.args[1:], c.out, c.stderr) },
 	"checked": func(c invocation) int { return runChecked(c.args[1:], c.out, c.stderr) },
+	"merge":   func(c invocation) int { return runMerge(c.args[1:], c.out, c.stderr) },
 	"doctor": func(c invocation) int {
 		if len(c.args) != 1 {
 			return c.invalid()

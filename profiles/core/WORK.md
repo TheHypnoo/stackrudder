@@ -16,3 +16,6 @@ run `stackrudder review` (add `--session` for the second option) and stop;
 do not start a reviewer yourself. That requests a check, not proof it started.
 For progress use `stackrudder review status`, not another request. A partial
 review leaves unfinished tasks open.
+
+When the user approves merging a pull request, `stackrudder merge PR COMMIT` waits
+for its CI in the background and merges only that commit.
