@@ -26,17 +26,9 @@ func (e session) check(turns []turn, change string, whole bool) (answer map[stri
 	}
 	e.known, _ = known(filepath.Dir(e.logs), e.tree.Root) // without it a review only repeats what the user knows
 	started := time.Now()
-	v, cost, model, err := e.reviewAll(turns, change, whole)
+	v, each, err := e.reviewAll(turns, change, whole)
 	defer func() { answer, err = v.withLeft(answer, err) }()
-	record := Record{Session: e.Session, Tree: v.tree, Outcome: v.Verdict, Reason: v.Reason, Notes: v.Notes, Decisions: v.decisions, CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds(), Model: model}
-	if v.Verdict == "defect" {
-		record.File, record.Command = v.File, v.Command
-	}
-	if err != nil {
-		record.Outcome, record.Reason = "error", err.Error()
-	} else if v.Verdict == "pass" && !v.looked { // a sandbox that denied everything is not a review
-		record.Outcome = "unverified"
-	}
+	record := e.record(v, each, started, err)
 	if err := e.receipt(&record); err != nil {
 		return nil, false, err
 	}

@@ -113,3 +113,22 @@ func TestResumedSessionKeepsItsTotals(t *testing.T) {
 		t.Errorf("got %+v", all)
 	}
 }
+
+func TestEachReviewerIsRecorded(t *testing.T) {
+	p := setup(t, "case \"$*\" in *--sandbox*)\n"+deciding("codex", "defect", empty, "")+"\n;;\n*)\n"+deciding("claude", "pass", empty, "")+"\n;;\nesac")
+	t.Setenv("STACKRUDDER_REVIEWER", "both")
+	p.hook("prompt", map[string]any{"prompt": "Add B"})
+	p.write("b.go", "package a // new\n")
+	p.hook("stop", map[string]any{"last_assistant_message": "Added B"})
+	got, err := Last(p.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]string{}
+	for _, one := range got.Reviewers {
+		found[one.Client] = one.Outcome
+	}
+	if got.Outcome != "defect" || len(found) != 2 || found["claude"] != "pass" || found["codex"] != "defect" {
+		t.Errorf("got %+v", got)
+	}
+}

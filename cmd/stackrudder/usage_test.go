@@ -72,3 +72,29 @@ func TestUsageAcrossWindow(t *testing.T) {
 		}
 	}
 }
+
+func TestEachReviewerInUsage(t *testing.T) {
+	home := t.TempDir()
+	if err := os.Mkdir(filepath.Join(home, "checks"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	put(t, home, "checks/usage.jsonl", `{"session":"a","requests":1,"seconds":60,"at":"`+now+`"}`)
+	put(t, home, "checks/checks.jsonl", strings.Join([]string{
+		`{"session":"a","outcome":"defect","at":"` + now + `","reviewers":[{"client":"claude","outcome":"defect","cost_usd":1,"seconds":10},{"client":"codex","outcome":"pass","tokens":500,"seconds":40}]}`,
+		`{"session":"a","outcome":"defect","at":"` + now + `","reviewers":[{"client":"claude","outcome":"defect","cost_usd":2,"seconds":30},{"client":"codex","outcome":"defect","tokens":700,"seconds":60}]}`,
+		`{"session":"a","outcome":"pass","at":"` + now + `"}`, // from before each reviewer was kept
+	}, "\n"))
+	var out bytes.Buffer
+	if err := usageReport(home, 7, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Reviewer claude: 2 reviews, 2 proven defects (1 that the other reviewer passed), $3.00 ($1.50 per defect), 20 s each (median)\n",
+		"Reviewer codex: 2 reviews, 1 proven defect, 1200 tokens, 50 s each (median)\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, out.String())
+		}
+	}
+}

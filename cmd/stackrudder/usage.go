@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"time"
@@ -72,7 +73,7 @@ func usageReport(home string, days int, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	outcomes := map[string]int{}
+	outcomes, reviewers := map[string]int{}, map[string]*reviewerTotals{}
 	var checks, notes, decisions, undated int
 	var checkCost float64
 	var times []float64
@@ -88,6 +89,14 @@ func usageReport(home string, days int, out io.Writer) error {
 		notes += len(r.Notes)
 		decisions += len(r.Decisions)
 		checkCost += r.CostUSD
+		for i, one := range r.Reviewers {
+			t := reviewers[one.Client]
+			if t == nil {
+				t = &reviewerTotals{}
+				reviewers[one.Client] = t
+			}
+			t.add(one, slices.Concat(r.Reviewers[:i:i], r.Reviewers[i+1:]))
+		}
 		times = append(times, r.Seconds)
 	}
 	if checks == 0 {
@@ -104,10 +113,50 @@ func usageReport(home string, days int, out io.Writer) error {
 		}
 	}
 	fmt.Fprintf(out, "Checks: %d (%s), $%.2f, %.0f s each (median), %d %s, %d design %s\n", checks, kinds, checkCost, median(times), notes, plural(notes, "note"), decisions, plural(decisions, "decision"))
+	for _, client := range slices.Sorted(maps.Keys(reviewers)) {
+		fmt.Fprintln(out, "Reviewer "+client+": "+reviewers[client].String())
+	}
 	if undated > 0 {
 		fmt.Fprintf(out, "Includes %d undated %s from active sessions.\n", undated, plural(undated, "check"))
 	}
 	return nil
+}
+
+// reviewerTotals tells whether a reviewer is worth what it costs.
+type reviewerTotals struct {
+	reviews, defects, missed, tokens int // missed are its defects that the other reviewer passed
+	cost                             float64
+	seconds                          []float64
+}
+
+func (t *reviewerTotals) add(one finish.Reviewed, others []finish.Reviewed) {
+	t.reviews++
+	t.cost += one.CostUSD
+	t.tokens += one.Tokens
+	t.seconds = append(t.seconds, one.Seconds)
+	if one.Outcome == "defect" {
+		t.defects++
+		if slices.ContainsFunc(others, func(o finish.Reviewed) bool { return o.Outcome == "pass" }) {
+			t.missed++
+		}
+	}
+}
+
+func (t *reviewerTotals) String() string {
+	text := fmt.Sprintf("%d %s, %d proven %s", t.reviews, plural(t.reviews, "review"), t.defects, plural(t.defects, "defect"))
+	if t.missed > 0 {
+		text += fmt.Sprintf(" (%d that the other reviewer passed)", t.missed)
+	}
+	if t.cost > 0 {
+		text += fmt.Sprintf(", $%.2f", t.cost)
+		if t.defects > 0 {
+			text += fmt.Sprintf(" ($%.2f per defect)", t.cost/float64(t.defects))
+		}
+	}
+	if t.tokens > 0 {
+		text += fmt.Sprintf(", %d tokens", t.tokens)
+	}
+	return text + fmt.Sprintf(", %.0f s each (median)", median(t.seconds))
 }
 
 func median(values []float64) float64 {
