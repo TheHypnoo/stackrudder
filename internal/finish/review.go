@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/TheHypnoo/stackrudder/internal/work"
 )
@@ -148,25 +149,25 @@ func reviewers(deep bool) []string {
 }
 
 // reviewAll runs each reviewer at once, each in its own copy. A defect one of them proves
-// wins over the others' pass; the record names every model and counts every cost.
-func (e session) reviewAll(turns []turn, change string, whole bool) (verdict, float64, string, error) {
+// wins over the others' pass. It also returns what each of them did.
+func (e session) reviewAll(turns []turn, change string, whole bool) (verdict, []Reviewed, error) {
 	type result struct {
-		v     verdict
-		cost  float64
-		model string
-		err   error
+		v   verdict
+		err error
 	}
 	deep := whole || deepReview(change)
 	clients := reviewers(deep)
-	results := make([]result, len(clients))
+	results, each := make([]result, len(clients)), make([]Reviewed, len(clients))
 	var wg sync.WaitGroup
 	for i, client := range clients {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			model, effort := e.reviewChoice(client, deepReview(change))
+			started := time.Now()
 			v, cost, err := e.review(client, turns, change, model, effort, deep)
-			results[i] = result{v, cost, strings.TrimSpace(model + " " + effort), err}
+			results[i] = result{v, err}
+			each[i] = Reviewed{Client: client, Model: strings.TrimSpace(model + " " + effort), Outcome: v.outcome(err), CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds()}
 		}()
 	}
 	wg.Wait()
@@ -178,16 +179,10 @@ func (e session) reviewAll(turns []turn, change string, whole bool) (verdict, fl
 		chosen = max(slices.IndexFunc(results, func(r result) bool { return r.err == nil }), 0)
 	}
 	r := results[chosen]
-	var models []string
 	for i, other := range results {
-		if len(results) > 1 {
-			models = append(models, clients[i]+" "+other.model)
-		}
 		if i == chosen {
 			continue
 		}
-		r.cost += other.cost
-		r.v.tokens += other.v.tokens
 		r.v.left = errors.Join(r.v.left, other.v.left)
 		r.v.decisions = append(r.v.decisions, other.v.decisions...)
 		for _, n := range other.v.Notes {
@@ -196,10 +191,41 @@ func (e session) reviewAll(turns []turn, change string, whole bool) (verdict, fl
 			}
 		}
 	}
-	if len(models) > 0 {
-		r.model = strings.Join(models, " + ")
+	return r.v, each, r.err
+}
+
+// outcome is the result as the records name it.
+func (v verdict) outcome(err error) string {
+	switch {
+	case err != nil:
+		return "error"
+	case v.Verdict == "pass" && !v.looked: // a sandbox that denied everything is not a review
+		return "unverified"
 	}
-	return r.v, r.cost, r.model, r.err
+	return v.Verdict
+}
+
+// record names every reviewer's model and adds up what they used.
+func (e session) record(v verdict, each []Reviewed, started time.Time, err error) Record {
+	r := Record{Session: e.Session, Tree: v.tree, Outcome: v.outcome(err), Reason: v.Reason, Notes: v.Notes, Decisions: v.decisions, Reviewers: each, Seconds: time.Since(started).Seconds(), At: time.Now()}
+	if err != nil {
+		r.Reason = err.Error()
+	}
+	if v.Verdict == "defect" {
+		r.File, r.Command = v.File, v.Command
+	}
+	var models []string
+	for _, one := range each {
+		r.CostUSD += one.CostUSD
+		r.Tokens += one.Tokens
+		if len(each) > 1 {
+			models = append(models, one.Client+" "+one.Model)
+		} else {
+			models = append(models, one.Model)
+		}
+	}
+	r.Model = strings.Join(models, " + ")
+	return r
 }
 
 type focusArea struct {
