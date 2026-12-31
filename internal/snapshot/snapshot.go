@@ -40,6 +40,11 @@ func Root(dir string) (string, error) {
 	return root, err
 }
 
+// Project is the Git directory that all worktrees of the checkout at dir share.
+func Project(dir string) (string, error) {
+	return Repository{Root: dir}.git("rev-parse", "--path-format=absolute", "--git-common-dir")
+}
+
 // home reports whether the root is the user's home directory, which some put under Git:
 // taking it whole would read every file the user has.
 func home(root string) bool {

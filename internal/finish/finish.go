@@ -143,6 +143,7 @@ type session struct {
 	tree    snapshot.Repository
 	work    work.Store
 	partial string // instructions only for an explicitly requested review of unfinished work
+	known   string // what the user decided to leave, for the reviewer
 }
 
 // codex reports whether the session's client is Codex.
