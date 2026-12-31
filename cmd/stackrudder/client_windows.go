@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"syscall"
+
+	"golang.org/x/sys/windows"
 
 	"github.com/TheHypnoo/stackrudder/internal/system"
 )
@@ -25,6 +28,11 @@ func replace(path string, args, env []string) error {
 		os.Exit(cmd.ProcessState.ExitCode())
 	}
 	return err
+}
+
+// detach lets cmd go on after this program and its terminal end.
+func detach(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_NO_WINDOW}
 }
 
 // ours reports whether path is a copy of this program, which is what install makes here.
