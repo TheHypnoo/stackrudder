@@ -76,6 +76,7 @@ Claude workers can use the servers loaded in the session.
 | --- | --- |
 | `STACKRUDDER_SECTIONS_OFF` | Omit instruction headings: `authority`, `changes`, `delegation`, `risk and review`, `memory`, `long work`. |
 | `STACKRUDDER_SKILLS_OFF` | Comma-separated personal Claude skills to disable. |
+| `STACKRUDDER_UPDATE_CHECK` | `off` stops launches from looking for a new release once a day. |
 | `STACKRUDDER_WORK_DAYS` | Retain ended work for 30 days by default (1–3650). |
 | `STACKRUDDER_SESSION_DAYS` | Retain idle session state for 7 days by default (1–365). Not a limit on all logs. |
 
