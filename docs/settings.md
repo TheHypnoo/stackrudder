@@ -95,6 +95,7 @@ it, your project's programs can't read them either, so a server that needs
 `.env` fails. Codex and OpenCode sessions don't get these blocks.
 
 If a project needs those files, turn the blocks off only there:
-`stackrudder set --project STACKRUDDER_GUARD off`.
+`stackrudder set --project STACKRUDDER_GUARD off`. If they are off everywhere, `on`
+keeps them in one project. Claude asks you before an agent changes this setting.
 
 [How checks work](checks.md) · [Client setup](setup.md)
