@@ -102,7 +102,9 @@ can't read your home directory, except for toolchains and package caches. They
 can't reach the network or services on your machine, so tests that start a local
 server may fail. They see only basic environment variables such as `PATH`.
 On Windows use Codex, because Claude has no sandbox there; its commands can
-still read your files. Dependencies that Git ignores, such as `node_modules`,
+still read your files. So on Windows StackRudder refuses a pull request by
+somebody else unless you add `--trust`: `stackrudder review 123 --trust`.
+Dependencies that Git ignores, such as `node_modules`,
 aren't in the clone: without them the reviewer may only be able to read.
 
 ## What stays on disk

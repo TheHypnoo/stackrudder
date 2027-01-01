@@ -22,7 +22,8 @@ func fakeGitHub(t *testing.T) (dir string) {
 	at := filepath.ToSlash(dir)
 	fake.Program(t, dir, "gh", `cd '`+at+`'
 case "$2" in
-view) printf '{"url":"https://github.com/o/r/pull/7","state":"%s","headRefOid":"%s","isDraft":false}' "$(cat state)" "$(cat commit)" ;;
+view) printf '{"url":"https://github.com/o/r/pull/7","state":"%s","headRefOid":"%s","isDraft":false,"author":{"login":"%s"}}' "$(cat state)" "$(cat commit)" "$(cat author)" ;;
+user) cat me; [ -s me ] ;;
 checks) line=$(head -n 1 checks); [ "$(wc -l < checks)" -gt 1 ] && { sed 1d checks > rest; mv rest checks; }
   [ "$line" = none ] && { echo "no checks reported on the 'b' branch" >&2; exit 1; }
   echo "$line"; case "$line" in *pending*) exit 8 ;; *fail*) exit 1 ;; esac ;;
@@ -32,6 +33,8 @@ esac`)
 	fake.Path(t, dir)
 	put(t, dir, "state", "OPEN")
 	put(t, dir, "commit", approved)
+	put(t, dir, "author", "me")
+	put(t, dir, "me", "me")
 	return dir
 }
 

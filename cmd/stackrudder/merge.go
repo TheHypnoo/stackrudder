@@ -101,6 +101,7 @@ type pull struct {
 	Commit                  string `json:"headRefOid"`
 	Base                    string `json:"baseRefOid"`
 	Draft                   bool   `json:"isDraft"`
+	Author                  struct{ Login string }
 }
 
 func gh(args ...string) ([]byte, error) {
@@ -116,7 +117,7 @@ func viewPull(pr string) (p pull, err error) {
 	if strings.HasPrefix(pr, "-") {
 		return p, fmt.Errorf("%q is not a pull request", pr)
 	}
-	body, err := gh("pr", "view", pr, "--json", "url,state,title,body,headRefOid,baseRefOid,isDraft")
+	body, err := gh("pr", "view", pr, "--json", "url,state,title,body,headRefOid,baseRefOid,isDraft,author")
 	if err != nil {
 		return p, err
 	}

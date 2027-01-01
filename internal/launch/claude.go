@@ -78,7 +78,7 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	// These commands only write StackRudder's own records, outside the project.
 	settings["permissions"].(map[string]any)["allow"] = []any{"Bash(stackrudder work)", "Bash(stackrudder work *)", readMessages(RecordsDir(env))}
 	// A change through an MCP server is approved each time, even when the user allows stackrudder mcp.
-	settings["permissions"].(map[string]any)["ask"] = []any{"Bash(stackrudder mcp --write *)"}
+	settings["permissions"].(map[string]any)["ask"] = []any{"Bash(stackrudder mcp --write *)", "Bash(stackrudder review * --trust)"}
 	// Claude asks before the first question to an MCP server, as it does for the server's own tools.
 	// The worker of the other client needs the network and its own sandbox.
 	settings["sandbox"] = map[string]any{"excludedCommands": []string{"stackrudder work *", "stackrudder mcp *", "stackrudder worker *", "stackrudder merge *", "stackrudder accept *", "stackrudder review *"}}
