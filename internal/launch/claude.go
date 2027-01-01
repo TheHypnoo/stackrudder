@@ -188,6 +188,15 @@ func Claude(userDir, cache, binary string, args, env []string) ([]string, []stri
 	// The worker gets the servers the session loaded, so that bulk work through one of them
 	// runs on its cheaper model, and none of the hidden ones, which only cost context.
 
+	// As JSON, their lists are appended to ours and not put in their place.
+	ours, err := json.Marshal(settings)
+	if err != nil {
+		return nil, nil, err
+	}
+	settings = nil
+	if err := json.Unmarshal(ours, &settings); err != nil {
+		return nil, nil, err
+	}
 	for _, extra := range theirs.settings {
 		merge(settings, extra)
 	}

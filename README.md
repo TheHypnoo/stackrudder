@@ -36,13 +36,13 @@ You need Git and a working client on macOS, Linux or [Windows](docs/setup.md#win
 OpenCode support is experimental.
 
 **Without Go:** download your platform's archive from
-[Releases](https://github.com/TheHypnoo/stackrudder/releases) when available.
+[Releases](https://github.com/TheHypnoo/stackrudder/releases).
 Extract it and run `sh install.sh` inside the extracted folder, or follow the
 [Windows steps](docs/setup.md#windows).
 [Binary downloads, Homebrew, Linux, Windows and updates](docs/setup.md#install-a-binary).
 
 <details>
-<summary>Build from source if there is no release yet (Go 1.27.5+)</summary>
+<summary>Build from source (Go 1.27.5+)</summary>
 
 ```sh
 git clone https://github.com/TheHypnoo/stackrudder.git
