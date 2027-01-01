@@ -394,6 +394,36 @@ func TestAgentCanReadItsMessage(t *testing.T) {
 	}
 }
 
+// A deny rule cannot be undone by another, so a project that needs those files needs this way.
+func TestGuardCanBeTurnedOff(t *testing.T) {
+	for value, guarded := range map[string]bool{"": true, "on": true, "off": false} {
+		args, _, err := Claude(t.TempDir(), t.TempDir(), "/bin/echo", []string{"--settings", `{"permissions":{"deny":["Bash(x)"]}}`}, []string{"PATH=/bin", fake.HomeEntry("/nowhere"), "STACKRUDDER_GUARD=" + value})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := os.ReadFile(args[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var settings struct{ Permissions struct{ Ask, Deny []string } }
+		if err := json.Unmarshal(body, &settings); err != nil {
+			t.Fatal(err)
+		}
+		deny := settings.Permissions.Deny
+		for _, rule := range []string{"Read(.env)", "Read(~/.ssh/**)", "Bash(git reset --hard*)"} {
+			if slices.Contains(deny, rule) != guarded {
+				t.Errorf("with %q, %s in %v", value, rule, deny)
+			}
+		}
+		if !slices.Contains(settings.Permissions.Ask, "Bash(stackrudder set *STACKRUDDER_GUARD*)") {
+			t.Errorf("with %q an agent can change it unasked: %v", value, settings.Permissions.Ask)
+		}
+		if !slices.Contains(deny, "Bash(x)") {
+			t.Errorf("with %q the caller's rule was lost: %v", value, deny)
+		}
+	}
+}
+
 // Programs that drive Claude, such as Orca or the Agent SDK, pass these options themselves.
 func TestCallerOptionsAreMerged(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "extra.md")

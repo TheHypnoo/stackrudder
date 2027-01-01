@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -112,5 +113,18 @@ func TestSectionsAreTheInstructionHeadings(t *testing.T) {
 	}
 	if Known[i].Check("memory,long work") != nil || Known[i].Check("memory,lunch") == nil {
 		t.Error("a list of sections is not checked by name")
+	}
+}
+
+// A project can keep the blocks that the user turned off everywhere else.
+func TestProjectTurnsTheGuardBackOn(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("STACKRUDDER_GUARD", "") // restored at the end
+	os.Unsetenv("STACKRUDDER_GUARD")
+	if err := errors.Join(Save(home, map[string]string{"STACKRUDDER_GUARD": "off"}), SaveProject(home, "/project", "STACKRUDDER_GUARD", "on"), Apply(home, "/project")); err != nil {
+		t.Fatal(err)
+	}
+	if got := os.Getenv("STACKRUDDER_GUARD"); got != "on" {
+		t.Errorf("the project got %q", got)
 	}
 }
