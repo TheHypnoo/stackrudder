@@ -417,7 +417,7 @@ func TestCallerOptionsAreMerged(t *testing.T) {
 		t.Errorf("deny rules: %v", s.settings.Permissions.Deny)
 	}
 	if allow, ask := s.settings.Permissions.Allow, s.settings.Permissions.Ask; !slices.Contains(allow, "Bash(y)") || !slices.Contains(allow, "Bash(stackrudder work)") ||
-		!slices.Contains(ask, "Bash(z)") || !slices.Contains(ask, "Bash(stackrudder mcp --write *)") {
+		!slices.Contains(ask, "Bash(z)") || !slices.Contains(ask, "Bash(stackrudder mcp --write *)") || !slices.Contains(ask, "Bash(stackrudder review * --trust)") {
 		t.Errorf("allow rules: %q, ask rules: %q", allow, ask)
 	}
 	if excluded := s.settings.Sandbox.ExcludedCommands; !slices.Contains(excluded, "docker *") || !slices.Contains(excluded, "stackrudder work *") {

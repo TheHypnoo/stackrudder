@@ -263,8 +263,9 @@ func foreignArgs(client string, args []string, scratch string) ([]string, error)
 }
 
 // foreignCodex replaces the sandbox of args, which reads every file, by a profile of Codex.
-// shortcut: on Windows the sandbox stays as it was, because the one that needs no
-// administrator was not tried with this profile; try it there and remove the condition.
+// On Windows the sandbox stays as it was. Tried with Codex 0.180.0: "unelevated" refuses to
+// limit reads, and "elevated" leaves rules on the disk that deny the folder, and the project
+// in it, to every later session.
 func foreignCodex(args []string, home, scratch string, readable []string) ([]string, error) {
 	args = append(args, "-c", "project_doc_max_bytes=0", "-c", "shell_environment_policy.include_only="+tomlList(kept))
 	if runtime.GOOS == "windows" {

@@ -58,7 +58,10 @@ var commands = map[string]func(invocation) int{
 			return runReview(c.args[1], c.out, c.stderr)
 		}
 		if len(c.args) == 2 && !strings.HasPrefix(c.args[1], "-") {
-			return runReviewPull(c.args[1], c.out, c.stderr)
+			return runReviewPull(c.args[1], false, c.out, c.stderr)
+		}
+		if len(c.args) == 3 && !strings.HasPrefix(c.args[1], "-") && c.args[2] == "--trust" {
+			return runReviewPull(c.args[1], true, c.out, c.stderr)
 		}
 		return c.invalid()
 	},

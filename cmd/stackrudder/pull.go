@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
+	"strings"
 
 	"github.com/TheHypnoo/stackrudder/internal/finish"
 	"github.com/TheHypnoo/stackrudder/internal/settings"
@@ -15,8 +17,8 @@ import (
 
 // runReviewPull reviews a pull request and prints the result. It works in a terminal and
 // in a session, and exits with 0 only when the review passed.
-func runReviewPull(pr string, out, stderr io.Writer) int {
-	outcome, err := reviewPull(pr, out, stderr)
+func runReviewPull(pr string, trust bool, out, stderr io.Writer) int {
+	outcome, err := reviewPull(pr, trust, out, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "review:", err)
 		return 1
@@ -27,7 +29,25 @@ func runReviewPull(pr string, out, stderr io.Writer) int {
 	return 0
 }
 
-func reviewPull(pr string, out, stderr io.Writer) (string, error) {
+var readsFiles = runtime.GOOS == "windows" // there Codex cannot hide the user's files; replaced by tests
+
+// strange refuses a pull request by somebody else where its code could read the user's files.
+func strange(p pull) error {
+	if !readsFiles {
+		return nil
+	}
+	me, err := gh("api", "user", "--jq", ".login", "--hostname", strings.Split(p.URL, "/")[2])
+	if login := strings.TrimSpace(string(me)); err == nil && login != "" && strings.EqualFold(login, p.Author.Login) {
+		return nil
+	}
+	whose := "not by you"
+	if err != nil {
+		whose = fmt.Sprintf("and gh could not tell whether that is you (%v)", err)
+	}
+	return fmt.Errorf("%s is by %q, %s. On Windows its code could read your files while it is reviewed. Nothing ran. Review it on macOS or Linux, or, only if the user trusts that code, run: stackrudder review %s --trust", p.URL, p.Author.Login, whose, p.URL)
+}
+
+func reviewPull(pr string, trust bool, out, stderr io.Writer) (string, error) {
 	home, err := stackrudderHome()
 	if err != nil {
 		return "", err
@@ -58,6 +78,11 @@ func reviewPull(pr string, out, stderr io.Writer) (string, error) {
 	p, err := viewPull(pr)
 	if err != nil {
 		return "", err
+	}
+	if !trust {
+		if err := strange(p); err != nil {
+			return "", err
+		}
 	}
 	fmt.Fprintf(stderr, "Reviewing %s at %.10s in a separate copy. It can take from 2 to 40 minutes and uses your quota.\n", p.URL, p.Commit)
 	r, text, err := finish.ReviewPull(home, dir, finish.Pull{URL: p.URL, Title: p.Title, Body: p.Body, Base: p.Base, Commit: p.Commit})
