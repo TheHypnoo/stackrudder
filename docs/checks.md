@@ -97,8 +97,12 @@ The code goes to a temporary clone: your checkout and branches don't change
 and nothing is published. The command exits with 0 only for a `pass`.
 
 The pull request's own hooks, client settings and instructions aren't loaded,
-and its tests run in the client's sandbox. Claude has no sandbox on Windows,
-so use Codex there. Dependencies that Git ignores, such as `node_modules`,
+and its tests run in the client's sandbox. On macOS and Linux its commands
+can't read your home directory, except for toolchains and package caches. They
+can't reach the network or services on your machine, so tests that start a local
+server may fail. They see only basic environment variables such as `PATH`.
+On Windows use Codex, because Claude has no sandbox there; its commands can
+still read your files. Dependencies that Git ignores, such as `node_modules`,
 aren't in the clone: without them the reviewer may only be able to read.
 
 ## What stays on disk

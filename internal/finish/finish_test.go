@@ -171,6 +171,13 @@ func TestReviewedTextAttachesNoFile(t *testing.T) {
 	}
 }
 
+func TestCauseSkipsTheSandboxNotice(t *testing.T) {
+	failed := &exec.ExitError{Stderr: []byte("\n⚠ Sandboxed commands can’t read your SSH credentials by default.\n\nNot logged in\n")}
+	if got := cause([]byte(`{"type":"system"}`), failed); got != "Not logged in" {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestCheckVerdicts(t *testing.T) {
 	for name, c := range map[string]struct{ reviewer, decision, message string }{
 		"pass":                 {answer("pass", "false", "ok"), "relay", "found no defect"},

@@ -3,6 +3,7 @@ package finish
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,7 +53,8 @@ func ReviewPull(home, dir string, p Pull) (r Record, text string, err error) {
 	}
 	// Its tests must not write to the cache from which the user's own builds are made.
 	cache, set := os.LookupEnv("GOCACHE")
-	if err := os.Setenv("GOCACHE", filepath.Join(temp, "go-cache")); err != nil {
+	own := filepath.Join(temp, "go-cache")
+	if err := errors.Join(os.Mkdir(own, 0o700), os.Setenv("GOCACHE", own)); err != nil { // on Linux the sandbox cannot make it
 		return r, "", err
 	}
 	defer func() {
@@ -171,18 +174,146 @@ var errNoSandbox = errors.New("Claude has no sandbox on Windows, so it does not 
 
 var sandboxed = func(client string) bool { return client != "claude" || runtime.GOOS != "windows" } // replaced by tests
 
+var (
+	variable = regexp.MustCompile(`^\w+$`)
+
+	// kept are the variables that the commands of a stranger's code see: none holds a secret.
+	kept = []string{"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "TMPDIR", "TEMP", "TMP",
+		"GOCACHE", "GOMODCACHE", "GIT_CONFIG_GLOBAL", "ASDF_DATA_DIR", "BUN_INSTALL", "CARGO_HOME", "FNM_DIR", "JAVA_HOME", "NVM_DIR",
+		"PNPM_HOME", "PYENV_ROOT", "RBENV_ROOT", "RUSTUP_HOME", "SDKMAN_DIR", "VOLTA_HOME", "ComSpec", "PATHEXT", "SystemDrive", "SystemRoot", "windir",
+		"USERPROFILE", "APPDATA", "LOCALAPPDATA", "ProgramData", "ProgramFiles", "ProgramFiles(x86)"}
+
+	// tools are the folders in a home directory with programs and public packages.
+	tools = []string{".asdf/installs", ".asdf/shims", ".bun/bin", ".cargo/bin", ".cargo/git", ".cargo/registry", ".fnm", ".local/bin",
+		".local/share/fnm", ".local/share/mise", ".local/share/uv", ".local/state/fnm_multishells", ".nix-profile", ".nvm", ".pyenv",
+		".rbenv", ".rustup", ".sdkman/candidates", ".volta", ".yarn/bin", "Library/pnpm"}
+
+	// moved are the variables with another place for some of them, and what to read there.
+	moved = map[string][]string{"ASDF_DATA_DIR": {"installs", "shims"}, "BUN_INSTALL": {"bin"}, "CARGO_HOME": {"bin", "git", "registry"},
+		"FNM_DIR": {"."}, "JAVA_HOME": {"."}, "NVM_DIR": {"."}, "PNPM_HOME": {"."}, "PYENV_ROOT": {"."}, "RBENV_ROOT": {"."},
+		"RUSTUP_HOME": {"."}, "SDKMAN_DIR": {"candidates"}, "VOLTA_HOME": {"."}}
+)
+
+// foreignEnv adds to env what the commands cannot read from the user's settings, and leaves
+// out the variables that Claude's settings cannot hide because of their names.
+func foreignEnv(env []string) []string {
+	env = slices.DeleteFunc(env, func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return !variable.MatchString(name) && !slices.Contains(kept, name)
+	})
+	env = append(env, "GIT_CONFIG_GLOBAL="+os.DevNull) // Git stops when it cannot read the user's own
+	if dir := goFolder("GOMODCACHE"); dir != "" {
+		env = append(env, "GOMODCACHE="+dir)
+	}
+	return env
+}
+
+// homeTools are the folders of home that a test needs to run.
+func homeTools(home string) []string {
+	var found []string
+	for _, name := range tools {
+		found = append(found, filepath.Join(home, name))
+	}
+	for name, parts := range moved {
+		if dir := os.Getenv(name); filepath.IsAbs(dir) {
+			for _, part := range parts {
+				found = append(found, filepath.Join(dir, part))
+			}
+		}
+	}
+	found = append(found, goFolder("GOROOT"), goFolder("GOMODCACHE"))
+	var readable []string
+	for _, dir := range found { // the sandboxes judge the real path
+		real, err := filepath.EvalSymlinks(dir)
+		if dir == "" || err != nil || slices.Contains(readable, real) {
+			continue
+		}
+		if inside, err := filepath.Rel(real, home); err == nil && filepath.IsLocal(inside) {
+			continue // it would open the whole home
+		}
+		readable = append(readable, real)
+	}
+	return readable
+}
+
 // foreignArgs keep the project's own hooks, settings and instructions, which a pull request
-// can bring, out of the reviewer.
-func foreignArgs(client string, args []string) ([]string, error) {
+// can bring, out of the reviewer, and the user's files, variables and local services out of
+// reach of its commands.
+func foreignArgs(client string, args []string, scratch string) ([]string, error) {
 	if !sandboxed(client) {
 		return nil, errNoSandbox
 	}
-	if client == "codex" {
-		return append(args, "-c", "project_doc_max_bytes=0"), nil
+	home, err := os.UserHomeDir()
+	if err == nil {
+		home, err = filepath.EvalSymlinks(home)
 	}
-	if i := slices.Index(args, "--setting-sources"); i >= 0 {
-		args[i+1] = ""
+	if err != nil {
+		return nil, err
+	}
+	readable := homeTools(home)
+	if client == "codex" {
+		return foreignCodex(args, home, scratch, readable)
+	}
+	i := slices.Index(args, "--setting-sources")
+	if i < 0 {
+		return nil, errors.New("the reviewer would load the pull request's settings")
+	}
+	args[i+1] = ""
+	return args, foreignSettings(filepath.Join(scratch, "settings.json"), append(readable, scratch))
+}
+
+// foreignCodex replaces the sandbox of args, which reads every file, by a profile of Codex.
+// shortcut: on Windows the sandbox stays as it was, because the one that needs no
+// administrator was not tried with this profile; try it there and remove the condition.
+func foreignCodex(args []string, home, scratch string, readable []string) ([]string, error) {
+	args = append(args, "-c", "project_doc_max_bytes=0", "-c", "shell_environment_policy.include_only="+tomlList(kept))
+	if runtime.GOOS == "windows" {
 		return args, nil
 	}
-	return nil, errors.New("the reviewer would load the pull request's settings")
+	i := slices.Index(args, "--sandbox")
+	if i < 0 {
+		return nil, errors.New("the reviewer's sandbox is unknown")
+	}
+	files := strconv.Quote(home) + `="deny",` + strconv.Quote(scratch) + `="write"`
+	for _, dir := range readable {
+		files += "," + strconv.Quote(dir) + `="read"`
+	}
+	args = slices.Delete(args, i, i+2)
+	return append(args, "-c", `default_permissions="foreign"`, "-c", `permissions.foreign={extends=":workspace",filesystem={`+files+"}}"), nil
+}
+
+func tomlList(values []string) string {
+	quoted := make([]string, len(values))
+	for i, v := range values {
+		quoted[i] = strconv.Quote(v)
+	}
+	return "[" + strings.Join(quoted, ",") + "]"
+}
+
+// foreignSettings adds to Claude's settings that commands read nothing else of the user's home,
+// reach no local service and see only the kept variables.
+func foreignSettings(file string, readable []string) error {
+	body, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	var s map[string]any
+	if err := json.Unmarshal(body, &s); err != nil {
+		return err
+	}
+	hidden := []map[string]string{}
+	for _, entry := range os.Environ() {
+		if name, _, _ := strings.Cut(entry, "="); variable.MatchString(name) && !slices.Contains(kept, name) {
+			hidden = append(hidden, map[string]string{"name": name, "mode": "deny"})
+		}
+	}
+	s["permissions"].(map[string]any)["blockReadsOutsideWorkingDirectories"] = true
+	sandbox := s["sandbox"].(map[string]any)
+	sandbox["filesystem"].(map[string]any)["allowRead"] = readable
+	sandbox["network"] = map[string]any{"allowLocalBinding": false}
+	sandbox["credentials"] = map[string]any{"envVars": hidden}
+	if body, err = json.Marshal(s); err != nil {
+		return err
+	}
+	return os.WriteFile(file, body, 0o600)
 }
