@@ -20,6 +20,7 @@ type session struct {
 		Excludes    []string `json:"claudeMdExcludes"`
 		OutputStyle string
 		Permissions struct{ Allow, Ask, Deny []string }
+		Sandbox     struct{ ExcludedCommands []string }
 		Hooks       map[string][]struct {
 			Hooks []struct{ Command string }
 		}
@@ -399,7 +400,7 @@ func TestCallerOptionsAreMerged(t *testing.T) {
 	if err := os.WriteFile(file, []byte("FROM FILE"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := start(t, nil, "--settings", `{"fastMode":false,"permissions":{"allow":["Bash(y)"],"ask":["Bash(z)"],"deny":["Bash(x)"]},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"theirs"}]}]}}`,
+	s, err := start(t, nil, "--settings", `{"fastMode":false,"permissions":{"allow":["Bash(y)"],"ask":["Bash(z)"],"deny":["Bash(x)"]},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"theirs"}]}]},"sandbox":{"excludedCommands":["docker *"]}}`,
 		"--append-system-prompt", "EXTRA", "--append-system-prompt-file="+file, "--agents", `{"helper":{"description":"d","prompt":"p"}}`, "-p", "hi")
 	if err != nil {
 		t.Fatal(err)
@@ -418,6 +419,9 @@ func TestCallerOptionsAreMerged(t *testing.T) {
 	if allow, ask := s.settings.Permissions.Allow, s.settings.Permissions.Ask; !slices.Contains(allow, "Bash(y)") || !slices.Contains(allow, "Bash(stackrudder work)") ||
 		!slices.Contains(ask, "Bash(z)") || !slices.Contains(ask, "Bash(stackrudder mcp --write *)") {
 		t.Errorf("allow rules: %q, ask rules: %q", allow, ask)
+	}
+	if excluded := s.settings.Sandbox.ExcludedCommands; !slices.Contains(excluded, "docker *") || !slices.Contains(excluded, "stackrudder work *") {
+		t.Errorf("commands outside the sandbox: %q", excluded)
 	}
 	var commands []string
 	for _, g := range s.settings.Hooks["Stop"] {
