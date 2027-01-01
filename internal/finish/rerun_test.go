@@ -87,3 +87,32 @@ func TestRerunTellsWhetherItRanTheFix(t *testing.T) {
 		})
 	}
 }
+
+// A test that fails to start the second time, such as for a missing dependency, says nothing
+// about the fix. When that was the defect, it does.
+func TestRerunThatDoesNotStart(t *testing.T) {
+	for name, tc := range map[string]struct{ first, again, want string }{
+		"missing module":   {"Exit code 1 want 2", "Exit code 1 Error: Cannot find module 'x'", "unverified"},
+		"broken build":     {"Exit code 1 want 2", "Exit code 1 FAIL a [build failed]", "unverified"},
+		"same as before":   {"Exit code 1 FAIL a [build failed]", "Exit code 1 FAIL a [build failed]", "not fixed"},
+		"ran and failed":   {"Exit code 1 want 2", "Exit code 1 want 2", "not fixed"},
+		"starts only now ": {"Exit code 1 FAIL a [build failed]", "Exit code 1 want 2", "not fixed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			once := filepath.ToSlash(filepath.Join(t.TempDir(), "once"))
+			p := setup(t, "if [ -f '"+once+"' ]; then\n"+answer("defect", "true", tc.again)+"\nelse\n: > '"+once+"'\n"+answer("defect", "true", tc.first)+"\nfi")
+			p.hook("prompt", map[string]any{"prompt": "Add B"})
+			p.write("b.go", "package a // new\n")
+			if got := p.hook("stop", map[string]any{"last_assistant_message": "Added B"}); got["decision"] != "block" {
+				t.Fatalf("no defect: %v", got)
+			}
+			p.write("b.go", "package a // fixed\n")
+			if got := p.hook("stop", map[string]any{"last_assistant_message": "Fixed"}); got["decision"] != "block" {
+				t.Fatalf("the agent was not told: %v", got)
+			}
+			if r, err := Last(p.state); err != nil || r.Outcome != tc.want {
+				t.Errorf("want %s, got %s: %s (%v)", tc.want, r.Outcome, r.Reason, err)
+			}
+		})
+	}
+}

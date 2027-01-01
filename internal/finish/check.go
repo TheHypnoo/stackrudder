@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -46,7 +47,7 @@ func (e session) check(turns []turn, change string, whole bool) (answer map[stri
 		passed[extrasKey] = x
 		return report(passed), false, nil
 	case "defect":
-		body, err := json.Marshal(proof{Partial: e.partial != "", File: v.File, Test: v.test, Command: v.Command, Tree: record.Tree, Head: e.tree.Head(), Branch: e.tree.Branch()})
+		body, err := json.Marshal(proof{Partial: e.partial != "", File: v.File, Test: v.test, Command: v.Command, Tree: record.Tree, Head: e.tree.Head(), Branch: e.tree.Branch(), NotStarted: neverStarted.MatchString(v.output)})
 		if err == nil {
 			err = os.WriteFile(filepath.Join(e.dir, proofFile), body, 0o600)
 		}
@@ -113,7 +114,11 @@ type proof struct {
 	File, Test, Command, Tree string
 	Head, Branch              string
 	Partial                   bool
+	NotStarted                bool // it failed before any test ran, so that was the defect
 }
+
+// neverStarted finds in the output of a failed command that the test could not be built or loaded.
+var neverStarted = regexp.MustCompile(`\[(?:build|setup) failed\]|Cannot find (?:module|package) |ERR_MODULE_NOT_FOUND|ModuleNotFoundError|error: could not compile`)
 
 // missed tells why the test, run again, may not have tried the fix, or is empty. found is
 // when the defect was found.
@@ -206,7 +211,9 @@ func (e session) tryFix() (answer map[string]any, err error) {
 	record := Record{Session: e.Session, Tree: v.tree, CostUSD: cost, Tokens: v.tokens, Seconds: time.Since(started).Seconds(), Model: strings.TrimSpace(model + " " + effort)}
 	run, missed := lastRun(v.ran, p.Command), ""
 	if run.result == runFailed {
-		missed = p.missed(e.tree, written.ModTime())
+		if missed = p.missed(e.tree, written.ModTime()); missed == "" && !p.NotStarted && neverStarted.MatchString(run.output) {
+			missed = "it could not be built or loaded this time"
+		}
 	}
 	switch {
 	case err != nil:
