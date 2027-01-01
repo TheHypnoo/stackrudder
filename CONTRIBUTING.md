@@ -27,10 +27,11 @@ It uses synthetic data. No provider login or global installation is needed.
    ```sh
    gofmt -l .
    go vet ./...
+   go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
    go test ./...
    ```
 
-   Formatting should produce no output. For concurrent changes, also run
+   Formatting and `staticcheck` should produce no output. For concurrent changes, also run
    `go test -race ./...`. Some tests start local HTTP servers. Live benchmarks
    consume quota and aren't required for a pull request.
 
