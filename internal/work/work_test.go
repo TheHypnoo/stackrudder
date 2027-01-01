@@ -67,6 +67,26 @@ func TestMessagesArriveTogether(t *testing.T) {
 	}
 }
 
+// A hook has 30 seconds, and what the user said is lost when it gives up sooner.
+func TestMessageOutlivesALockLeftByADeadProcess(t *testing.T) {
+	t.Parallel()
+	s := project(t)
+	if err := s.Start(plan("go test", "a")); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(s.dir, "lock")
+	if err := os.Mkdir(lock, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	left := time.Now().Add(-9 * time.Second)
+	if err := os.Chtimes(lock, left, left); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Hear("m"); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestLateWorkKeepsTheFirstRequest(t *testing.T) {
 	s := project(t)
 	for i := range 15 {

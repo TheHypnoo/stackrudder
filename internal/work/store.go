@@ -108,10 +108,11 @@ func write(path string, v any) error {
 	return system.Rename(path+".new", path)
 }
 
-// locked runs fn alone: hooks and commands of one session can overlap.
+// locked runs fn alone: hooks and commands of one session can overlap. Both limits fit in the
+// 30 seconds of a hook, so that a slow machine or a dead process loses no message.
 func (s Store) locked(fn func() error) error {
 	lock := filepath.Join(s.dir, "lock")
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		err := os.Mkdir(lock, 0o700)
 		if err == nil {
 			break
@@ -120,7 +121,7 @@ func (s Store) locked(fn func() error) error {
 		if !errors.Is(err, fs.ErrExist) && !(runtime.GOOS == "windows" && errors.Is(err, fs.ErrPermission)) {
 			return err
 		}
-		if info, err := os.Stat(lock); err == nil && time.Since(info.ModTime()) > 30*time.Second {
+		if info, err := os.Stat(lock); err == nil && time.Since(info.ModTime()) > 15*time.Second {
 			_ = os.Remove(lock) // left by a process that died; Mkdir still decides who goes next
 		}
 		if time.Now().After(deadline) {
