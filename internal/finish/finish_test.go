@@ -156,6 +156,7 @@ func TestReviewerHasItsOwnTemporaryFolder(t *testing.T) {
 
 // Claude Code attaches a file that the text names with @, and the text holds the change and
 // a pull request's description, which someone else can write.
+// shortcut: this checks only the variable; try a real claude again if it renames or drops it.
 func TestReviewedTextAttachesNoFile(t *testing.T) {
 	seen := filepath.Join(t.TempDir(), "seen")
 	p := setup(t, `printf %s "$CLAUDE_CODE_DISABLE_ATTACHMENTS" > '`+seen+`'`+"\n"+answer("pass", "false", "ok"))
