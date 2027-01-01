@@ -64,6 +64,8 @@ func TestReviewPullOfSomebodyElse(t *testing.T) {
 			}
 			if refused := tc.args == nil && !tc.starts; refused && !strings.Contains(out.String(), "pull/7 --trust") {
 				t.Errorf("it does not say how to go on: %s", out.String())
+			} else if refused && strings.Contains(out.String(), "not by you") == (tc.me == "") {
+				t.Errorf("wrong reason: %s", out.String())
 			}
 		})
 	}

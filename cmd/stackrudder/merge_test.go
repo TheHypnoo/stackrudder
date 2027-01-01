@@ -23,7 +23,7 @@ func fakeGitHub(t *testing.T) (dir string) {
 	fake.Program(t, dir, "gh", `cd '`+at+`'
 case "$2" in
 view) printf '{"url":"https://github.com/o/r/pull/7","state":"%s","headRefOid":"%s","isDraft":false,"author":{"login":"%s"}}' "$(cat state)" "$(cat commit)" "$(cat author)" ;;
-user) cat me; [ -s me ] ;;
+user) cat me; [ -n "$(cat me)" ] ;;
 checks) line=$(head -n 1 checks); [ "$(wc -l < checks)" -gt 1 ] && { sed 1d checks > rest; mv rest checks; }
   [ "$line" = none ] && { echo "no checks reported on the 'b' branch" >&2; exit 1; }
   echo "$line"; case "$line" in *pending*) exit 8 ;; *fail*) exit 1 ;; esac ;;

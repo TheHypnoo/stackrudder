@@ -40,7 +40,11 @@ func strange(p pull) error {
 	if login := strings.TrimSpace(string(me)); err == nil && login != "" && strings.EqualFold(login, p.Author.Login) {
 		return nil
 	}
-	return fmt.Errorf("%s is by %q, not by you, and on Windows its code could read your files while it is reviewed. Nothing ran. Review it on macOS or Linux, or, only if the user trusts that code, run: stackrudder review %s --trust", p.URL, p.Author.Login, p.URL)
+	whose := "not by you"
+	if err != nil {
+		whose = fmt.Sprintf("and gh could not tell whether that is you (%v)", err)
+	}
+	return fmt.Errorf("%s is by %q, %s. On Windows its code could read your files while it is reviewed. Nothing ran. Review it on macOS or Linux, or, only if the user trusts that code, run: stackrudder review %s --trust", p.URL, p.Author.Login, whose, p.URL)
 }
 
 func reviewPull(pr string, trust bool, out, stderr io.Writer) (string, error) {
