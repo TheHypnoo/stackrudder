@@ -76,8 +76,25 @@ Claude workers can use the servers loaded in the session.
 | --- | --- |
 | `STACKRUDDER_SECTIONS_OFF` | Omit instruction headings: `authority`, `changes`, `delegation`, `risk and review`, `memory`, `long work`. |
 | `STACKRUDDER_SKILLS_OFF` | Comma-separated personal Claude skills to disable. |
+| `STACKRUDDER_GUARD` | `off` lifts the blocks below. Your own rules still apply. |
 | `STACKRUDDER_UPDATE_CHECK` | `off` stops launches from looking for a new release once a day. |
 | `STACKRUDDER_WORK_DAYS` | Retain ended work for 30 days by default (1–3650). |
 | `STACKRUDDER_SESSION_DAYS` | Retain idle session state for 7 days by default (1–365). Not a limit on all logs. |
+
+## What Claude sessions can't touch
+
+StackRudder blocks reading and editing of `.env`, `.env.local` and the
+production, staging and development ones (not `.env.example`), private keys (`*.pem`, `*.key`), `secrets` folders, `~/.ssh`,
+macOS keychains and the AWS and GitHub CLI logins. It also blocks
+`git reset --hard`, `git clean`, `git checkout --`, `git stash clear` and
+deleting your home directory.
+
+These are Claude Code's own rules. They stop its tools and commands such as
+`cat .env`. Without Claude's sandbox, a script can still open those files. With
+it, your project's programs can't read them either, so a server that needs
+`.env` fails. Codex and OpenCode sessions don't get these blocks.
+
+If a project needs those files, turn the blocks off only there:
+`stackrudder set --project STACKRUDDER_GUARD off`.
 
 [How checks work](checks.md) · [Client setup](setup.md)
