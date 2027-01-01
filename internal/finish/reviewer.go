@@ -82,7 +82,7 @@ func (e session) reviewer(client, input, model, effort string, deep bool, setup 
 		return verdict{}, 0, err
 	}
 	if e.foreign {
-		if args, err = foreignArgs(client, args); err != nil {
+		if args, err = foreignArgs(client, args, scratch); err != nil {
 			return verdict{}, 0, err
 		}
 	}
@@ -99,6 +99,9 @@ func (e session) reviewer(client, input, model, effort string, deep bool, setup 
 	// The reviewer's own session is not reviewed.
 	cmd.Env = append(os.Environ(), "STACKRUDDER_CHECK=off", "TMPDIR="+temp, "TEMP="+temp, "TMP="+temp, "CLAUDE_CODE_TMPDIR="+temp,
 		"CLAUDE_CODE_DISABLE_ATTACHMENTS=1") // an @path in the reviewed text would send that file to the model
+	if e.foreign { // the commands cannot read the user's own, which can hold secrets, and Git would stop
+		cmd.Env = append(cmd.Env, "GIT_CONFIG_GLOBAL="+os.DevNull)
+	}
 	cmd.WaitDelay = 5 * time.Second // a child that keeps the output open does not hold the hook
 	var stdout, stderr bytes.Buffer
 	out := &active{w: &stdout}
@@ -162,7 +165,8 @@ func cause(stream []byte, runErr error) string {
 	}
 	for _, line := range bytes.Split(append(text, append([]byte("\n"), stream...)...), []byte("\n")) {
 		line = bytes.TrimSpace(line)
-		if len(line) > 0 && line[0] != '{' {
+		// Claude Code starts with this notice also when it works.
+		if len(line) > 0 && line[0] != '{' && !bytes.HasPrefix(line, []byte("⚠ Sandboxed commands")) {
 			return limit(string(line), 200)
 		}
 	}

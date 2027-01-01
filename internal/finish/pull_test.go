@@ -1,9 +1,13 @@
 package finish
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -43,7 +47,7 @@ func TestReviewPullLeavesTheCheckoutAlone(t *testing.T) {
 	for _, client := range []string{"claude", "codex"} {
 		t.Run(client, func(t *testing.T) {
 			told := filepath.Join(t.TempDir(), "told")
-			p := setup(t, "for a; do echo \"[$a]\"; done > '"+filepath.ToSlash(told)+"'; cat b.go >> '"+filepath.ToSlash(told)+"'\n"+deciding(client, "defect", empty, `"b.go: unclear name"`))
+			p := setup(t, "for a; do echo \"[$a]\"; done > '"+filepath.ToSlash(told)+"'; cat b.go >> '"+filepath.ToSlash(told)+"'; [ -d \"$GOCACHE\" ] && echo cache-exists >> '"+filepath.ToSlash(told)+"'\n"+deciding(client, "defect", empty, `"b.go: unclear name"`))
 			t.Setenv("STACKRUDDER_CLIENT", client)
 			temp := t.TempDir()
 			for _, name := range []string{"TMPDIR", "TEMP", "TMP"} {
@@ -72,7 +76,7 @@ func TestReviewPullLeavesTheCheckoutAlone(t *testing.T) {
 				t.Fatal(err)
 			}
 			args := string(body)
-			if !strings.Contains(args, "from the pull request") || strings.Contains(args, "[project,local]") ||
+			if !strings.Contains(args, "from the pull request") || !strings.Contains(args, "cache-exists") || strings.Contains(args, "[project,local]") ||
 				client == "claude" && !strings.Contains(args, "[--setting-sources]\n[]\n") || client == "codex" && !strings.Contains(args, "[project_doc_max_bytes=0]") {
 				t.Errorf("the reviewer got:\n%s", args)
 			}
@@ -125,5 +129,76 @@ func TestReviewPullRemote(t *testing.T) {
 	}
 	if out, err := exec.Command("git", "-C", dir, "remote").Output(); err != nil || strings.Count(string(out), "\n") != 3 {
 		t.Errorf("remotes changed: %s %v", out, err)
+	}
+}
+
+// The commands of a stranger's code read nothing else of the user's home, reach no service on
+// this machine and see no secret.
+func TestReviewPullHidesTheUsersFiles(t *testing.T) {
+	was := sandboxed
+	t.Cleanup(func() { sandboxed = was })
+	sandboxed = func(string) bool { return true }
+	t.Setenv("SOME_TOKEN", "secret")
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	nvm := filepath.Join(home, ".nvm")
+	if err := os.Mkdir(nvm, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	scratch := t.TempDir()
+	args, err := claudeReviewer(scratch, "low")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := foreignArgs("claude", args, scratch); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(filepath.Join(scratch, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Permissions struct {
+			Deny  []string
+			Block bool `json:"blockReadsOutsideWorkingDirectories"`
+		}
+		Sandbox struct {
+			Enabled     bool
+			Filesystem  struct{ AllowRead, AllowWrite []string }
+			Network     struct{ AllowLocalBinding bool }
+			Credentials struct{ EnvVars []struct{ Name, Mode string } }
+		}
+	}
+	if err := json.Unmarshal(body, &s); err != nil {
+		t.Fatal(err)
+	}
+	hidden := map[string]bool{}
+	for _, v := range s.Sandbox.Credentials.EnvVars {
+		hidden[v.Name] = v.Mode == "deny"
+	}
+	files := s.Sandbox.Filesystem
+	if !s.Permissions.Block || len(s.Permissions.Deny) == 0 || !s.Sandbox.Enabled || s.Sandbox.Network.AllowLocalBinding ||
+		!hidden["SOME_TOKEN"] || hidden["PATH"] || !slices.Contains(files.AllowRead, nvm) || slices.Contains(files.AllowRead, home) || !slices.Contains(files.AllowWrite, scratch) {
+		t.Errorf("claude: %s", body)
+	}
+
+	if args, err = codexReviewer(scratch, "low"); err != nil {
+		t.Fatal(err)
+	}
+	if args, err = foreignArgs("codex", args, scratch); err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(args, "\n")
+	if !strings.Contains(all, `shell_environment_policy.include_only=["PATH",`) || strings.Contains(all, "SOME_TOKEN") {
+		t.Errorf("codex variables:\n%s", all)
+	}
+	if profile := strconv.Quote(home) + `="deny"`; runtime.GOOS != "windows" &&
+		(!strings.Contains(all, profile) || !strings.Contains(all, strconv.Quote(nvm)+`="read"`) || !strings.Contains(all, `default_permissions="foreign"`) || slices.Contains(args, "--sandbox")) {
+		t.Errorf("codex files:\n%s", all)
 	}
 }
