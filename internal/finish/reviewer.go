@@ -97,7 +97,8 @@ func (e session) reviewer(client, input, model, effort string, deep bool, setup 
 		return verdict{}, 0, err
 	}
 	// The reviewer's own session is not reviewed.
-	cmd.Env = append(os.Environ(), "STACKRUDDER_CHECK=off", "TMPDIR="+temp, "TEMP="+temp, "TMP="+temp, "CLAUDE_CODE_TMPDIR="+temp)
+	cmd.Env = append(os.Environ(), "STACKRUDDER_CHECK=off", "TMPDIR="+temp, "TEMP="+temp, "TMP="+temp, "CLAUDE_CODE_TMPDIR="+temp,
+		"CLAUDE_CODE_DISABLE_ATTACHMENTS=1") // an @path in the reviewed text would send that file to the model
 	cmd.WaitDelay = 5 * time.Second // a child that keeps the output open does not hold the hook
 	var stdout, stderr bytes.Buffer
 	out := &active{w: &stdout}
