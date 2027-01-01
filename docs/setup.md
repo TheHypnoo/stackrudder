@@ -31,7 +31,15 @@ stackrudder --help
 ```
 
 On Linux use `sha256sum -c SHA256SUMS --ignore-missing`. Confirm that
-your archive reports `OK` before extracting. The installer checks the
+your archive reports `OK` before extracting. From v0.3.0
+the archives are also signed by the workflow that built them. With GitHub's
+`gh`, check that yours came from this repository:
+
+```sh
+gh attestation verify stackrudder-darwin-arm64.tar.gz --repo TheHypnoo/stackrudder
+```
+
+The installer checks the
 binary, writes only to `~/.local/bin` and never edits shell startup files.
 No Go, network connection or administrator privileges are needed after
 download. The macOS binaries aren't notarized.
