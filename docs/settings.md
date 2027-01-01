@@ -38,6 +38,12 @@ not a scheduler. The agent normally keeps small tasks. A worker can take
 independent work; asking for the other client uses `stackrudder worker`,
 which can edit the **same checkout** for up to 30 minutes.
 
+A full conversation costs little more than a half-empty one; what costs is
+reading. So reviews stay in your session unless you ask for workers. Claude is
+told once per request when it has read a lot, to search before it opens more.
+After a compaction it gets its longest recent answer back word for word, up to
+6,000 characters, so a report you are about to act on keeps its details.
+
 | Setting | Effect |
 | --- | --- |
 | `STACKRUDDER_MODELS` | `best` favors Opus and Astra for auxiliary roles. Explicit role choices take precedence. |
@@ -84,10 +90,11 @@ Claude workers can use the servers loaded in the session.
 ## What Claude sessions can't touch
 
 StackRudder blocks reading and editing of `.env`, `.env.local` and the
-production, staging and development ones (not `.env.example`), private keys (`*.pem`, `*.key`), `secrets` folders, `~/.ssh`,
-macOS keychains and the AWS and GitHub CLI logins. It also blocks
+production, staging and development ones (not `.env.example`), private keys
+(`*.pem`, `*.key`), `secrets` folders, `~/.ssh`,
+`~/.credentials`, macOS keychains and the AWS and GitHub CLI logins. It also blocks
 `git reset --hard`, `git clean`, `git checkout --`, `git stash clear` and
-deleting your home directory.
+deleting your home directory or the whole disk.
 
 These are Claude Code's own rules. They stop its tools and commands such as
 `cat .env`. Without Claude's sandbox, a script can still open those files. With
@@ -97,5 +104,6 @@ it, your project's programs can't read them either, so a server that needs
 If a project needs those files, turn the blocks off only there:
 `stackrudder set --project STACKRUDDER_GUARD off`. If they are off everywhere, `on`
 keeps them in one project. Claude asks you before an agent changes this setting.
+The final reviewer and the Claude that `stackrudder worker` starts always keep the blocks.
 
 [How checks work](checks.md) · [Client setup](setup.md)

@@ -22,7 +22,8 @@ func TestCoreFitsBudget(t *testing.T) {
 }
 
 // sessionLimit bounds everything a Claude session loads every turn, and a worker its own prompt.
-const sessionLimit, workerLimit = 8000, 1500
+// Raised from 8000 to ask for narrow reading: new content was 39% of the cost of three weeks of sessions.
+const sessionLimit, workerLimit = 8200, 1500
 
 func TestSessionTextFitsBudget(t *testing.T) {
 	if n := len(Core + Work + Lead + Servers); n > sessionLimit {
@@ -115,7 +116,7 @@ func TestWorkerIsTheException(t *testing.T) {
 // Opus 5.6 checks more than it was asked to, which costs time the user did not choose to spend.
 func TestCoreKeepsTheAgentOnTheTask(t *testing.T) {
 	text := strings.Join(strings.Fields(Core), " ")
-	for _, want := range []string{"re-runs of passing tests", "list at the end", "measured something else"} {
+	for _, want := range []string{"re-runs of passing tests", "not whole files or folders", "list at the end", "measured something else"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("core lacks %q", want)
 		}

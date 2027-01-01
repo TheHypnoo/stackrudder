@@ -398,7 +398,7 @@ func (p project) ran(command string, background bool) {
 	if background {
 		result["backgroundTaskId"] = "b1"
 	}
-	p.hook("passed", map[string]any{"tool_input": map[string]any{"command": command}, "tool_response": result})
+	p.hook("passed", map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": command}, "tool_response": result})
 }
 
 func TestOnlyRiskyChangesAreChecked(t *testing.T) {
@@ -2167,5 +2167,80 @@ func TestAdditionalClientDoesNotSelectAnImplicitProvider(t *testing.T) {
 	t.Setenv("STACKRUDDER_REVIEWER", "codex")
 	if got := reviewers(false); !slices.Equal(got, []string{"codex"}) {
 		t.Fatal(got)
+	}
+}
+
+// What a session reads stays in its conversation, so it hears once when that is a lot.
+func TestReadingALotIsToldOnce(t *testing.T) {
+	half := strings.Repeat("x", readLimit/2+1)
+	bash := map[string]any{"stdout": half}
+	for name, tc := range map[string]struct {
+		tool     string
+		response any
+		more     map[string]any
+		told     bool
+	}{
+		"commands":       {tool: "Bash", response: bash, told: true},
+		"files":          {tool: "Read", response: map[string]any{"type": "text", "file": map[string]any{"content": half}}, told: true},
+		"a server":       {tool: "mcp__x__y", response: []any{map[string]any{"type": "text", "text": half}}, told: true},
+		"kept in a file": {tool: "Bash", response: map[string]any{"stdout": half, "persistedOutputPath": "/f"}},
+		"an image":       {tool: "Read", response: map[string]any{"type": "image", "file": map[string]any{"base64": half}}},
+		"another image":  {tool: "Bash", response: map[string]any{"stdout": half, "isImage": true}},
+		"by a subagent":  {tool: "Bash", response: bash, more: map[string]any{"agent_id": "a1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := setup(t, "exit 1")
+			in := map[string]any{"tool_name": tc.tool, "tool_response": tc.response, "tool_input": map[string]any{}}
+			for k, v := range tc.more {
+				in[k] = v
+			}
+			read := func() bool {
+				return strings.Contains(p.hook("passed", in)["hookSpecificOutput"], "not whole files or folders")
+			}
+			p.hook("prompt", map[string]any{"prompt": "Review it"})
+			if read() {
+				t.Error("told too early")
+			}
+			if read() != tc.told {
+				t.Errorf("told: %v", !tc.told)
+			}
+			if read() {
+				t.Error("told twice")
+			}
+			p.hook("prompt", map[string]any{"prompt": "<task-notification>done</task-notification>"})
+			if read() {
+				t.Error("told again in the same request")
+			}
+			p.hook("prompt", map[string]any{"prompt": "Now this"})
+			if read() {
+				t.Error("the new request starts with what the last one read")
+			}
+		})
+	}
+}
+
+// A summary can lose details of a report that the user is about to act on.
+func TestReportSurvivesCompaction(t *testing.T) {
+	p := setup(t, "exit 1")
+	say := func(prompt, answer string) {
+		p.hook("prompt", map[string]any{"prompt": prompt})
+		p.hook("stop", map[string]any{"last_assistant_message": answer})
+	}
+	after := func(source string) string {
+		return p.hook("start", map[string]any{"source": source})["hookSpecificOutput"]
+	}
+	say("Hi", "Hello")
+	if got := after("compact"); got != "" {
+		t.Errorf("a short answer came back: %q", got)
+	}
+	report := strings.Repeat("finding at a.go:1\n", 100)
+	say("Audit it", report)
+	say("Thanks", "You are welcome")
+	p.hook("prompt", map[string]any{"prompt": "Fix it all"}) // compacted in the middle of this one
+	if got := after("compact"); !strings.Contains(got, strings.TrimSpace(report)) || !strings.Contains(got, "Audit it") {
+		t.Errorf("the report is missing: %q", got)
+	}
+	if got := after("startup"); got != "" {
+		t.Errorf("a new session got it: %q", got)
 	}
 }

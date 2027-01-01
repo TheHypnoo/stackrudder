@@ -25,7 +25,7 @@ type hook struct {
 var hooks = []hook{
 	{"SessionStart", "start", "", "", 30 * time.Second},
 	{"UserPromptSubmit", "prompt", "", "", 30 * time.Second},
-	{"PostToolUse", "passed", "Bash", "", 30 * time.Second},
+	{"PostToolUse", "passed", "Bash|Read|Grep|Glob|WebFetch|mcp__.*", "", 30 * time.Second},
 	{"Stop", "stop", "", "StackRudder is checking the work", 2*workerLimit + time.Minute}, // a fix tried and then a check
 	{"SessionEnd", "end", "", "", 30 * time.Second},
 }
