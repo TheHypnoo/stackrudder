@@ -154,7 +154,7 @@ func TestASettingOffersItsValues(t *testing.T) {
 		t.Errorf("check picker:\n%s", v)
 	}
 	// A setting that takes any path goes straight to the text.
-	m = press(New(home, Actions{}), append(to("STACKRUDDER_RISK_PATHS"), "enter", "a", "/", "*", "enter")...)
+	press(New(home, Actions{}), append(to("STACKRUDDER_RISK_PATHS"), "enter", "a", "/", "*", "enter")...)
 	if values, _ := settings.Load(home); values["STACKRUDDER_RISK_PATHS"] != "a/*" {
 		t.Errorf("saved %v", values)
 	}

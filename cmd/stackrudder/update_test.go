@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -60,16 +61,15 @@ func pack(t *testing.T, dir, name string) []byte {
 
 func TestUpdateInstallsOnlyAVerifiedRelease(t *testing.T) {
 	name := "stackrudder-" + runtime.GOOS + "-" + runtime.GOARCH
-	var archive []byte
-	sums := ""
+	var archive, sums atomic.Value // the server reads them from its own goroutine
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/latest":
 			http.Redirect(w, r, "/tag/v0.3.0", http.StatusFound)
 		case "/download/v0.3.0/" + name + ".tar.gz":
-			w.Write(archive)
+			w.Write(archive.Load().([]byte))
 		case "/download/v0.3.0/SHA256SUMS":
-			fmt.Fprint(w, sums)
+			fmt.Fprint(w, sums.Load())
 		default:
 			http.NotFound(w, r)
 		}
@@ -106,7 +106,8 @@ func TestUpdateInstallsOnlyAVerifiedRelease(t *testing.T) {
 		put(t, release, "SHA256SUMS", digest(next)+"  stackrudder")
 		put(t, bin, ".stackrudder.sha256", digest(program))
 	}
-	archive = pack(t, release, name)
+	packed := pack(t, release, name)
+	archive.Store(packed)
 
 	home := filepath.Join(user, "sr")
 	stackrudder := func(args ...string) (string, error) {
@@ -115,14 +116,14 @@ func TestUpdateInstallsOnlyAVerifiedRelease(t *testing.T) {
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}
-	sums = strings.Repeat("0", 64) + "  ./" + name + ".tar.gz\n"
+	sums.Store(strings.Repeat("0", 64) + "  ./" + name + ".tar.gz\n")
 	if out, err := stackrudder("update"); err == nil || !strings.Contains(out, "does not match") {
 		t.Errorf("a damaged download: %v %s", err, out)
 	}
 	if out, _ := stackrudder("--version"); !strings.Contains(out, "v0.2.9") {
 		t.Fatalf("changed by a damaged download: %s", out)
 	}
-	sums = fmt.Sprintf("%x  ./%s.tar.gz\n", sha256.Sum256(archive), name)
+	sums.Store(fmt.Sprintf("%x  ./%s.tar.gz\n", sha256.Sum256(packed), name))
 	if out, err := stackrudder("update"); err != nil || !strings.Contains(out, "from v0.2.9 to v0.3.0") {
 		t.Fatalf("%v %s", err, out)
 	}

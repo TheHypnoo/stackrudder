@@ -9,22 +9,36 @@ permissions:
   contents: read
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: test -z "$(gofmt -l .)"
+      - run: go mod tidy -diff
+      - run: go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+      - run: for os in linux darwin windows; do GOOS=$os staticcheck ./...; done
+      - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - run: shellcheck --severity=warning scripts/*.sh
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: test -z "$(gofmt -l .)"
-        shell: bash
       - run: go vet ./...
-      - run: go test ./...
+      - run: go test ${{ runner.os == 'Linux' && '-race' || '' }} ./...
       - if: runner.os != 'Windows'
         run: sh scripts/test-install.sh
       - if: runner.os != 'Windows'

@@ -41,6 +41,7 @@ var stub = sync.OnceValues(func() ([]byte, error) {
 	}
 	defer os.RemoveAll(dir)
 	file := filepath.Join(dir, "stub.exe")
+	//lint:ignore SA1019 tests change PATH, so the go command is found without it
 	if out, err := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", file, "github.com/TheHypnoo/stackrudder/internal/fake/stub").CombinedOutput(); err != nil {
 		return out, err
 	}
