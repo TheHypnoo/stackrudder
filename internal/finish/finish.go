@@ -184,13 +184,14 @@ func Hook(event, home string, in io.Reader, out io.Writer) error {
 			return err
 		}
 	}
-	if event == "passed" {
-		notice, err := e.reading()
-		if err == nil && notice != nil {
-			err = json.NewEncoder(out).Encode(notice)
+	var counting error                            // told at the end: it must not lose the proof of a check
+	if event == "passed" && len(e.Response) > 0 { // OpenCode sends only the command that passed
+		var notice map[string]any
+		if notice, counting = e.reading(); notice != nil {
+			counting = json.NewEncoder(out).Encode(notice)
 		}
-		if err != nil || e.ToolName != "Bash" {
-			return err
+		if e.ToolName != "Bash" {
+			return counting
 		}
 	}
 	lead := ""
@@ -233,9 +234,13 @@ func Hook(event, home string, in io.Reader, out io.Writer) error {
 		var result struct {
 			Background string `json:"backgroundTaskId"`
 		}
-		if err = json.Unmarshal(e.Response, &result); err == nil && result.Background == "" { // a command in the background has not finished
+		if len(e.Response) > 0 {
+			err = json.Unmarshal(e.Response, &result)
+		}
+		if err == nil && result.Background == "" { // a command in the background has not finished
 			err = e.work.Passed(e.Tool.Command)
 		}
+		err = errors.Join(counting, err)
 	case "stop":
 		// shortcut: a usage record that fails is lost without a word, because any error here
 		// would make the client drop the check's answer; report it if records go missing.

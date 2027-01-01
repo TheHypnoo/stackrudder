@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -2186,6 +2187,7 @@ func TestReadingALotIsToldOnce(t *testing.T) {
 		"kept in a file": {tool: "Bash", response: map[string]any{"stdout": half, "persistedOutputPath": "/f"}},
 		"an image":       {tool: "Read", response: map[string]any{"type": "image", "file": map[string]any{"base64": half}}},
 		"another image":  {tool: "Bash", response: map[string]any{"stdout": half, "isImage": true}},
+		"accents":        {tool: "Bash", response: map[string]any{"stdout": strings.Repeat("é", readLimit/4-10)}},
 		"by a subagent":  {tool: "Bash", response: bash, more: map[string]any{"agent_id": "a1"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -2242,5 +2244,39 @@ func TestReportSurvivesCompaction(t *testing.T) {
 	}
 	if got := after("startup"); got != "" {
 		t.Errorf("a new session got it: %q", got)
+	}
+}
+
+// OpenCode's plugin sends only the command, and a count that fails must not lose the proof.
+func TestPassedCheckCountsWithoutTheReading(t *testing.T) {
+	command := map[string]any{"command": "go test -run B"}
+	for name, tc := range map[string]struct {
+		in     map[string]any
+		broken bool
+	}{
+		"only the command": {in: map[string]any{"tool_input": command}},
+		"count fails":      {in: map[string]any{"tool_name": "Bash", "tool_input": command, "tool_response": map[string]any{"stdout": "ok"}}, broken: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := setup(t, "exit 1")
+			p.hook("prompt", map[string]any{"prompt": "Add B"})
+			if err := p.store().Start(work.Plan{Goal: "B", Check: "go test ./...", Tasks: []work.Task{{Title: "B", Check: "go test -run B"}}}); err != nil {
+				t.Fatal(err)
+			}
+			p.write("b.go", "package a // B\n")
+			if tc.broken {
+				if err := os.MkdirAll(filepath.Join(p.state, "checks", "s1", readFile), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tc.in["session_id"], tc.in["cwd"] = "s1", p.dir
+			body, _ := json.Marshal(tc.in)
+			if err := Hook("passed", p.state, bytes.NewReader(body), io.Discard); (err != nil) != tc.broken {
+				t.Errorf("error: %v", err)
+			}
+			if missing, err := p.store().Done(1, ""); err != nil || missing != "" {
+				t.Errorf("the check does not count: %q %v", missing, err)
+			}
+		})
 	}
 }

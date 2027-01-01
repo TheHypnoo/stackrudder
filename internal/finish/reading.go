@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/TheHypnoo/stackrudder/internal/work"
 )
@@ -75,7 +76,7 @@ func shown(response any) int {
 	n := 0
 	switch r := response.(type) {
 	case string:
-		return len(r)
+		return utf8.RuneCountInString(r)
 	case []any:
 		for _, v := range r {
 			n += shown(v)
