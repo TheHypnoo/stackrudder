@@ -150,6 +150,13 @@ func TestReviewPullHidesTheUsersFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	rust := filepath.Join(home, "rust")
+	if err := os.Mkdir(rust, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RUSTUP_HOME", rust)
+	t.Setenv("PNPM_HOME", home)
+
 	scratch := t.TempDir()
 	args, err := claudeReviewer(scratch, "low")
 	if err != nil {
@@ -183,7 +190,7 @@ func TestReviewPullHidesTheUsersFiles(t *testing.T) {
 	}
 	files := s.Sandbox.Filesystem
 	if !s.Permissions.Block || len(s.Permissions.Deny) == 0 || !s.Sandbox.Enabled || s.Sandbox.Network.AllowLocalBinding ||
-		!hidden["SOME_TOKEN"] || hidden["PATH"] || !slices.Contains(files.AllowRead, nvm) || slices.Contains(files.AllowRead, home) || !slices.Contains(files.AllowWrite, scratch) {
+		!hidden["SOME_TOKEN"] || hidden["PATH"] || !slices.Contains(files.AllowRead, nvm) || !slices.Contains(files.AllowRead, rust) || slices.Contains(files.AllowRead, home) || !slices.Contains(files.AllowWrite, scratch) {
 		t.Errorf("claude: %s", body)
 	}
 
@@ -200,5 +207,33 @@ func TestReviewPullHidesTheUsersFiles(t *testing.T) {
 	if profile := strconv.Quote(home) + `="deny"`; runtime.GOOS != "windows" &&
 		(!strings.Contains(all, profile) || !strings.Contains(all, strconv.Quote(nvm)+`="read"`) || !strings.Contains(all, `default_permissions="foreign"`) || slices.Contains(args, "--sandbox")) {
 		t.Errorf("codex files:\n%s", all)
+	}
+}
+
+// The commands find the user's Go modules, which they cannot download, also in a GOPATH of
+// the user's own.
+func TestReviewPullFindsTheGoModules(t *testing.T) {
+	was := sandboxed
+	t.Cleanup(func() { sandboxed = was })
+	sandboxed = func(string) bool { return true }
+	told := filepath.Join(t.TempDir(), "told")
+	p := setup(t, `printf %s "$GOMODCACHE" > '`+filepath.ToSlash(told)+"'\n"+deciding("claude", "pass", empty, ""))
+	t.Setenv("STACKRUDDER_CLIENT", "claude")
+	pr := p.pulled()
+	path := t.TempDir()
+	t.Setenv("GOMODCACHE", "")
+	t.Setenv("GOPATH", path)
+	if r, _, err := ReviewPull(p.state, p.dir, pr); err != nil || r.Outcome != "pass" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if got, err := os.ReadFile(told); err != nil || string(got) != filepath.Join(path, "pkg", "mod") || !slices.Contains(kept, "GOMODCACHE") {
+		t.Errorf("the commands look in %q, %v", got, err)
+	}
+}
+
+func TestForeignEnvLeavesOutWhatCannotBeHidden(t *testing.T) {
+	got := foreignEnv([]string{"PATH=/bin", "TOKEN=x", "npm_config_//registry.npmjs.org/:_authToken=secret", "ProgramFiles(x86)=p"})
+	if all := strings.Join(got, "\n"); strings.Contains(all, "secret") || !strings.Contains(all, "PATH=/bin") || !strings.Contains(all, "ProgramFiles(x86)=p") {
+		t.Errorf("got %v", got)
 	}
 }

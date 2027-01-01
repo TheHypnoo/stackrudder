@@ -179,14 +179,34 @@ var (
 
 	// kept are the variables that the commands of a stranger's code see: none holds a secret.
 	kept = []string{"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "TMPDIR", "TEMP", "TMP",
-		"GOCACHE", "GIT_CONFIG_GLOBAL", "JAVA_HOME", "NVM_DIR", "ComSpec", "PATHEXT", "SystemDrive", "SystemRoot", "windir",
+		"GOCACHE", "GOMODCACHE", "GIT_CONFIG_GLOBAL", "ASDF_DATA_DIR", "BUN_INSTALL", "CARGO_HOME", "FNM_DIR", "JAVA_HOME", "NVM_DIR",
+		"PNPM_HOME", "PYENV_ROOT", "RBENV_ROOT", "RUSTUP_HOME", "SDKMAN_DIR", "VOLTA_HOME", "ComSpec", "PATHEXT", "SystemDrive", "SystemRoot", "windir",
 		"USERPROFILE", "APPDATA", "LOCALAPPDATA", "ProgramData", "ProgramFiles", "ProgramFiles(x86)"}
 
 	// tools are the folders in a home directory with programs and public packages.
 	tools = []string{".asdf/installs", ".asdf/shims", ".bun/bin", ".cargo/bin", ".cargo/git", ".cargo/registry", ".fnm", ".local/bin",
 		".local/share/fnm", ".local/share/mise", ".local/share/uv", ".local/state/fnm_multishells", ".nix-profile", ".nvm", ".pyenv",
 		".rbenv", ".rustup", ".sdkman/candidates", ".volta", ".yarn/bin", "Library/pnpm"}
+
+	// moved are the variables with another place for some of them, and what to read there.
+	moved = map[string][]string{"ASDF_DATA_DIR": {"installs", "shims"}, "BUN_INSTALL": {"bin"}, "CARGO_HOME": {"bin", "git", "registry"},
+		"FNM_DIR": {"."}, "JAVA_HOME": {"."}, "NVM_DIR": {"."}, "PNPM_HOME": {"."}, "PYENV_ROOT": {"."}, "RBENV_ROOT": {"."},
+		"RUSTUP_HOME": {"."}, "SDKMAN_DIR": {"candidates"}, "VOLTA_HOME": {"."}}
 )
+
+// foreignEnv adds to env what the commands cannot read from the user's settings, and leaves
+// out the variables that Claude's settings cannot hide because of their names.
+func foreignEnv(env []string) []string {
+	env = slices.DeleteFunc(env, func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return !variable.MatchString(name) && !slices.Contains(kept, name)
+	})
+	env = append(env, "GIT_CONFIG_GLOBAL="+os.DevNull) // Git stops when it cannot read the user's own
+	if dir := goFolder("GOMODCACHE"); dir != "" {
+		env = append(env, "GOMODCACHE="+dir)
+	}
+	return env
+}
 
 // homeTools are the folders of home that a test needs to run.
 func homeTools(home string) []string {
@@ -194,14 +214,24 @@ func homeTools(home string) []string {
 	for _, name := range tools {
 		found = append(found, filepath.Join(home, name))
 	}
-	if out, err := exec.Command("go", "env", "GOROOT", "GOMODCACHE").Output(); err == nil {
-		found = append(found, strings.Split(strings.TrimSpace(string(out)), "\n")...)
+	for name, parts := range moved {
+		if dir := os.Getenv(name); filepath.IsAbs(dir) {
+			for _, part := range parts {
+				found = append(found, filepath.Join(dir, part))
+			}
+		}
 	}
+	found = append(found, goFolder("GOROOT"), goFolder("GOMODCACHE"))
 	var readable []string
 	for _, dir := range found { // the sandboxes judge the real path
-		if real, err := filepath.EvalSymlinks(dir); err == nil && !slices.Contains(readable, real) {
-			readable = append(readable, real)
+		real, err := filepath.EvalSymlinks(dir)
+		if dir == "" || err != nil || slices.Contains(readable, real) {
+			continue
 		}
+		if inside, err := filepath.Rel(real, home); err == nil && filepath.IsLocal(inside) {
+			continue // it would open the whole home
+		}
+		readable = append(readable, real)
 	}
 	return readable
 }
