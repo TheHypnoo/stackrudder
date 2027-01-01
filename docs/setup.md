@@ -20,7 +20,15 @@ the [source build](../README.md#try-it).
 | `Linux x86_64` | `stackrudder-linux-amd64.tar.gz` |
 
 For example, on Apple silicon, download the archive and `SHA256SUMS`
-from the same trusted release into a new folder. From that folder:
+from the same trusted release into a new folder. From v0.3.0 the archives
+are signed by the workflow that built them. With GitHub's `gh`, first check
+that yours came from this repository:
+
+```sh
+gh attestation verify stackrudder-darwin-arm64.tar.gz --repo TheHypnoo/stackrudder
+```
+
+Then, from that folder:
 
 ```sh
 shasum -a 256 -c SHA256SUMS --ignore-missing

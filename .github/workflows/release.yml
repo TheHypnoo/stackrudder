@@ -13,11 +13,13 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
+      id-token: write # both to sign where the archives were built
+      attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - run: go test ./...
@@ -38,6 +40,9 @@ jobs:
           export HOME
           sh stackrudder-linux-amd64/install.sh
           "$HOME/.local/bin/stackrudder" --help
+      - uses: actions/attest@v4
+        with:
+          subject-path: dist/*.tar.gz
       - name: Upload to a draft for manual review
         env:
           GH_TOKEN: ${{ github.token }}
