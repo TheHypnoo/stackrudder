@@ -20,7 +20,15 @@ the [source build](../README.md#try-it).
 | `Linux x86_64` | `stackrudder-linux-amd64.tar.gz` |
 
 For example, on Apple silicon, download the archive and `SHA256SUMS`
-from the same trusted release into a new folder. From that folder:
+from the same trusted release into a new folder. From v0.3.0 the archives
+are signed by the workflow that built them. With GitHub's `gh`, first check
+that yours came from this repository:
+
+```sh
+gh attestation verify stackrudder-darwin-arm64.tar.gz --repo TheHypnoo/stackrudder
+```
+
+Then, from that folder:
 
 ```sh
 shasum -a 256 -c SHA256SUMS --ignore-missing
@@ -31,15 +39,7 @@ stackrudder --help
 ```
 
 On Linux use `sha256sum -c SHA256SUMS --ignore-missing`. Confirm that
-your archive reports `OK` before extracting. From v0.3.0
-the archives are also signed by the workflow that built them. With GitHub's
-`gh`, check that yours came from this repository:
-
-```sh
-gh attestation verify stackrudder-darwin-arm64.tar.gz --repo TheHypnoo/stackrudder
-```
-
-The installer checks the
+your archive reports `OK` before extracting. The installer checks the
 binary, writes only to `~/.local/bin` and never edits shell startup files.
 No Go, network connection or administrator privileges are needed after
 download. The macOS binaries aren't notarized.
