@@ -51,6 +51,9 @@ the safe behavior is a small addition, add it and say so.
 
 If the same fix fails twice, change the hypothesis or report what blocks you.
 
+Reading is most of what a session costs. In an audit or other wide review, search first
+for names, counts and matches, then open the lines that matter, not whole files or folders.
+
 To copy a file's exact content into a tool or another file, read it with `cat`: Read adds
 line numbers.
 

@@ -107,13 +107,14 @@ type input struct {
 	Dir        string                          `json:"cwd"`
 	Model      string                          `json:"model"` // not documented by Claude Code, which sends it since 2.1.351 or earlier
 	Prompt     string                          `json:"prompt"`
+	Source     string                          `json:"source"` // why the session starts
 	Answer     string                          `json:"last_assistant_message"`
 	Transcript string                          `json:"transcript_path"`
 	Background []struct{ Type, Status string } `json:"background_tasks"`
 	Tool       struct{ Command string }        `json:"tool_input"`
-	Result     struct {
-		Background string `json:"backgroundTaskId"`
-	} `json:"tool_response"`
+	ToolName   string                          `json:"tool_name"`
+	Response   json.RawMessage                 `json:"tool_response"` // its form depends on the tool
+	Agent      string                          `json:"agent_id"`      // only for what a subagent does
 }
 
 type turn struct{ User, Agent string }
@@ -178,6 +179,21 @@ func Hook(event, home string, in io.Reader, out io.Writer) error {
 			return nil
 		}
 	}
+	if event == "prompt" {
+		if err := e.readAfresh(); err != nil {
+			return err
+		}
+	}
+	var counting error                            // told at the end: it must not lose the proof of a check
+	if event == "passed" && len(e.Response) > 0 { // OpenCode sends only the command that passed
+		var notice map[string]any
+		if notice, counting = e.reading(); notice != nil {
+			counting = json.NewEncoder(out).Encode(notice)
+		}
+		if e.ToolName != "Bash" {
+			return counting
+		}
+	}
 	lead := ""
 	if event == "start" && codex() {
 		// Only here does Codex say which model runs; the model itself does not know.
@@ -215,9 +231,16 @@ func Hook(event, home string, in io.Reader, out io.Writer) error {
 			answer, err = e.ended()
 		}
 	case "passed":
-		if e.Result.Background == "" { // a command in the background has not finished
+		var result struct {
+			Background string `json:"backgroundTaskId"`
+		}
+		if len(e.Response) > 0 {
+			err = json.Unmarshal(e.Response, &result)
+		}
+		if err == nil && result.Background == "" { // a command in the background has not finished
 			err = e.work.Passed(e.Tool.Command)
 		}
+		err = errors.Join(counting, err)
 	case "stop":
 		// shortcut: a usage record that fails is lost without a word, because any error here
 		// would make the client drop the check's answer; report it if records go missing.
@@ -246,6 +269,13 @@ func (e session) start(lead string) (map[string]any, error) {
 		lead = strings.TrimSpace(lead + "\n" + fmt.Sprintf("Another session changed files in this same checkout %d min ago. "+
 			"Only if you are about to change files too, tell the user in one sentence first that both sessions may change the same files and a separate worktree avoids it.", int(ago.Minutes())))
 	}
+	if e.Source == "compact" {
+		s, err := e.load()
+		if err != nil {
+			return nil, err
+		}
+		lead = strings.TrimSpace(lead + "\n" + s.report())
+	}
 	w, err := e.work.Active()
 	if err != nil {
 		return nil, err
@@ -262,6 +292,23 @@ func (e session) start(lead string) (map[string]any, error) {
 	}
 	text := "Tracked work is in progress in this project. StackRudder kept it outside the conversation, and the user's messages below are literal. Compare it with `git status` and continue with the first open task when the user wants to go on. If their message is about something else, answer that and leave the tracked work as it is.\n\n" + w.Text(true, e.tree.Branch()) + "\n" + sound
 	return starting(strings.TrimSpace(lead + "\n" + text)), nil
+}
+
+// reportSize is the length from which an answer is a report, whose details a summary loses.
+const reportSize = 1_500
+
+// report is the longest of the last answers, word for word, or nothing when all are short.
+func (s state) report() string {
+	var longest turn
+	for _, t := range s.Turns {
+		if len(t.Agent) >= max(reportSize, len(longest.Agent)) { // of two alike, the later
+			longest = t
+		}
+	}
+	if longest.Agent == "" {
+		return ""
+	}
+	return "The conversation was compacted. StackRudder kept this answer of yours word for word, in case the summary lost details. The user had asked: " + limit(longest.User, 300) + "\n\n" + longest.Agent
 }
 
 const editedFile = "edited" // its time is when this session last changed files
